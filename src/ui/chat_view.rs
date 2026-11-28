@@ -601,8 +601,6 @@ impl Render for ChatView {
             .other_for
             .map(|(_, m, _, _)| m)
             .filter(|_| other.is_some());
-        // Paragraphs take their reading order afresh, top to bottom.
-        super::select::begin_frame();
         self.finish_reveal(window, cx);
         let versions_frame = {
             let (now, out) = (

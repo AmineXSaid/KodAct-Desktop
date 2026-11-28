@@ -1399,8 +1399,9 @@ pub fn render_as(src: &str, t: &Theme, copy: &CopyContext, look: Look) -> AnyEle
                     },
                     t.colors.text_strong,
                 ))
-                // A section of a reply opens on a short burgundy rule.
-                .when(level <= 2 && !doc && !aside, |d| {
+                // A section opens on a short burgundy rule, in a reply and
+                // in a document (whose title, level 1, is set apart above).
+                .when(level <= 2 && !aside, |d| {
                     d.child(
                         div()
                             .mt(t.space.xs)

@@ -52,6 +52,10 @@ impl DocComments {
 
     /// What is picked in the panel right now: selected words, cells, or a page.
     fn picked(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Anchor> {
+        // Words picked in a Markdown page as it reads (`doc_pane::reading`).
+        if let Some(a) = self.state.read(cx).doc_selection.clone() {
+            return Some(a);
+        }
         let selected = gpui::base::TextSelection::selected_text(window, cx);
         let s = self.state.read(cx);
         let file = s.doc.as_ref()?;
@@ -116,7 +120,9 @@ impl DocComments {
         }
         self.input.update(cx, |i, cx| i.set_value("", window, cx));
         gpui::base::TextSelection::clear(window, cx);
+        super::select::clear();
         self.state.update(cx, |s, cx| {
+            s.doc_selection = None;
             if ask_now {
                 s.ask_doc_change(anchor, note, cx)
             } else {
@@ -128,6 +134,8 @@ impl DocComments {
 
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.held = None;
+        super::select::clear();
+        self.state.update(cx, |s, _| s.doc_selection = None);
         self.input.update(cx, |i, cx| i.set_value("", window, cx));
         gpui::base::TextSelection::clear(window, cx);
         self.state.update(cx, |s, cx| {

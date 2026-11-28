@@ -2318,11 +2318,14 @@ pub struct AppState {
     pub sheet_pages: Option<(SharedString, Result<std::sync::Arc<crate::office::Doc>, String>)>,
     /// The panel's file or plan shows its source, not its preview.
     pub source_view: bool,
-    /// A Markdown file shows as it reads (else as a page to type on, or,
-    /// with `source_view`, its source).
+    /// A Markdown file shows as it reads (the default; else as a page to
+    /// type on, or, with `source_view`, its source).
     pub md_viewing: bool,
     /// A passage the page editor picked to comment on, for the comment box.
     pub doc_comment_hold: Option<crate::doc_versions::Anchor>,
+    /// The passage last selected in a Markdown page as it reads, taken when
+    /// the button is let go (the selection can't be read mid-render).
+    pub doc_selection: Option<crate::doc_versions::Anchor>,
     /// When the page editor last wrote the file.
     pub md_saved_at: Option<std::time::Instant>,
     /// The page editor scrolls to this block (the outline's pick).
@@ -2798,8 +2801,11 @@ impl AppState {
             sheet_print: false,
             sheet_pages: None,
             source_view: false,
-            md_viewing: false,
+            // A Markdown file opens as it reads, as an artifact does; the
+            // mode menu turns it into a page to type on.
+            md_viewing: true,
             doc_comment_hold: None,
+            doc_selection: None,
             md_saved_at: None,
             md_jump: None,
             explorer_menu: None,
@@ -5332,6 +5338,8 @@ impl AppState {
     /// Open a file in the side panel (the same file again closes it). An
     /// Office file or PDF is read off the UI thread; the panel says so meanwhile.
     pub fn open_doc(&mut self, file: FileRef, cx: &mut Context<Self>) {
+        // A passage picked in the last file is not this one's.
+        self.doc_selection = None;
         // A file KodAct is still writing: open it live, following its draft.
         if let (Some(path), Some(chat)) = (self.drafting(&file), self.current) {
             if self
@@ -16912,7 +16920,7 @@ pub fn resolve_named_file(
 }
 
 /// The demo reply that shows every reading style (`script`).
-const DEMO_STYLES: &str = "## What changed\n\nThe check in `verify.rs` now counts a batch-mode editor as a check. The skill's `self_check.py` passes, and `cargo test` is green. See [the harness notes](https://example.com/notes) for the details.\n\n> [!IMPORTANT]\n> Two verifier failures were infrastructure, not the agent: `report.py` misread a missing binary.\n\n| Metric | Raw | Adjusted |\n|---|---|---|\n| Pass@1 | 84.3% | 86.2% |\n| Exceptions | 0 | 0 |\n| Output tokens | 2.32M | — |\n\n### Next\n\n- Bound `finish_check_note` in `src/engine.rs` the way `summary_notes` is.\n- Scale the reasoning limit with the time left.\n\n> [!NOTE]\n> The demo replies are scripted; no model is called.";
+const DEMO_STYLES: &str = "## What changed\n\nThe check in `verify.rs` now counts a batch-mode editor as a check. The skill's `self_check.py` passes, and `cargo test` is green. See [the harness notes](https://example.com/notes) for the details; the whole write-up is in `PLAN.md`.\n\n> [!IMPORTANT]\n> Two verifier failures were infrastructure, not the agent: `report.py` misread a missing binary.\n\n| Metric | Raw | Adjusted |\n|---|---|---|\n| Pass@1 | 84.3% | 86.2% |\n| Exceptions | 0 | 0 |\n| Output tokens | 2.32M | — |\n\n### Next\n\n- Bound `finish_check_note` in `src/engine.rs` the way `summary_notes` is.\n- Scale the reasoning limit with the time left.\n\n> [!NOTE]\n> The demo replies are scripted; no model is called.";
 
 fn script(prompt: &str) -> Vec<Step> {
     let mut s = vec![];

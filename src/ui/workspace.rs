@@ -880,6 +880,10 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Selectable paragraphs take their reading order afresh each frame,
+        // here at the root: the side panel's page (laid out in this render)
+        // and the chat's (laid out after it) both take part.
+        super::select::begin_frame();
         let t = cx.theme().clone();
         // Each window that just closed leaves over a beat of its own.
         let (palette_now, shortcuts_now, command_modal_now, map_now, title_now, chat_now, toast_now) = {

@@ -1197,7 +1197,8 @@ pub fn render(
         )
     } else {
         let page: AnyElement = if file.is_markdown() {
-            selectable(&file.name, &file.content, t)
+            // As a reply reads: tinted tables, callouts, file chips, links.
+            reading(file, state.clone(), copied.clone(), fit.scale, t)
         } else {
             div()
                 .font_family(t.font_mono.clone())
@@ -1493,6 +1494,57 @@ fn md_menu(
         _ => return None,
     };
     Some(gpui::deferred(super::motion::unfold(menu, "md-head-menu", false, false, t)).with_priority(3))
+}
+
+/// The key a Markdown document's passages are selected under (`select.rs`):
+/// a comment picks up only what is selected in the document.
+pub const READING_KEY: &str = "doc-view";
+
+/// A Markdown file as it reads, in the same styles as a reply (tables,
+/// callouts, file chips, links) at the document's size. Its passages can be
+/// selected to comment on or copy.
+fn reading(
+    file: &FileRef,
+    state: Entity<AppState>,
+    copied: Option<SharedString>,
+    scale: f32,
+    t: &Theme,
+) -> AnyElement {
+    let text = super::markdown::fence_front_matter(&file.content).into_owned();
+    // A passage picked by dragging, taken once the button is let go, for
+    // the comment box (which watches the app state).
+    let (picked, content) = (state.clone(), file.content.clone());
+    let page = super::markdown::render_as(
+        &text,
+        t,
+        &super::markdown::CopyContext {
+            state,
+            key: format!("{READING_KEY}-{}", file.name),
+            copied,
+            scale,
+            sources: Default::default(),
+            zooms: Default::default(),
+            streaming: false,
+        },
+        super::markdown::Look::Document,
+    );
+    div()
+        .on_mouse_up(gpui::MouseButton::Left, move |_, _, cx| {
+            let quote = super::select::selected_text_in(READING_KEY)
+                .filter(|q| !q.trim().is_empty());
+            let anchor = quote.map(|quote| crate::doc_versions::Anchor {
+                place: crate::doc_versions::place_of(&content, &quote),
+                quote,
+            });
+            picked.update(cx, |s, cx| {
+                if s.doc_selection != anchor {
+                    s.doc_selection = anchor;
+                    cx.notify();
+                }
+            })
+        })
+        .child(page)
+        .into_any_element()
 }
 
 /// A document's text as you can select it, to comment on a passage or

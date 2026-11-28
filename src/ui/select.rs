@@ -31,9 +31,10 @@ thread_local! {
     static SEL: RefCell<Selection> = RefCell::new(Selection::default());
 }
 
-/// A view laying out paragraphs from the top (the transcript) starts their
-/// reading order afresh: only what is laid out now takes part, never a
-/// paragraph of another chat, or one scrolled out of view.
+/// Each frame starts the reading order afresh, at the window's root
+/// (`Workspace::render`): only what is laid out now takes part (the chat
+/// and the side panel's page), never a paragraph of another chat, or one
+/// scrolled out of view.
 pub fn begin_frame() {
     SEL.with(|c| {
         let mut s = c.borrow_mut();
@@ -157,6 +158,22 @@ pub fn wrap(key: SharedString, layout: TextLayout, el: AnyElement) -> AnyElement
         })
         .child(el)
         .into_any_element()
+}
+
+/// The selected text, when the selection starts in a paragraph whose key
+/// contains `scope` (a document's passages, not the chat's).
+pub fn selected_text_in(scope: &str) -> Option<String> {
+    let inside = SEL.with(|c| {
+        c.borrow()
+            .anchor
+            .as_ref()
+            .is_some_and(|(k, _)| k.contains(scope))
+    });
+    if inside {
+        selected_text()
+    } else {
+        None
+    }
 }
 
 /// The selected text, paragraphs joined by line breaks.
