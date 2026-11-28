@@ -103,17 +103,11 @@ fn grounds(t: &Theme) -> Vec<(String, Hsla)> {
 #[test]
 fn surfaces_stack_like_paper_on_paper() {
     for (mode, t) in both() {
-        // The title bar and sidebars share `pane`. In light mode, paper stacks
-        // brightest-above (`pane < stage < surface`); in dark mode, the main
-        // workspace stage is deepest obsidian (`stage < pane < surface`) while
-        // sidebars, Settings and cards lift off it softly.
+        // The title bar and sidebars share `pane`. In both modes paper stacks
+        // brightest-above (`pane < stage < surface`): the session you read in
+        // is lit above its frame, by day and at night, and cards lift off it.
         assert_eq!(rgba(t.extra.chrome), rgba(t.extra.pane), "{mode}");
-        let ladder = if t.is_dark {
-            [t.extra.stage, t.extra.pane, t.colors.surface]
-        } else {
-            [t.extra.pane, t.extra.stage, t.colors.surface]
-        }
-        .map(|c| oklab(rgba(c)));
+        let ladder = [t.extra.pane, t.extra.stage, t.colors.surface].map(|c| oklab(rgba(c)));
         for (i, w) in ladder.windows(2).enumerate() {
             let s = w[1].0 - w[0].0;
             assert!(

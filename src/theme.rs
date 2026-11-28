@@ -150,7 +150,7 @@ impl Look {
         // `#edeae6` at night), as are all other buttons and work in progress.
         if dark {
             t(
-                0x161616, 0x0e0e0e, 0x1f1f1f, 0x0a0a0a, 0xe0889f, 0xffffff, 0x3a1a24, 0xedeae6,
+                0x121212, 0x1a1a1a, 0x232323, 0x0f0f0f, 0xe0889f, 0xffffff, 0x3a1a24, 0xedeae6,
                 0xffffff, 0xe0889f,
             )
         } else {
@@ -288,7 +288,7 @@ impl Theme {
         (self.extra.chrome, self.extra.pane, self.colors.sidebar) =
             (c(k.canvas), c(k.canvas), c(k.canvas));
         (self.extra.stage, self.colors.canvas) = (c(k.stage), c(k.stage));
-        self.extra.selected = c(if self.is_dark { 0x262626 } else { k.stage });
+        self.extra.selected = c(if self.is_dark { 0x2c2c2c } else { k.stage });
         self.colors.surface = c(k.card);
         self.extra.panel = if self.is_dark { c(k.canvas) } else { c(k.card) };
         self.extra.sunk = c(k.sunk);
@@ -355,18 +355,20 @@ impl Theme {
         )
     }
 
-    /// The same room at night, in black: a black session, the sidebar and
-    /// title bar a step up, cards a step above that.
+    /// The same room at night, near black: the sidebar, title bar and side
+    /// panel deepest, the session a step up, cards a step above that.
     pub fn dark() -> Self {
         Self::base(
             true,
             Colors {
-                canvas: rgb(0x0e0e0e).into(),
-                surface: rgb(0x1f1f1f).into(),
-                sidebar: rgb(0x161616).into(),
+                canvas: rgb(0x1a1a1a).into(),
+                surface: rgb(0x232323).into(),
+                sidebar: rgb(0x121212).into(),
                 text: rgb(0xf0f0f0).into(),
                 text_strong: rgb(0xffffff).into(),
-                text_body: rgb(0xe6e6e6).into(),
+                // A breath under white, so long replies don't glow on the
+                // dark session; headings keep pure white.
+                text_body: rgb(0xe6e4e1).into(),
                 text_muted: rgb(0xb0b0b0).into(),
                 text_subtle: rgb(0x858585).into(),
                 border: hsla(0., 0., 1., 0.10),
@@ -564,9 +566,16 @@ pub struct ExtraColors {
     pub code_inline_fg: Hsla,
     pub code_inline_bg: Hsla,
     // How strong a coloured wash is (a callout's ground, a nudge's ring): a
-    // colour at this opacity. On black a wash needs more of its colour to
-    // read as clearly as it does on white.
+    // colour at this opacity. Light enough at night that only the callout's
+    // bar carries its hue, and Important and Note sit at one weight.
     pub wash: f32,
+    // A table's header row: a pale blue by day; a neutral step at night,
+    // where a blue band over black read as a bar floating over lines.
+    pub table_head: Hsla,
+    // The composer: a white card by day; at night the session's own ground
+    // under a soft edge, so it sits in the chat instead of floating above it.
+    pub composer_bg: Hsla,
+    pub composer_edge: Hsla,
     // A link in a reply: KodAct's burgundy as ink (the interface's own links
     // stay ink, `colors.primary`), with a faint underline of its own hue.
     pub reply_link: Hsla,
@@ -614,13 +623,15 @@ impl ExtraColors {
                 diff_add: hsla(135. / 360., 0.27, 0.65, 0.12),
                 diff_del: hsla(12. / 360., 0.73, 0.68, 0.12),
                 scrim: ink(0.60),
-                selected: rgb(0x262626).into(),
-                // Black night: the session #0e0e0e, the sidebar and title
-                // bar a step up (#161616), cards a step above that (#1f1f1f).
-                chrome: rgb(0x161616).into(),
-                pane: rgb(0x161616).into(),
-                stage: rgb(0x0e0e0e).into(),
-                panel: rgb(0x161616).into(),
+                selected: rgb(0x2c2c2c).into(),
+                // Black night, lit where you read: the sidebar, title bar
+                // and side panel the deepest (#121212), the session a step
+                // up (#1a1a1a), cards a step above that (#232323), as paper
+                // stacks by day.
+                chrome: rgb(0x121212).into(),
+                pane: rgb(0x121212).into(),
+                stage: rgb(0x1a1a1a).into(),
+                panel: rgb(0x121212).into(),
                 // The filled action is paper on ink, as ink on paper in light.
                 // The filled action is the burgundy, lifted for the night,
                 // under a dark label.
@@ -640,20 +651,23 @@ impl ExtraColors {
                 mark_heat: rgb(0xe0889f).into(),
                 mark_heat_ember: rgb(0x7a1f3d).into(),
                 mark_heat_iron: rgb(0x2a0d17).into(),
-                border_strong: rgb(0x4a4a4a).into(),
-                sunk: rgb(0x0a0a0a).into(),
+                border_strong: rgb(0x4d4d4d).into(),
+                sunk: rgb(0x0f0f0f).into(),
                 toggle_on: rgb(0xedeae6).into(),
                 live: rgb(0xb0b0b0).into(),
                 agent: None,
                 memory: rgb(0xe5c77a).into(),
                 memory_tint: rgb(0x332b19).into(),
                 code_inline_fg: rgb(0x9fd0f7).into(),
-                // The ink's own pale blue as the pill, not a deep navy:
-                // on black it reads as a soft pill, as it does by day.
-                code_inline_bg: Hsla::from(rgb(0x9fd0f7)).opacity(0.14),
-                wash: 0.16,
+                // Solid at night, a cool grey-blue: the same pill on the
+                // session, a card or a callout, never mixed with its ground.
+                code_inline_bg: rgb(0x26303a).into(),
+                wash: 0.09,
+                table_head: rgb(0x2c2c2c).into(),
+                composer_bg: rgb(0x1a1a1a).into(),
+                composer_edge: rgb(0x3a3a3a).into(),
                 reply_link: rgb(0xeb9cb0).into(),
-                user_bubble: rgb(0x261d21).into(),
+                user_bubble: rgb(0x2e2327).into(),
                 thought: rgb(0x7cc0f5).into(),
                 nudge: rgb(0xffc85a).into(),
                 mode_edit: rgb(0x2da160).into(),
@@ -732,6 +746,9 @@ impl ExtraColors {
                 code_inline_fg: rgb(0x1b5a8f).into(),
                 code_inline_bg: Hsla::from(rgb(0x2a7fc9)).opacity(0.10),
                 wash: 0.09,
+                table_head: Hsla::from(rgb(0x2a7fc9)).opacity(0.10),
+                composer_bg: rgb(0xffffff).into(),
+                composer_edge: ink(0.12),
                 reply_link: rgb(0x7a1f3d).into(),
                 user_bubble: rgb(0xf8eef1).into(),
                 thought: rgb(0x2f7cc0).into(),

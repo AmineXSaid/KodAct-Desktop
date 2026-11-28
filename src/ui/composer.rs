@@ -1269,12 +1269,12 @@ impl Render for Composer {
                         div()
                             .flex()
                             .flex_col()
-                            .bg(t.colors.surface)
+                            .bg(t.extra.composer_bg)
                             .border_1()
                             .border_color(tint.map(|c| c.opacity(0.55)).unwrap_or(if focused {
                                 t.extra.border_strong
                             } else {
-                                t.colors.border
+                                t.extra.composer_edge
                             }))
                             .rounded(t.size.composer_radius)
                             .shadow(t.elevation_grain())

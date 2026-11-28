@@ -1600,6 +1600,8 @@ fn table(
         .w_full()
         .flex()
         .flex_col()
+        // On a card, as by day: its rows never sit on the bare session.
+        .bg(t.colors.surface)
         .border_1()
         .border_color(t.colors.border)
         .rounded(t.radius.button)
@@ -1607,7 +1609,7 @@ fn table(
         .text_size(t.text.body_sm)
         .line_height(relative(1.45));
     if !head.is_empty() {
-        out = out.child(row(head, true, 0).bg(t.extra.code_inline_bg));
+        out = out.child(row(head, true, 0).bg(t.extra.table_head));
     }
     for (y, r) in rows.iter().enumerate() {
         out = out.child(
