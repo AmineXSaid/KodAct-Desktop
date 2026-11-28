@@ -794,15 +794,24 @@ pub fn render(
         groups.push(super::panel_chrome::Group::of(t, g));
     }
     let more_state = state.clone();
+    // The file's place (project › folders › file) shares the tools' row, at
+    // its right end: one row less above the page. The tools keep the room
+    // the path leaves them.
+    let crumbs = breadcrumbs(&fit.crumbs, file, t);
+    let crumbs_w = crumbs_width(&fit.crumbs).min(fit.width * 0.5);
     let row2 = super::panel_chrome::toolbar(
         t,
-        fit.width,
+        fit.width - if crumbs.is_some() { crumbs_w } else { 0. },
         groups,
         fit.menu == Some(crate::state::DocMenu::More),
         move |_, _, cx| {
             more_state.update(cx, |s, cx| s.toggle_doc_menu(crate::state::DocMenu::More, cx))
         },
-    );
+    )
+    .when_some(crumbs, |d, c| {
+        d.child(div().flex_1().min_w(t.space.md))
+            .child(div().flex_shrink(1.).min_w_0().max_w(px(crumbs_w)).child(c))
+    });
     // The zoom menu hangs under the scale button.
     let zoom_menu = (zoomable && fit.menu == Some(crate::state::DocMenu::Zoom)).then(|| {
         let item = |id: SharedString, label: String, on: bool, z: crate::doc_zoom::Zoom| {
@@ -872,7 +881,6 @@ pub fn render(
         .flex()
         .flex_col()
         .child(row1)
-        .children(breadcrumbs(&fit.crumbs, file, t))
         .child(row2)
         .when(words_editable && (text_view || !has_pages), |d| {
             d.child(
@@ -1222,24 +1230,19 @@ pub fn render(
     finish_at(&fit, full_t, file, header, body, footer(), fit.width, t)
 }
 
-/// Where the file is, under the title row, as VS Code's breadcrumbs: the
-/// project and folders quiet, the file last with its icon.
+/// Where the file is, at the right end of the tools' row, as VS Code's
+/// breadcrumbs: the project and folders quiet, the file last with its icon.
 fn breadcrumbs(crumbs: &[SharedString], file: &FileRef, t: &Theme) -> Option<AnyElement> {
     if crumbs.len() < 2 {
         return None;
     }
     let last = crumbs.len() - 1;
     let mut row = div()
-        .flex_none()
-        .h(px(24.))
-        .px(t.space.md)
         .flex()
         .items_center()
+        .justify_end()
         .gap(px(2.))
         .overflow_hidden()
-        .bg(t.extra.panel)
-        .border_b_1()
-        .border_color(t.colors.border)
         .text_size(t.text.caption)
         .text_color(t.colors.text_muted);
     for (i, c) in crumbs.iter().enumerate() {
@@ -1269,6 +1272,13 @@ fn breadcrumbs(crumbs: &[SharedString], file: &FileRef, t: &Theme) -> Option<Any
         row = row.child(seg);
     }
     Some(row.into_any_element())
+}
+
+/// About how wide the path reads, to leave the tools the rest of the row:
+/// a caption's characters, a chevron between, the file's icon.
+fn crumbs_width(crumbs: &[SharedString]) -> f32 {
+    let chars: usize = crumbs.iter().map(|c| c.chars().count()).sum();
+    chars as f32 * 6.5 + crumbs.len() as f32 * 14. + 18.
 }
 
 /// The menu `m` of a Markdown file, under the title row.

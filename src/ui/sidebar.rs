@@ -602,6 +602,19 @@ impl Render for Sidebar {
                                     )
                                 },
                             )
+                            // At rest, how long ago it last moved ("2m", "9h",
+                            // "3d"), quiet at the row's end.
+                            .when(status == ChatStatus::Idle && !pinned, |d| {
+                                d.child(
+                                    div()
+                                        .flex_none()
+                                        .group_hover("row", |st| st.invisible())
+                                        .when(menu_open, |d| d.invisible())
+                                        .text_size(t.text.caption)
+                                        .text_color(t.colors.text_subtle)
+                                        .child(ago(minutes_since(c.updated))),
+                                )
+                            })
                             // At rest, a chat on another machine shows where,
                             // as Claude Code marks a cloud session.
                             .when_some(remote.filter(|_| status == ChatStatus::Idle), |d, glyph| {
@@ -893,7 +906,8 @@ impl Render for Sidebar {
                                 window.dispatch_action(Box::new(ToggleCommandPalette), cx)
                             }),
                     )
-                    // New: a plus in a ring, as Claude Code's, never a fill.
+                    // New: the first thing to reach for, boxed as Search is
+                    // (an outline on the card, never a fill), its key shown.
                     .child(
                         div()
                             .id("new-chat")
@@ -903,13 +917,18 @@ impl Render for Sidebar {
                             .flex()
                             .items_center()
                             .gap(t.space.sm)
-                            .h(t.size.row)
+                            .h(t.size.row + px(2.))
                             .px(t.space.sm)
-                            .rounded(t.radius.button)
+                            .mb(t.space.xs)
+                            .rounded(t.radius.field)
+                            .border_1()
+                            .border_color(t.colors.border)
+                            .bg(t.colors.surface)
                             .cursor_pointer()
                             .text_size(t.text.body)
-                            .text_color(t.colors.text_body)
-                            .hover(move |st| st.bg(hover))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(t.colors.text_strong)
+                            .hover(move |st| st.border_color(t.extra.border_strong))
                             .child(
                                 div()
                                     .w(t.size.icon_lg)
@@ -923,13 +942,8 @@ impl Render for Sidebar {
                                         t.colors.text_body,
                                     )),
                             )
-                            .child(div().flex_1().min_w_0().child("New"))
-                            .child(
-                                div()
-                                    .invisible()
-                                    .group_hover("nav", |st| st.visible())
-                                    .child(kbd(&t, shortcut("N"))),
-                            )
+                            .child(div().flex_1().min_w_0().child("New chat"))
+                            .child(kbd(&t, shortcut("N")))
                             .on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(NewChat), cx)
                             }),
@@ -1249,6 +1263,14 @@ pub fn ago(minutes: u32) -> String {
         60..=1439 => format!("{}h", minutes / 60),
         _ => format!("{}d", minutes / 1440),
     }
+}
+
+/// Whole minutes since `t` (0 for a time to come).
+fn minutes_since(t: std::time::SystemTime) -> u32 {
+    std::time::SystemTime::now()
+        .duration_since(t)
+        .map(|d| (d.as_secs() / 60).min(u32::MAX as u64) as u32)
+        .unwrap_or(0)
 }
 
 /// How long ago a chat last moved, as Recents groups it.

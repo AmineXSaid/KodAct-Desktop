@@ -294,15 +294,21 @@ fn turn_footer(
         .as_ref()
         .map(|m| memory_line(m, chat, cx.state.clone(), t));
     let row = div()
-        .group(group)
+        .group(group.clone())
         .flex()
         .items_center()
         .gap(t.space.sm)
-        // The time first, so the actions that show on hover sit after it
-        // rather than leave a gap before it.
+        // The actions lead, under the reply's first words; the time and
+        // length sit quiet at the row's far end. On an older reply both
+        // wait for the pointer.
+        .child(actions)
+        .child(div().flex_1())
         .child(
             div()
                 .id(SharedString::from(format!("turn-took-{key}")))
+                .when(!pinned && !cx.after_error, |d| {
+                    d.invisible().group_hover(group.clone(), |s| s.visible())
+                })
                 .text_size(t.text.caption)
                 .text_color(t.colors.text_subtle)
                 .child(if cx.after_error {
@@ -319,8 +325,7 @@ fn turn_footer(
                         gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
                     })
                 }),
-        )
-        .child(actions);
+        );
     match memory {
         Some(line) => div()
             .flex()
