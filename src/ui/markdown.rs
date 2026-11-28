@@ -109,8 +109,8 @@ impl Alert {
     /// Its colour and tint, from the theme's tokens.
     fn colors(self, t: &Theme) -> (gpui::Hsla, gpui::Hsla) {
         match self {
-            Alert::Note => (t.extra.thought, t.extra.thought.opacity(0.09)),
-            Alert::Important => (t.extra.accent, t.extra.accent.opacity(0.08)),
+            Alert::Note => (t.extra.thought, t.extra.thought.opacity(t.extra.wash)),
+            Alert::Important => (t.extra.accent, t.extra.accent.opacity(t.extra.wash)),
             Alert::Tip => (t.extra.success, t.extra.success_tint),
             Alert::Warning => (t.extra.warning, t.extra.warning_tint),
             Alert::Caution => (t.extra.danger, t.extra.danger_tint),

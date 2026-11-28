@@ -563,6 +563,10 @@ pub struct ExtraColors {
     // thing at a glance.
     pub code_inline_fg: Hsla,
     pub code_inline_bg: Hsla,
+    // How strong a coloured wash is (a callout's ground, a nudge's ring): a
+    // colour at this opacity. On black a wash needs more of its colour to
+    // read as clearly as it does on white.
+    pub wash: f32,
     // A link in a reply: KodAct's burgundy as ink (the interface's own links
     // stay ink, `colors.primary`), with a faint underline of its own hue.
     pub reply_link: Hsla,
@@ -644,7 +648,10 @@ impl ExtraColors {
                 memory: rgb(0xe5c77a).into(),
                 memory_tint: rgb(0x332b19).into(),
                 code_inline_fg: rgb(0x9fd0f7).into(),
-                code_inline_bg: Hsla::from(rgb(0x62aef0)).opacity(0.16),
+                // The ink's own pale blue as the pill, not a deep navy:
+                // on black it reads as a soft pill, as it does by day.
+                code_inline_bg: Hsla::from(rgb(0x9fd0f7)).opacity(0.14),
+                wash: 0.16,
                 reply_link: rgb(0xeb9cb0).into(),
                 user_bubble: rgb(0x261d21).into(),
                 thought: rgb(0x7cc0f5).into(),
@@ -724,6 +731,7 @@ impl ExtraColors {
                 memory_tint: rgb(0xf6ecd2).into(),
                 code_inline_fg: rgb(0x1b5a8f).into(),
                 code_inline_bg: Hsla::from(rgb(0x2a7fc9)).opacity(0.10),
+                wash: 0.09,
                 reply_link: rgb(0x7a1f3d).into(),
                 user_bubble: rgb(0xf8eef1).into(),
                 thought: rgb(0x2f7cc0).into(),

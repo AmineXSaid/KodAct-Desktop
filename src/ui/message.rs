@@ -489,7 +489,7 @@ fn event_line(
         ("icons/bug.svg", t.extra.danger, t.extra.danger_tint)
     } else if words.starts_with("Nudge") {
         // KodAct stepping in: marigold, a nudge, never an alarm.
-        ("icons/zap.svg", t.extra.nudge, t.extra.nudge.opacity(0.14))
+        ("icons/zap.svg", t.extra.nudge, t.extra.nudge.opacity(t.extra.wash * 1.4))
     } else if words.starts_with("Loop guard") || words.starts_with("Tool call repaired") {
         ("icons/refresh-cw.svg", t.colors.text_muted, t.colors.hover)
     } else {
