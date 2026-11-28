@@ -150,7 +150,7 @@ impl Look {
         // `#edeae6` at night), as are all other buttons and work in progress.
         if dark {
             t(
-                0x282828, 0x212121, 0x303030, 0x1c1c1c, 0xe0889f, 0xffffff, 0x3a1a24, 0xedeae6,
+                0x161616, 0x0e0e0e, 0x1f1f1f, 0x0a0a0a, 0xe0889f, 0xffffff, 0x3a1a24, 0xedeae6,
                 0xffffff, 0xe0889f,
             )
         } else {
@@ -288,7 +288,7 @@ impl Theme {
         (self.extra.chrome, self.extra.pane, self.colors.sidebar) =
             (c(k.canvas), c(k.canvas), c(k.canvas));
         (self.extra.stage, self.colors.canvas) = (c(k.stage), c(k.stage));
-        self.extra.selected = c(if self.is_dark { 0x353535 } else { k.stage });
+        self.extra.selected = c(if self.is_dark { 0x262626 } else { k.stage });
         self.colors.surface = c(k.card);
         self.extra.panel = if self.is_dark { c(k.canvas) } else { c(k.card) };
         self.extra.sunk = c(k.sunk);
@@ -355,15 +355,15 @@ impl Theme {
         )
     }
 
-    /// The same room at night, in Postman's greys: a charcoal session, the
-    /// sidebar and title bar a step up, cards a step above that.
+    /// The same room at night, in black: a black session, the sidebar and
+    /// title bar a step up, cards a step above that.
     pub fn dark() -> Self {
         Self::base(
             true,
             Colors {
-                canvas: rgb(0x212121).into(),
-                surface: rgb(0x303030).into(),
-                sidebar: rgb(0x282828).into(),
+                canvas: rgb(0x0e0e0e).into(),
+                surface: rgb(0x1f1f1f).into(),
+                sidebar: rgb(0x161616).into(),
                 text: rgb(0xf0f0f0).into(),
                 text_strong: rgb(0xffffff).into(),
                 text_body: rgb(0xe6e6e6).into(),
@@ -610,13 +610,13 @@ impl ExtraColors {
                 diff_add: hsla(135. / 360., 0.27, 0.65, 0.12),
                 diff_del: hsla(12. / 360., 0.73, 0.68, 0.12),
                 scrim: ink(0.60),
-                selected: rgb(0x353535).into(),
-                // Charcoal night: the session #212121, the sidebar and title
-                // bar a step up, cards a step above that.
-                chrome: rgb(0x282828).into(),
-                pane: rgb(0x282828).into(),
-                stage: rgb(0x212121).into(),
-                panel: rgb(0x282828).into(),
+                selected: rgb(0x262626).into(),
+                // Black night: the session #0e0e0e, the sidebar and title
+                // bar a step up (#161616), cards a step above that (#1f1f1f).
+                chrome: rgb(0x161616).into(),
+                pane: rgb(0x161616).into(),
+                stage: rgb(0x0e0e0e).into(),
+                panel: rgb(0x161616).into(),
                 // The filled action is paper on ink, as ink on paper in light.
                 // The filled action is the burgundy, lifted for the night,
                 // under a dark label.
@@ -637,7 +637,7 @@ impl ExtraColors {
                 mark_heat_ember: rgb(0x7a1f3d).into(),
                 mark_heat_iron: rgb(0x2a0d17).into(),
                 border_strong: rgb(0x4a4a4a).into(),
-                sunk: rgb(0x1c1c1c).into(),
+                sunk: rgb(0x0a0a0a).into(),
                 toggle_on: rgb(0xedeae6).into(),
                 live: rgb(0xb0b0b0).into(),
                 agent: None,
@@ -646,7 +646,7 @@ impl ExtraColors {
                 code_inline_fg: rgb(0x9fd0f7).into(),
                 code_inline_bg: Hsla::from(rgb(0x62aef0)).opacity(0.16),
                 reply_link: rgb(0xeb9cb0).into(),
-                user_bubble: rgb(0x3a3034).into(),
+                user_bubble: rgb(0x261d21).into(),
                 thought: rgb(0x7cc0f5).into(),
                 nudge: rgb(0xffc85a).into(),
                 mode_edit: rgb(0x2da160).into(),
@@ -788,7 +788,7 @@ impl TerminalColors {
     fn for_mode(is_dark: bool) -> Self {
         if is_dark {
             Self {
-                background: rgb(0x252525).into(),
+                background: rgb(0x121212).into(),
                 foreground: rgb(0xebebeb).into(),
                 muted: rgb(0x999999).into(),
                 divider: hsla(0., 0., 1., 0.09),
