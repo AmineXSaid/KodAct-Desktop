@@ -16954,6 +16954,23 @@ fn script(prompt: &str) -> Vec<Step> {
     // The reply's reading styles at once (headings, links, file chips, a
     // callout, a table), to look at them: "show the reading styles".
     if lower.contains("reading styles") {
+        // A skill and an MCP server at work first, for the Session
+        // column's "Used in this chat".
+        s.push(Step::Use(
+            "Skill",
+            serde_json::json!({ "skill": "code-review" }),
+            "Reviewed the diff: two findings.".into(),
+        ));
+        s.push(Step::Use(
+            "mcp__github__list_issues",
+            serde_json::json!({ "repo": "kodact/desktop" }),
+            "3 open issues".into(),
+        ));
+        s.push(Step::Use(
+            "mcp__github__create_issue",
+            serde_json::json!({ "title": "Bound finish_check_note" }),
+            "Created issue #42".into(),
+        ));
         s.extend(words(DEMO_STYLES, Step::Say));
         s.push(Step::End { seconds: 2.1 });
         return s;

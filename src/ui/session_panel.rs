@@ -6,7 +6,13 @@
 //! - **Context**: how full the window is, a bar in a colour per part, and
 //!   each part in tokens and per cent (KodAct CLI's own count,
 //!   `get_context_usage`); the tools, memory files and skills behind them.
+//! - **Used in this chat**: the skills it called, the MCP servers it used
+//!   (and which of their tools), and its sub-agents, each a click from its
+//!   run in the Agents view.
 //! - **Changes**: what the chat changed, file by file, with Create PR.
+//!
+//! Each card's header names it with an icon and, folded, says its gist at
+//! its end (how full the context is, how many servers are up).
 
 use gpui::{div, prelude::*, px, relative, AnyElement, Entity, FontWeight, Hsla, SharedString};
 
@@ -73,6 +79,78 @@ fn changes(messages: &[Message]) -> Vec<Changed> {
     out.into_iter().map(|(_, f)| f).collect()
 }
 
+/// What a chat used, from its transcript: skills by name, MCP servers with
+/// the tools of theirs it called, and sub-agents (their task), each with
+/// how many times.
+#[derive(Default, Debug, PartialEq)]
+struct Used {
+    skills: Vec<(String, usize)>,
+    mcp: Vec<(String, usize, Vec<String>)>,
+    agents: Vec<(String, usize)>,
+}
+
+impl Used {
+    fn is_empty(&self) -> bool {
+        self.skills.is_empty() && self.mcp.is_empty() && self.agents.is_empty()
+    }
+}
+
+/// Count `name` in `list`, adding it on first sight (order of first use).
+fn tally(list: &mut Vec<(String, usize)>, name: &str) {
+    match list.iter_mut().find(|(n, _)| n == name) {
+        Some((_, k)) => *k += 1,
+        None => list.push((name.to_string(), 1)),
+    }
+}
+
+/// An MCP server's name as a person reads it: KodAct's own without their
+/// prefix (`kodact-browser` is "browser").
+fn server_name(server: &str) -> String {
+    server
+        .strip_prefix("kodact-")
+        .or_else(|| server.strip_prefix("forge-"))
+        .unwrap_or(server)
+        .to_string()
+}
+
+fn used(messages: &[Message]) -> Used {
+    let mut u = Used::default();
+    for msg in messages {
+        let Message::Assistant { blocks } = msg else {
+            continue;
+        };
+        for block in blocks {
+            let Block::Tool(c) = block else { continue };
+            if c.kind != ToolKind::Other {
+                continue;
+            }
+            let target = c.target.as_ref();
+            if let Some(skill) = target.strip_prefix("skill ") {
+                tally(&mut u.skills, skill);
+            } else if let Some(rest) = target.strip_prefix("mcp__") {
+                let mut parts = rest.splitn(2, "__");
+                let server = server_name(parts.next().unwrap_or(""));
+                let tool = parts.next().unwrap_or("").replace('_', " ");
+                match u.mcp.iter_mut().find(|(s, _, _)| *s == server) {
+                    Some((_, k, tools)) => {
+                        *k += 1;
+                        if !tool.is_empty() && !tools.contains(&tool) {
+                            tools.push(tool);
+                        }
+                    }
+                    None => u
+                        .mcp
+                        .push((server, 1, if tool.is_empty() { vec![] } else { vec![tool] })),
+                }
+            } else if matches!(target, "Task" | "Agent") {
+                let task = c.note.as_deref().unwrap_or("a sub-agent");
+                tally(&mut u.agents, task);
+            }
+        }
+    }
+    u
+}
+
 /// The colour a part of the context takes in the bar and its legend.
 fn part_colour(name: &str, t: &Theme) -> Hsla {
     match name {
@@ -97,7 +175,8 @@ fn pct(n: u64, of: u64) -> String {
 fn card(
     t: &Theme,
     state: &Entity<AppState>,
-    name: &'static str,
+    (glyph, name): (&'static str, &'static str),
+    gist: Option<String>,
     folded: bool,
     body: AnyElement,
 ) -> AnyElement {
@@ -114,7 +193,7 @@ fn card(
                 .id(SharedString::from(format!("session-{name}")))
                 .flex()
                 .items_center()
-                .gap(t.space.xs)
+                .gap(t.space.sm)
                 .h(t.size.row)
                 .px(t.space.md)
                 .cursor_pointer()
@@ -123,7 +202,22 @@ fn card(
                 .text_size(t.text.body_sm)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(t.colors.text_strong)
-                .child(name)
+                .child(icon(glyph, t.size.icon_sm, t.colors.text_muted))
+                .child(div().flex_none().whitespace_nowrap().child(name))
+                // Folded, the card still says its gist at the end; open,
+                // its body says it.
+                .child(div().flex_1())
+                .children(gist.filter(|_| folded).map(|g| {
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .font_weight(FontWeight::NORMAL)
+                        .text_size(t.text.caption)
+                        .text_color(t.colors.text_muted)
+                        .child(g)
+                }))
                 .child(icon(
                     if folded {
                         "icons/chevron-right.svg"
@@ -288,6 +382,132 @@ fn thinking(t: &Theme, state: &Entity<AppState>, s: &AppState) -> AnyElement {
                 }),
         )
         .into_any_element()
+}
+
+/// A small heading inside a card, over a group of rows.
+fn group_head(t: &Theme, words: &'static str) -> gpui::Div {
+    div()
+        .pt(t.space.sm)
+        .pb(px(2.))
+        .text_size(t.text.caption)
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(t.colors.text_muted)
+        .child(words)
+}
+
+/// "×3" at a row's end, when something was used more than once.
+fn times(t: &Theme, n: usize) -> Option<AnyElement> {
+    (n > 1).then(|| {
+        div()
+            .flex_none()
+            .px(px(6.))
+            .rounded(t.radius.pill)
+            .bg(t.colors.hover)
+            .text_size(t.text.caption)
+            .text_color(t.colors.text_muted)
+            .child(format!("×{n}"))
+            .into_any_element()
+    })
+}
+
+/// What the chat used: its skills, MCP servers (and their tools), and
+/// sub-agents. A sub-agent's row opens its run in the Agents view.
+fn used_card(
+    t: &Theme,
+    state: &Entity<AppState>,
+    u: &Used,
+    runs: Option<&Vec<crate::state::AgentRun>>,
+) -> AnyElement {
+    let runs = runs.filter(|r| !r.is_empty());
+    if u.is_empty() && runs.is_none() {
+        return div()
+            .text_size(t.text.body_sm)
+            .text_color(t.colors.text_muted)
+            .child("Skills, MCP tools and sub-agents this chat calls show here.")
+            .into_any_element();
+    }
+    let mut col = div().flex().flex_col();
+    if !u.skills.is_empty() {
+        col = col.child(group_head(t, "Skills"));
+        for (name, n) in &u.skills {
+            col = col.child(row(t, "icons/scroll-text.svg", name.clone(), times(t, *n)));
+        }
+    }
+    if !u.mcp.is_empty() {
+        col = col.child(group_head(t, "MCP servers"));
+        for (server, n, tools) in &u.mcp {
+            let words = if tools.is_empty() {
+                server.clone()
+            } else {
+                format!("{server} · {}", tools.join(", "))
+            };
+            col = col.child(row(t, "icons/plug.svg", words, times(t, *n)));
+        }
+    }
+    match runs {
+        // Each run as the Agents view knows it: its kind, its task, how it went.
+        Some(runs) => {
+            col = col.child(group_head(t, "Agents"));
+            for (i, r) in runs.iter().enumerate() {
+                let (glyph, tint) = if r.ended.is_none() {
+                    ("icons/loader-circle.svg", t.extra.thought)
+                } else if r.failed {
+                    ("icons/circle-x.svg", t.extra.danger)
+                } else if r.stopped {
+                    ("icons/circle-slash.svg", t.colors.text_muted)
+                } else {
+                    ("icons/circle-check.svg", t.extra.success)
+                };
+                let (st, id) = (state.clone(), r.id.clone());
+                let hover = t.colors.hover;
+                let words = if r.task.is_empty() {
+                    r.kind.clone()
+                } else {
+                    format!("{} · {}", r.kind, r.task)
+                };
+                col = col.child(
+                    row(t, "icons/boxes.svg", words, Some(icon(glyph, t.size.icon_xs, tint).into_any_element()))
+                        .id(SharedString::from(format!("session-agent-{i}")))
+                        .px(px(4.))
+                        .mx(px(-4.))
+                        .rounded(t.radius.button)
+                        .cursor_pointer()
+                        .hover(move |d| d.bg(hover))
+                        .tooltip(|w, cx| {
+                            gpui::component::tooltip::Tooltip::new("Open its run in Agents").build(w, cx)
+                        })
+                        .on_click(move |_, _, cx| st.update(cx, |s, cx| s.select_agent(&id, cx))),
+                );
+            }
+        }
+        // A chat from before this run: the transcript's sub-agent calls.
+        None if !u.agents.is_empty() => {
+            col = col.child(group_head(t, "Agents"));
+            for (task, n) in &u.agents {
+                col = col.child(row(t, "icons/boxes.svg", task.clone(), times(t, *n)));
+            }
+        }
+        None => {}
+    }
+    col.into_any_element()
+}
+
+/// The gist of what a chat used: "2 skills · 1 server · 3 agents".
+fn used_gist(u: &Used, agents: usize) -> Option<String> {
+    let part = |n: usize, one: &str, many: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {many}")),
+    };
+    let parts: Vec<String> = [
+        part(u.skills.len(), "skill", "skills"),
+        part(u.mcp.len(), "server", "servers"),
+        part(agents, "agent", "agents"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// The chat's MCP servers, as its KodAct CLI reports them: each one's
@@ -649,6 +869,25 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) ->
     let files = changes(&c.messages);
     let in_folder = s.project(c.project).is_some_and(|p| !p.scratch);
     let usage = s.context_usage.get(&chat);
+    let did = used(&c.messages);
+    let runs = s.agents.get(&chat);
+    let agents = runs
+        .map(|r| r.len())
+        .filter(|n| *n > 0)
+        .unwrap_or(did.agents.len());
+    let servers = s.mcp_servers.get(&chat);
+    let servers_gist = servers.filter(|v| !v.is_empty()).map(|v| {
+        let up = v.iter().filter(|m| m.status == "connected").count();
+        if up == v.len() {
+            format!("{up} up")
+        } else {
+            format!("{up} of {} up", v.len())
+        }
+    });
+    let thinking_gist = BUDGETS
+        .iter()
+        .find(|(b, _)| *b == s.thinking_budget)
+        .map(|(_, l)| l.to_string());
     let body = div()
         .id("session-body")
         .flex_1()
@@ -661,14 +900,16 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) ->
         .child(card(
             t,
             state,
-            "Environment",
+            ("icons/cpu.svg", "Environment"),
+            None,
             folded("Environment"),
             environment(t, state, s, chat, c.project),
         ))
         .child(card(
             t,
             state,
-            "Context",
+            ("icons/gauge.svg", "Context"),
+            usage.map(|u| format!("{} used", pct(u.used(), u.window))),
             folded("Context"),
             match usage {
                 Some(u) => context(t, state, s, u),
@@ -682,21 +923,34 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) ->
         .child(card(
             t,
             state,
-            "Thinking",
+            ("icons/lightbulb.svg", "Thinking"),
+            thinking_gist,
             folded("Thinking"),
             thinking(t, state, s),
         ))
         .child(card(
             t,
             state,
-            "MCP servers",
+            ("icons/server.svg", "MCP servers"),
+            servers_gist,
             folded("MCP servers"),
-            mcp(t, state, s.mcp_servers.get(&chat)),
+            mcp(t, state, servers),
         ))
         .child(card(
             t,
             state,
-            "Changes",
+            ("icons/layers.svg", "Used in this chat"),
+            used_gist(&did, agents),
+            folded("Used in this chat"),
+            used_card(t, state, &did, runs),
+        ))
+        .child(card(
+            t,
+            state,
+            ("icons/file-pen.svg", "Changes"),
+            (!files.is_empty()).then(|| {
+                format!("{} file{}", files.len(), if files.len() == 1 { "" } else { "s" })
+            }),
             folded("Changes"),
             changed(t, state, &files, in_folder && !s.busy()),
         ));
@@ -723,4 +977,47 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) ->
         ))
         .child(body)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::ToolStatus;
+
+    fn call(target: &str, note: Option<&str>) -> Block {
+        let mut c = crate::backend::tool_call("x", &serde_json::json!({}));
+        c.kind = ToolKind::Other;
+        c.target = target.to_string().into();
+        c.note = note.map(|n| n.to_string().into());
+        c.status = ToolStatus::Done;
+        Block::Tool(c)
+    }
+
+    #[test]
+    fn what_a_chat_used_is_counted() {
+        let msgs = vec![Message::Assistant {
+            blocks: vec![
+                call("skill code-review", None),
+                call("mcp__github__create_issue", None),
+                call("mcp__kodact-browser__click", None),
+                call("skill code-review", None),
+                call("mcp__github__list_issues", None),
+                call("mcp__github__create_issue", None),
+                call("Task", Some("Find the parser")),
+                call("Bash", None),
+            ],
+        }];
+        let u = used(&msgs);
+        assert_eq!(u.skills, vec![("code-review".to_string(), 2)]);
+        assert_eq!(
+            u.mcp,
+            vec![
+                ("github".to_string(), 3, vec!["create issue".to_string(), "list issues".to_string()]),
+                ("browser".to_string(), 1, vec!["click".to_string()]),
+            ]
+        );
+        assert_eq!(u.agents, vec![("Find the parser".to_string(), 1)]);
+        assert_eq!(used_gist(&u, 1).as_deref(), Some("1 skill · 2 servers · 1 agent"));
+        assert_eq!(used_gist(&Used::default(), 0), None);
+    }
 }
