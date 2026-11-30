@@ -56,8 +56,8 @@ pub struct Node {
 
 /// The hub's width, and where the node column starts.
 const HUB_W: f32 = 84.;
-const HUB_H: f32 = 28.;
-const GAP: f32 = 32.;
+const HUB_H: f32 = 34.;
+const GAP: f32 = 24.;
 /// One node's row, and the space between rows.
 const ROW: f32 = 26.;
 const STEP: f32 = 32.;
@@ -138,7 +138,7 @@ pub fn render(t: &Theme, nodes: Vec<Node>, hub_hot: bool, key: &str) -> AnyEleme
         .items_center()
         .justify_center()
         .gap(t.space.xs + px(2.))
-        .rounded(t.radius.button)
+        .rounded(t.radius.card)
         .bg(t.extra.selected)
         .shadow(halo(t, hub_hot, vec![t.top_light(), t.hairline_ring()]))
         .text_size(t.text.caption)
