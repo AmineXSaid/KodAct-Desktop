@@ -1,13 +1,15 @@
 //! A shell command, drawn as KodAct draws it: a terminal block.
 //!
-//! - The input line: a `$` prompt and the command, syntax coloured (the
+//! - The header, on the surface: a `$` prompt and the command, syntax coloured (the
 //!   command word, keywords, flags, strings, variables, operators, numbers,
-//!   comments), with a copy button that shows on hover.
-//! - The output, under a hairline: its ANSI colours kept and mapped onto
+//!   comments), with a copy button that shows on hover, and at its right
+//!   end where it ran and how: the strike mark while it works, a check and
+//!   the exit code after.
+//! - The output, on the recessed ground under a hairline: its ANSI colours kept and mapped onto
 //!   KodAct's terminal palette. Long output shows its last lines under a
 //!   fade, with "Show N earlier lines"; a running command shows a blinking
 //!   block cursor; an empty result says so.
-//! - A footer: the exit code as a badge, the line count, and the toggle.
+//! - A footer: the line count and the actions.
 
 use std::time::Duration;
 
@@ -304,14 +306,8 @@ pub fn block(call: &ToolCall, at: &Where, t: &Theme) -> AnyElement {
     let state = at.state.clone();
     let copy = div()
         .id(SharedString::from(format!("copy-{key}")))
-        .absolute()
-        .top(px(4.))
-        .right(px(4.))
-        .p(px(4.))
+        .p(px(2.))
         .rounded(t.radius.small)
-        .bg(t.colors.surface)
-        .border_1()
-        .border_color(k.divider)
         .cursor_pointer()
         .when(!copied, |d| {
             d.invisible().group_hover(group.clone(), |s| s.visible())
@@ -330,25 +326,52 @@ pub fn block(call: &ToolCall, at: &Where, t: &Theme) -> AnyElement {
             let key = copy_key.clone();
             state.update(cx, |s, cx| s.mark_copied(key, cx));
         });
-    let header_wash = if t.is_dark {
-        gpui::hsla(0., 0., 1., 0.03)
-    } else {
-        gpui::hsla(0., 0., 0., 0.025)
+    // Where it ran, and how it ended, at the header's right end: the strike
+    // mark while it runs, a check and "exit 0" once done.
+    let place = at
+        .place
+        .as_ref()
+        .map(|(label, _)| label.to_string())
+        .unwrap_or_else(|| "this computer".to_string());
+    let status: AnyElement = match call.status {
+        ToolStatus::Running => super::activity::heat(t, f32::from(t.size.icon_xs), format!("term-{key}")),
+        ToolStatus::Failed => div()
+            .px(px(6.))
+            .rounded(t.radius.small)
+            .bg(t.extra.danger_tint)
+            .text_color(t.extra.danger)
+            .child("failed")
+            .into_any_element(),
+        ToolStatus::Interrupted => div()
+            .px(px(6.))
+            .rounded(t.radius.small)
+            .bg(t.extra.warning_tint)
+            .text_color(t.extra.warning)
+            .child("stopped")
+            .into_any_element(),
+        ToolStatus::Declined => div().child("not run").into_any_element(),
+        ToolStatus::Done => div()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .child(icon("icons/check.svg", t.size.icon_xs, t.colors.text_muted))
+            .child("exit 0")
+            .into_any_element(),
     };
     let input = div()
         .group(group.clone())
         .relative()
         .flex()
+        .items_start()
         .gap(px(8.))
-        .pl(px(12.))
-        .pr(px(36.))
-        .py(px(8.))
-        .bg(header_wash)
+        .pl(px(10.))
+        .pr(px(10.))
+        .py(px(6.))
+        .bg(t.colors.surface)
         .child(
             div()
                 .flex_none()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(k.prompt)
+                .text_color(t.colors.text_subtle)
                 .child("$"),
         )
         .child(
@@ -357,7 +380,19 @@ pub fn block(call: &ToolCall, at: &Where, t: &Theme) -> AnyElement {
                 .min_w_0()
                 .child(command_text(&call.target, t)),
         )
-        .child(copy);
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .text_size(t.text.caption)
+                .text_color(t.colors.text_subtle)
+                .child(copy)
+                .child(status)
+                .child("·")
+                .child(place),
+        );
 
     // The output.
     let text = call.output.to_string();
@@ -373,7 +408,7 @@ pub fn block(call: &ToolCall, at: &Where, t: &Theme) -> AnyElement {
     };
     let mut out = div().relative().px(px(12.)).py(px(8.)).flex().flex_col();
     if running {
-        out = out.child(div().w(px(7.)).h(px(14.)).bg(k.prompt).with_animation(
+        out = out.child(div().w(px(7.)).h(px(14.)).bg(t.extra.live).with_animation(
             SharedString::from(format!("cursor-{key}")),
             Animation::new(Duration::from_millis(1000)).repeat(),
             |d, delta| d.opacity(if delta < 0.5 { 1. } else { 0. }),
@@ -397,8 +432,8 @@ pub fn block(call: &ToolCall, at: &Where, t: &Theme) -> AnyElement {
             out = out.child(div().absolute().top_0().left_0().right_0().h(px(22.)).bg(
                 linear_gradient(
                     0.,
-                    linear_color_stop(k.background, 0.),
-                    linear_color_stop(k.background.opacity(0.), 1.),
+                    linear_color_stop(t.extra.sunk, 0.),
+                    linear_color_stop(t.extra.sunk.opacity(0.), 1.),
                 ),
             ));
         }
@@ -417,33 +452,8 @@ pub fn block(call: &ToolCall, at: &Where, t: &Theme) -> AnyElement {
         out.into_any_element()
     };
 
-    // The footer: exit status (understated when 0, tinted chip when non-zero), size, and actions.
+    // The footer: size and actions (the exit status is in the header).
     let footer = (!running && call.status != ToolStatus::Declined).then(|| {
-        let exit_badge: AnyElement = match call.status {
-            ToolStatus::Failed => div()
-                .px(px(6.))
-                .py(px(1.))
-                .rounded(t.radius.small)
-                .bg(t.extra.danger_tint)
-                .text_color(t.extra.danger)
-                .font_family(t.font_mono.clone())
-                .child("exit 1")
-                .into_any_element(),
-            ToolStatus::Interrupted => div()
-                .px(px(6.))
-                .py(px(1.))
-                .rounded(t.radius.small)
-                .bg(t.extra.warning_tint)
-                .text_color(t.extra.warning)
-                .font_family(t.font_mono.clone())
-                .child("stopped")
-                .into_any_element(),
-            _ => div()
-                .text_color(k.muted)
-                .font_family(t.font_mono.clone())
-                .child("exit 0")
-                .into_any_element(),
-        };
         let (state, chat, msg, b) = (at.state.clone(), at.chat, at.msg, at.block);
         let (copier, rerun, output, cmd) = (
             at.state.clone(),
@@ -463,12 +473,10 @@ pub fn block(call: &ToolCall, at: &Where, t: &Theme) -> AnyElement {
             .gap(px(8.))
             .border_t_1()
             .border_color(k.divider)
-            .bg(header_wash)
+            .bg(t.colors.surface)
             .font_family(t.font_sans.clone())
             .text_size(t.text.caption)
             .text_color(k.muted)
-            .child(exit_badge)
-            .child("·")
             .child(format!(
                 "{} line{}",
                 lines.len(),
@@ -568,13 +576,13 @@ pub fn block(call: &ToolCall, at: &Where, t: &Theme) -> AnyElement {
     });
 
     div()
-        .bg(k.background)
+        .bg(t.extra.sunk)
         .font_family(t.font_mono.clone())
         .text_size(px(12.))
         .line_height(relative(1.48))
         .text_color(k.foreground)
         .child(input)
-        .child(div().h(px(1.)).bg(k.divider))
+        .child(div().h(px(1.)).bg(t.colors.border))
         .child(out)
         .children(footer)
         .into_any_element()

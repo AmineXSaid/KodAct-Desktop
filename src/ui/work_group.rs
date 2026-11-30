@@ -793,6 +793,14 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
             .border_1()
             .border_color(t.colors.border)
             .overflow_hidden()
+            .relative()
+            .when(live, |d| {
+                d.child(super::heat_rail::live_line(
+                    t.space.sm,
+                    SharedString::from(format!("rail-line-{chat}-{msg}")),
+                    t,
+                ))
+            })
             .children(step_rows.into_iter().enumerate().map(|(n, (node, i, row))| {
                 div()
                     .flex()

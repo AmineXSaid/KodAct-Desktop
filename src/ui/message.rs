@@ -1952,7 +1952,7 @@ pub(super) fn tool_body(
             .rounded(t.radius.button)
             .border_1()
             .border_color(t.colors.border)
-            .bg(t.colors.surface)
+            .bg(t.extra.sunk)
             .overflow_hidden()
             .flex()
             .flex_col()
@@ -1971,8 +1971,6 @@ pub(super) fn tool_body(
         };
         return Some(
             frame()
-                .bg(t.terminal.background)
-                .border_color(t.terminal.divider)
                 .child(terminal::block(call, &at, t))
                 .into_any_element(),
         );
@@ -1985,6 +1983,7 @@ pub(super) fn tool_body(
             .gap(t.space.sm)
             .px(t.space.md)
             .min_h(t.size.row + px(4.))
+            .bg(t.colors.surface)
             .border_b_1()
             .border_color(t.colors.border)
             .child(

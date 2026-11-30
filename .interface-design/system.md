@@ -43,6 +43,7 @@ Lucide, 2px stroke as drawn. Sizes: 12 / 14 / 16 / 20 only.
 - `column`: 760px, the reading column
 - `menu_row`: 26px, a row in a chat's menu
 - `session_panel`: 300px, the Session column beside a chat: environment, context, changes
+- `card_head`: 38px, a Session card's header row: its name, and its gist at the end
 - `composer_line`: 46px, the composer box with one line in it: +, the text, send
 - `menu_width`: 200px, a chat menu's width, and its flyouts' least
 - `thumb_w`: 34px, a picture a call returned, as a thumbnail at the end of its line

@@ -177,19 +177,19 @@ fn card(
 ) -> AnyElement {
     let hover = t.colors.hover;
     let st = state.clone();
-    // The shared card (`theme::card`): its fill, hairline and radius; the
-    // header row and the body carry the padding.
+    // The card: its fill and radius, with Signal's depth (light along the top
+    // edge, a hairline ring) in place of a border; the header row and the
+    // body carry the padding.
     let v = super::variant();
     let shell = if v == 3 {
         // One sheet holds every section: a hairline between them.
         div().border_t_1().border_color(t.colors.border)
     } else {
-        crate::theme::card(t).p(px(0.))
+        div().bg(t.colors.surface).rounded(t.radius.card)
     };
     shell
         .when(v == 1 || v == 2, |d| d.shadow(t.elevation_grain()))
-        // Signal's depth: light along the card's top edge.
-        .when(v == 0, |d| d.shadow(vec![t.top_light()]))
+        .when(v == 0, |d| d.shadow(vec![t.top_light(), t.hairline_ring()]))
         .overflow_hidden()
         .flex()
         .flex_col()
@@ -199,7 +199,7 @@ fn card(
                 .flex()
                 .items_center()
                 .gap(t.space.sm)
-                .h(t.size.row)
+                .h(t.size.card_head)
                 .px(t.space.md)
                 .cursor_pointer()
                 .when(v == 2, |d| d.bg(t.extra.table_head))
@@ -210,7 +210,7 @@ fn card(
                 .when(v == 2, |d| d.mb(t.space.sm))
                 .hover(move |d| d.bg(hover))
                 .text_size(t.text.body_sm)
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(t.colors.text_strong)
                 .child(icon(glyph, t.size.icon_sm, t.colors.text_muted))
                 .child(div().flex_none().whitespace_nowrap().child(name))
@@ -225,7 +225,7 @@ fn card(
                         .text_ellipsis()
                         .font_weight(FontWeight::NORMAL)
                         .text_size(t.text.caption)
-                        .text_color(t.colors.text_muted)
+                        .text_color(t.colors.text_subtle)
                         .child(g)
                 }))
                 .child(icon(

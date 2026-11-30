@@ -136,6 +136,11 @@ fn render() -> String {
             "the Session column beside a chat: environment, context, changes",
         ),
         (
+            "card_head",
+            z.card_head,
+            "a Session card's header row: its name, and its gist at the end",
+        ),
+        (
             "composer_line",
             z.composer_line,
             "the composer box with one line in it: +, the text, send",
