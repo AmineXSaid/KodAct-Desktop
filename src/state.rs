@@ -4613,8 +4613,7 @@ impl AppState {
         }
         self.follow_chat_folder(id);
         if self.session_open() {
-            self.ask_context_usage(id);
-            self.ask_mcp_status(id);
+            self.refresh_session(id, cx);
         }
         cx.notify();
     }
@@ -8903,15 +8902,7 @@ fix everything under 8, render it again to check, then tell me the scores before
         }
         if tab == PanelTab::Session {
             if let Some(chat) = self.current {
-                self.ask_context_usage(chat);
-                self.ask_mcp_status(chat);
-                // The Environment card says how far the branch is from its
-                // upstream: read the chat's repository once, off the UI
-                // thread, unless it is already read for that project.
-                let project = self.chats.iter().find(|c| c.id == chat).map(|c| c.project);
-                if let Some(id) = project.filter(|id| self.repo.as_ref().is_none_or(|(r, _)| r != id)) {
-                    self.load_repo(id, cx);
-                }
+                self.refresh_session(chat, cx);
             }
         }
         cx.notify();
@@ -10638,6 +10629,18 @@ fix everything under 8, render it again to check, then tell me the scores before
             let _ = live.session.set_thinking_budget(tokens);
         }
         cx.notify();
+    }
+
+    /// What the Session tab shows for `chat`, asked for as it comes into
+    /// view: the context's parts, the MCP servers, and the repository (how
+    /// far the branch is from its upstream), each off the UI thread.
+    fn refresh_session(&mut self, chat: usize, cx: &mut Context<Self>) {
+        self.ask_context_usage(chat);
+        self.ask_mcp_status(chat);
+        let project = self.chats.iter().find(|c| c.id == chat).map(|c| c.project);
+        if let Some(id) = project.filter(|id| self.repo.as_ref().is_none_or(|(r, _)| r != id)) {
+            self.load_repo(id, cx);
+        }
     }
 
     pub fn ask_context_usage(&mut self, chat: usize) {
@@ -12968,6 +12971,10 @@ fix everything under 8, render it again to check, then tell me the scores before
             }
         };
         self.screen = Screen::Chat;
+        // A chat begun from the welcome page opens beside its Session tab.
+        if self.session_open() {
+            self.refresh_session(id, cx);
+        }
         // The working line says what KodAct is doing about this message once
         // the model has said it in a few words; until then, the step.
         self.headlines.remove(&id);
@@ -13537,8 +13544,7 @@ fix everything under 8, render it again to check, then tell me the scores before
             },
         );
         if self.session_open() {
-            self.ask_context_usage(id);
-            self.ask_mcp_status(id);
+            self.refresh_session(id, cx);
         }
         Ok(())
     }
