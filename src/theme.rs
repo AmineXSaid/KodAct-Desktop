@@ -961,6 +961,7 @@ pub struct Sizes {
     pub row: Pixels,           // 30: sidebar rows, menu items
     pub menu_row: Pixels,      // 26: a row in a session menu, as Claude Code's
     pub menu_width: Pixels,    // 200: a session menu's width
+    pub session_panel: Pixels, // 372: the side panel's width on its Session tab
     pub card_head: Pixels,     // 38: a Session card's header row
     pub quiet_line: Pixels,    // 26: a quiet line in a reply: a call, a thought, a run of work
     pub thumb_w: Pixels,       // 34: a picture a call returned, at the end of its line
@@ -1058,6 +1059,7 @@ impl Default for Sizes {
             row: px(30.),
             menu_row: px(26.),
             menu_width: px(200.),
+            session_panel: px(372.),
             card_head: px(38.),
             quiet_line: px(26.),
             thumb_w: px(34.),

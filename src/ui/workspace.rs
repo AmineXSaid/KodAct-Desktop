@@ -999,7 +999,26 @@ impl Render for Workspace {
             ..d.clone()
         });
         // The Session tab is about a chat: with none open there is no panel.
-        let panel_now = s.panel.filter(|p| *p != crate::state::PanelTab::Session || s.current.is_some());
+        // It is a glance, never worth crushing the chat for: where the chat
+        // would drop under its narrowest beside it (and the dock), it steps
+        // aside, staying on, and returns when there is room again.
+        let session_fits = {
+            let beside = f32::from(window.viewport_size().width)
+                - if sidebar_open {
+                    f32::from(t.size.sidebar)
+                } else {
+                    f32::from(t.size.rail)
+                };
+            let dock = if s.terminal_open {
+                f32::from(t.size.terminal_min)
+            } else {
+                0.
+            };
+            beside - f32::from(t.size.session_panel) - dock >= f32::from(t.size.chat_min)
+        };
+        let panel_now = s.panel.filter(|p| {
+            *p != crate::state::PanelTab::Session || (s.current.is_some() && session_fits)
+        });
         let side_now = (s.doc.is_some() || panel_now.is_some() || s.files_open)
             .then(|| (doc_id, panel_now, s.files_open));
         let side_f = self
@@ -1057,6 +1076,15 @@ impl Render for Workspace {
             .as_ref()
             .is_some_and(|f| f.is_diagram() || f.office() == Some(crate::office::Kind::Xlsx));
         let panel_share = self.state.read(cx).panel_share;
+        // The Session tab is a glance beside the reply, not a workspace: it
+        // takes its own narrower width (a width you dragged wins), easing
+        // to and from the other tabs' share.
+        let session_t = self.presence.session_w.value(
+            side_panel == Some(crate::state::PanelTab::Session) && side_doc.is_none(),
+            t.size.panel_in_ms,
+            t.size.panel_out_ms,
+            window,
+        );
         let (panel_w, dock_w) = share_out(
             beside,
             (side_open && !below && !panel_full).then(|| {
@@ -1064,7 +1092,11 @@ impl Render for Workspace {
                 let panel_min = 320.0_f32.min(f32::from(t.size.doc_pane));
                 let want = match panel_share {
                     Some(share) => (after_dock * share).max(panel_min),
-                    None => super::doc_pane::width(after_dock, wide, &t),
+                    None => {
+                        let other = super::doc_pane::width(after_dock, wide, &t);
+                        let glance = f32::from(t.size.session_panel);
+                        other + (glance - other) * session_t
+                    }
                 };
                 (want, panel_min)
             }),
@@ -2627,6 +2659,8 @@ struct Presences {
         bool,
     )>,
     doc_full: super::motion::Tween,
+    /// The side panel narrowing to the Session tab's width and back.
+    session_w: super::motion::Tween,
     /// A file pushed over the Files tab's list, and pulled back.
     push: super::motion::Push<crate::state::FileRef>,
 }

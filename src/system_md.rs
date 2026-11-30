@@ -131,6 +131,11 @@ fn render() -> String {
         ("column", z.column, "the reading column"),
         ("menu_row", z.menu_row, "a row in a chat's menu"),
         (
+            "session_panel",
+            z.session_panel,
+            "the side panel's width on its Session tab (a width you dragged wins)",
+        ),
+        (
             "card_head",
             z.card_head,
             "a Session card's header row: its name, and its gist at the end",
