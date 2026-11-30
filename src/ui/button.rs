@@ -919,18 +919,21 @@ mod tests {
         }
     }
 
-    /// Calmly smooth has two shapes: what you press is a pill, what holds
-    /// content is rounded (rows 8, cards and fields 12, the composer 16;
-    /// each a step above the one nested in it). Every theme keeps the order: what you press is at
-    /// least as round as a row, and the composer at least as round as a card.
+    /// Signal's shapes (mocks/futuristic/signal-theme.css): what you press
+    /// is a rounded rectangle (8, as a row), what holds content is rounder
+    /// (cards and fields 12, the composer 16; each a step above the one
+    /// nested in it), and only badges are pills. Every theme keeps the
+    /// order: what you press is at least as round as a row, and the
+    /// composer at least as round as a card.
     #[test]
-    fn pills_to_press_rounded_cards_to_hold() {
+    fn rounded_to_press_rounder_cards_to_hold() {
         for dark in [false, true] {
             let r = Theme::of(crate::theme::Look::Calm, dark).radius;
             let z = Theme::of(crate::theme::Look::Calm, dark).size;
-            for v in [r.compact, r.control, r.segment, r.pill] {
-                assert!(f32::from(v) >= 999., "{}px", f32::from(v));
+            for v in [r.compact, r.control, r.segment] {
+                assert_eq!(f32::from(v), 8., "a control's corner");
             }
+            assert!(f32::from(r.pill) >= 999., "badges stay pills");
             for (v, px) in [
                 (r.button, 8.),
                 (r.card, 12.),

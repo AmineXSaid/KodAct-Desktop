@@ -110,7 +110,9 @@ impl Look {
         Form {
             display_weight: FontWeight::SEMIBOLD,
             // (button, card, field, composer, pressed: buttons and chips)
-            corners: (8., 12., 12., 16., 9999.),
+            // (button, card, field, composer, pressed): Signal's controls are
+            // rounded rectangles (8), cards 12, the composer 16.
+            corners: (8., 12., 12., 16., 8.),
             row: 30.,
             titlebar: 40.,
             // Denser, as Claude Code sets a reply: a third more on screen.
@@ -157,9 +159,10 @@ impl Look {
             .with_chrome(0x09090a)
         } else {
             t(
-                0xefefef, 0xf7f7f7, 0xffffff, 0xf2f2f2, 0x7a1f3d, 0xffffff, 0xf3dde3, 0x1a1816,
+                0xf0f0ef, 0xf8f8f7, 0xffffff, 0xf1f1f0, 0x7a1f3d, 0xffffff, 0xf3dde3, 0x1a1816,
                 0x4a4541, 0x7a1f3d,
             )
+            .with_chrome(0xe9e9e8)
         }
     }
 }
@@ -300,9 +303,10 @@ impl Theme {
         (self.extra.chrome, self.extra.pane, self.colors.sidebar) =
             (c(k.chrome), c(k.canvas), c(k.canvas));
         (self.extra.stage, self.colors.canvas) = (c(k.stage), c(k.stage));
-        self.extra.selected = c(if self.is_dark { 0x19191c } else { k.stage });
+        self.extra.selected = c(if self.is_dark { 0x19191c } else { 0xffffff });
         self.colors.surface = c(k.card);
-        self.extra.panel = if self.is_dark { c(k.canvas) } else { c(k.card) };
+        // The side panel shares the sidebar's ground in both modes (Signal).
+        self.extra.panel = c(k.canvas);
         self.extra.sunk = c(k.sunk);
         self.extra.accent = c(k.accent);
         self.extra.accent_fg = c(k.accent_fg);
@@ -341,18 +345,19 @@ impl Theme {
             Colors {
                 // Neutral greys by day (after Postman's): the sidebar a step
                 // under the session, white cards on it.
-                canvas: rgb(0xf7f7f7).into(),
+                canvas: rgb(0xf8f8f7).into(),
                 surface: rgb(0xffffff).into(),
-                sidebar: rgb(0xefefef).into(),
+                sidebar: rgb(0xf0f0ef).into(),
                 // One charcoal ink carries the type; plain greys for what is
                 // secondary.
-                text: rgb(0x262626).into(),
-                text_strong: rgb(0x212121).into(),
-                text_body: rgb(0x333333).into(),
-                text_muted: rgb(0x616161).into(),
-                text_subtle: rgb(0x8f8f8f).into(),
-                border: ink(0.12),
-                hover: ink(0.05),
+                // Four inks (Signal): names, body, secondary, quiet.
+                text: rgb(0x2a2a2c).into(),
+                text_strong: rgb(0x121213).into(),
+                text_body: rgb(0x2a2a2c).into(),
+                text_muted: rgb(0x5e5e64).into(),
+                text_subtle: rgb(0x8a8a90).into(),
+                border: ink(0.075),
+                hover: ink(0.035),
                 // Links, focus and selected text: ink, underlined for links.
                 primary: rgb(0x1a1816).into(),
                 primary_hover: rgb(0x4a4541).into(),
@@ -376,15 +381,18 @@ impl Theme {
                 canvas: rgb(0x0b0b0c).into(),
                 surface: rgb(0x131315).into(),
                 sidebar: rgb(0x0e0e0f).into(),
-                text: rgb(0xf0f0f0).into(),
-                text_strong: rgb(0xffffff).into(),
+                // Four cool inks (Signal): names, body, secondary, quiet.
+                text: rgb(0xd9d9dc).into(),
+                text_strong: rgb(0xf3f3f4).into(),
                 // A breath under white, so long replies don't glow on the
                 // dark session; headings keep pure white.
-                text_body: rgb(0xe6e4e1).into(),
-                text_muted: rgb(0xb0b0b0).into(),
-                text_subtle: rgb(0x858585).into(),
-                border: hsla(0., 0., 1., 0.10),
-                hover: hsla(0., 0., 1., 0.06),
+                text_body: rgb(0xd9d9dc).into(),
+                text_muted: rgb(0x9d9da4).into(),
+                text_subtle: rgb(0x6c6c74).into(),
+                // The mock's 6.5%, lifted to 7.5% to hold the hairline floor
+                // on the title bar's deepest ground.
+                border: hsla(0., 0., 1., 0.075),
+                hover: hsla(0., 0., 1., 0.035),
                 primary: rgb(0xedeae6).into(),
                 primary_hover: rgb(0xffffff).into(),
                 primary_fg: rgb(0x0a0b0d).into(),
@@ -400,21 +408,24 @@ impl Theme {
 
     /// Popovers, menus, command palette. Content cards use borders, not shadows.
     pub fn elevation_popover(&self) -> Vec<BoxShadow> {
+        // The mock's `--lift`: a hairline under it and a long soft fall.
+        let d = self.is_dark;
         vec![
             BoxShadow {
-                color: ink(if self.is_dark { 0.4 } else { 0.06 }),
+                color: ink(if d { 0.4 } else { 0.04 }),
                 offset: point(px(0.), px(1.)),
-                blur_radius: px(1.),
+                blur_radius: px(0.),
                 spread_radius: px(0.),
                 inset: false,
             },
             BoxShadow {
-                color: ink(if self.is_dark { 0.35 } else { 0.06 }),
-                offset: point(px(0.), px(6.)),
-                blur_radius: px(16.),
-                spread_radius: px(0.),
+                color: ink(if d { 0.7 } else { 0.25 }),
+                offset: point(px(0.), px(8.)),
+                blur_radius: px(24.),
+                spread_radius: px(if d { -12. } else { -14. }),
                 inset: false,
             },
+            self.top_light(),
         ]
     }
 
@@ -479,23 +490,20 @@ impl Theme {
         wells[n as usize % wells.len()]
     }
 
-    /// What lifts a card or the session off the canvas: paper grain (three
-    /// hairline shadows under 4px of blur and 6% ink), and along its top a
-    /// 1px highlight, as light catching an edge (Signal's depth).
+    /// What lifts a card off its ground (Signal's depth): a 1px highlight
+    /// along its top, as light catching an edge, and one hairline of shadow
+    /// under it (the first part of the mock's `--lift`).
     pub fn elevation_grain(&self) -> Vec<BoxShadow> {
-        let d = self.is_dark;
-        let mut out: Vec<BoxShadow> = [(1., 0.06, 0.35), (2., 0.04, 0.2), (4., 0.01, 0.1)]
-            .into_iter()
-            .map(|(y, light, dark)| BoxShadow {
-                color: ink(if d { dark } else { light }),
-                offset: point(px(0.), px(y)),
-                blur_radius: px(1.),
+        vec![
+            BoxShadow {
+                color: ink(if self.is_dark { 0.4 } else { 0.04 }),
+                offset: point(px(0.), px(1.)),
+                blur_radius: px(0.),
                 spread_radius: px(0.),
                 inset: false,
-            })
-            .collect();
-        out.push(self.top_light());
-        out
+            },
+            self.top_light(),
+        ]
     }
 
     /// What lifts a card that waits on your answer (a permission, a
@@ -534,7 +542,7 @@ impl Theme {
     /// it. Faint white at night; on white paper by day it is the paper.
     pub fn top_light(&self) -> BoxShadow {
         BoxShadow {
-            color: hsla(0., 0., 1., if self.is_dark { 0.05 } else { 0.9 }),
+            color: hsla(0., 0., 1., if self.is_dark { 0.045 } else { 0.9 }),
             offset: point(px(0.), px(1.)),
             blur_radius: px(0.),
             spread_radius: px(0.),
@@ -681,14 +689,14 @@ impl ExtraColors {
         if is_dark {
             Self {
                 inset: hsla(0., 0., 1., 0.04),
-                success: rgb(0x8fbf9b).into(),
+                success: rgb(0x9fd39a).into(),
                 success_tint: rgb(0x1b2c22).into(),
                 danger: rgb(0xff8a7a).into(),
                 danger_tint: hsla(5. / 360., 1., 0.74, 0.12),
                 warning: rgb(0xffc85a).into(),
                 warning_tint: hsla(40. / 360., 1., 0.53, 0.18),
-                diff_add: hsla(135. / 360., 0.27, 0.65, 0.12),
-                diff_del: hsla(12. / 360., 0.73, 0.68, 0.12),
+                diff_add: hsla(115. / 360., 0.43, 0.72, 0.09),
+                diff_del: hsla(5. / 360., 0.77, 0.75, 0.09),
                 scrim: ink(0.60),
                 selected: rgb(0x202024).into(),
                 // Graphite night (Signal), the reading ground the darkest:
@@ -723,8 +731,8 @@ impl ExtraColors {
                 toggle_on: rgb(0xedeae6).into(),
                 live: rgb(0xb0b0b0).into(),
                 ember: rgb(0xe9a35c).into(),
-                ember_wash: hsla(31. / 360., 0.77, 0.64, 0.16),
-                white_hot: rgb(0xfff3e6).into(),
+                ember_wash: hsla(31. / 360., 0.77, 0.64, 0.10),
+                white_hot: rgb(0xfff7ef).into(),
                 key_line: hsla(0., 0., 1., 0.11),
                 agent: None,
                 memory: rgb(0xe5c77a).into(),
@@ -735,7 +743,7 @@ impl ExtraColors {
                 code_inline_bg: rgb(0x26303a).into(),
                 wash: 0.09,
                 table_head: rgb(0x19191c).into(),
-                composer_bg: rgb(0x131315).into(),
+                composer_bg: rgb(0x19191c).into(),
                 composer_edge: rgb(0x303036).into(),
                 reply_link: rgb(0xeb9cb0).into(),
                 user_bubble: rgb(0x19191c).into(),
@@ -774,22 +782,22 @@ impl ExtraColors {
         } else {
             Self {
                 inset: ink(0.03),
-                success: rgb(0x3f6b4b).into(),
+                success: rgb(0x2f6b2b).into(),
                 success_tint: rgb(0xe3ebe3).into(),
                 danger: rgb(0xb82a1a).into(),
                 danger_tint: hsla(4. / 360., 0.71, 0.4, 0.1),
                 warning: rgb(0x8a5600).into(),
                 warning_tint: hsla(40. / 360., 1., 0.53, 0.2),
-                diff_add: hsla(137. / 360., 0.26, 0.33, 0.10),
-                diff_del: hsla(10. / 360., 0.57, 0.41, 0.09),
+                diff_add: hsla(116. / 360., 0.42, 0.29, 0.09),
+                diff_del: hsla(4. / 360., 0.60, 0.41, 0.09),
                 scrim: ink(0.38), // the dialog stands clear of the chat
-                selected: rgb(0xf7f7f7).into(),
-                // Light grey under the title bar and the sidebar, a lighter
-                // one for the session, white for the cards on it.
-                chrome: rgb(0xefefef).into(),
-                pane: rgb(0xefefef).into(),
-                stage: rgb(0xf7f7f7).into(),
-                panel: rgb(0xffffff).into(),
+                selected: rgb(0xffffff).into(),
+                // Paper (Signal): the title bar the deepest grey, the sidebar
+                // and side panel a step up, the session lighter, white cards.
+                chrome: rgb(0xe9e9e8).into(),
+                pane: rgb(0xf0f0ef).into(),
+                stage: rgb(0xf8f8f7).into(),
+                panel: rgb(0xf0f0ef).into(),
                 // The filled action is the burgundy pill.
                 fill: rgb(0x7a1f3d).into(),
                 fill_hover: rgb(0x641830).into(),
@@ -808,12 +816,13 @@ impl ExtraColors {
                 mark_heat_ember: rgb(0x7a1f3d).into(),
                 mark_heat_iron: rgb(0x2a0d17).into(),
                 border_strong: rgb(0xd4d4d4).into(),
-                sunk: rgb(0xf2f2f2).into(),
+                sunk: rgb(0xf1f1f0).into(),
                 toggle_on: rgb(0x1a1816).into(),
                 live: rgb(0x616161).into(),
                 ember: rgb(0x9a520f).into(),
-                ember_wash: hsla(29. / 360., 0.82, 0.33, 0.12),
-                white_hot: rgb(0xf0a04a).into(),
+                ember_wash: hsla(29. / 360., 0.82, 0.33, 0.09),
+                // By day a blow lands burgundy: white would vanish on paper.
+                white_hot: rgb(0x7a1f3d).into(),
                 key_line: hsla(0., 0., 0., 0.12),
                 agent: None,
                 memory: rgb(0x75591a).into(),
@@ -962,8 +971,8 @@ impl CodeColors {
                 variable: c(0xcbbbf2),
                 operator: c(0xf6806d),
                 meta: c(0x8a8888),
-                added: c(0xc6ff3d),
-                removed: c(0xf6806d),
+                added: c(0x9fd39a),
+                removed: c(0xf0928a),
             }
         } else {
             Self {
@@ -977,8 +986,8 @@ impl CodeColors {
                 variable: c(0x7b58cf),
                 operator: c(0xc02f12),
                 meta: c(0x747273),
-                added: c(0x4a7200),
-                removed: c(0xc02f12),
+                added: c(0x2f6b2b),
+                removed: c(0xa8322a),
             }
         }
     }
@@ -995,6 +1004,7 @@ pub struct Sizes {
     pub column: Pixels,        // 680: the reading column, and the composer under it
     pub thinking_max: Pixels,  // 240: an opened thought's tallest; longer ones scroll
     pub row: Pixels,           // 30: sidebar rows, menu items
+    pub chat_row: Pixels,      // 32: a chat in the sidebar
     pub menu_row: Pixels,      // 26: a row in a session menu, as Claude Code's
     pub menu_width: Pixels,    // 200: a session menu's width
     pub session_panel: Pixels, // 372: the side panel's width on its Session tab
@@ -1063,8 +1073,8 @@ pub struct Sizes {
     // Controls (`ui/button.rs`): hit areas and the switch's parts.
     pub hit_sm: Pixels,    // 28: an icon button in a dense row (a reply's actions)
     pub hit: Pixels,       // 34: an icon button's square
-    pub hit_lg: Pixels,    // 38: the composer's outlined + and send
-    pub button_h: Pixels,  // 32: a labelled button's height
+    pub hit_lg: Pixels,    // 30: the composer's send / stop
+    pub button_h: Pixels,  // 30: a labelled button's height
     pub button_sm: Pixels, // 28: a compact labelled button
     pub switch_w: Pixels,  // 36
     pub switch_h: Pixels,  // 20
@@ -1095,6 +1105,7 @@ impl Default for Sizes {
             column: px(680.),
             thinking_max: px(240.),
             row: px(30.),
+            chat_row: px(32.),
             menu_row: px(26.),
             menu_width: px(200.),
             session_panel: px(372.),
@@ -1158,8 +1169,8 @@ impl Default for Sizes {
             viewport_margin: px(12.),
             hit_sm: px(28.),
             hit: px(34.),
-            hit_lg: px(38.),
-            button_h: px(32.),
+            hit_lg: px(30.),
+            button_h: px(30.),
             button_sm: px(28.),
             switch_w: px(36.),
             switch_h: px(20.),

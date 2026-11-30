@@ -51,6 +51,7 @@ Lucide, 2px stroke as drawn. Sizes: 12 / 14 / 16 / 20 only.
 - `tool_image`: 360px, that picture's widest, in the call's opened body
 - `composer_width`: 640px, the composer's widest
 - `row`: 30px, sidebar rows, menu items
+- `chat_row`: 32px, a chat in the sidebar
 - `control`: 26px, small buttons, pills, title-bar controls
 - `palette`: 560px, the command palette's width
 - `hairline`: 1px, every border
@@ -65,8 +66,8 @@ Lucide, 2px stroke as drawn. Sizes: 12 / 14 / 16 / 20 only.
 - `edge_bar`: 3px, the jewel edge a window draws as it opens
 - `hit_sm`: 28px, an icon button in a dense row
 - `hit`: 34px, an icon button's square
-- `hit_lg`: 38px, the composer's outlined + and send
-- `button_h`: 32px, a labelled button
+- `hit_lg`: 30px, the composer's outlined + and send
+- `button_h`: 30px, a labelled button
 - `button_sm`: 28px, a compact button, a selector
 - `switch_w`: 36px, a switch's track (20px tall, 14px thumb)
 - `rail`: 52px, the collapsed sidebar
@@ -82,21 +83,21 @@ The cream stack: the title bar and the sidebar share the canvas, the session ste
 
 | Token | Light | L | Dark | L | Role |
 |---|---|---|---|---|---|
-| `chrome` | `#efefef` | 0.952 | `#09090a` | 0.140 | the title bar |
-| `pane` | `#efefef` | 0.952 | `#0e0e0f` | 0.164 | the sidebar |
-| `stage` | `#f7f7f7` | 0.976 | `#0b0b0c` | 0.150 | the session: chat, welcome, Rules, Projects |
+| `chrome` | `#e9e9e8` | 0.934 | `#09090a` | 0.140 | the title bar |
+| `pane` | `#f0f0ef` | 0.955 | `#0e0e0f` | 0.164 | the sidebar |
+| `stage` | `#f8f8f7` | 0.979 | `#0b0b0c` | 0.150 | the session: chat, welcome, Rules, Projects |
 | `surface` | `#ffffff` | 1.000 | `#131315` | 0.188 | cards, the composer, popovers |
-| `panel` | `#ffffff` | 1.000 | `#0e0e0f` | 0.164 | every right-side surface: side bar, Session column, file view |
-| `selected` | `#f7f7f7` | 0.976 | `#202024` | 0.245 | the selected sidebar row |
+| `panel` | `#f0f0ef` | 0.955 | `#0e0e0f` | 0.164 | every right-side surface: side bar, Session column, file view |
+| `selected` | `#ffffff` | 1.000 | `#202024` | 0.245 | the selected sidebar row |
 
 ### Theme
 One look, Calmly smooth, in light and dark (`window.json` keeps the mode). Every face is Anthropic Sans: Text for every word (interface, replies, code, the terminal, diagrams), Display for the large lines (`fonts.rs`). It passes `palette_check.rs` in both modes.
 
 | | Light | Dark |
 |---|---|---|
-| Canvas / session / accent | `#efefef` / `#f7f7f7` / `#7a1f3d` | `#0e0e0f` / `#0b0b0c` / `#e0889f` |
+| Canvas / session / accent | `#f0f0ef` / `#f8f8f7` / `#7a1f3d` | `#0e0e0f` / `#0b0b0c` / `#e0889f` |
 
-Faces (UI / display / code / replies): Anthropic Sans Text / Anthropic Sans Display / Anthropic Sans Text / Anthropic Sans Text. Corners button · card · field · composer · pressed: 8 · 12 · 12 · 16 · pill. Row · title bar · chat: 30 · 40 · 14.
+Faces (UI / display / code / replies): Anthropic Sans Text / Anthropic Sans Display / Anthropic Sans Text / Anthropic Sans Text. Corners button · card · field · composer · pressed: 8 · 12 · 12 · 16 · 8. Row · title bar · chat: 30 · 40 · 14.
 
 ### Terminal
 The dock's 16 colours, on `stage` (`palette_check.rs` holds them to AA).
@@ -125,26 +126,26 @@ Contrast is the WCAG ratio of text on `stage`, of a colour on `surface`, or of w
 
 | Token | Light | Contrast | Dark | Contrast | Role |
 |---|---|---|---|---|---|
-| `text_strong` | `#212121` | 15.0:1 | `#ffffff` | 19.7:1 | headings, names |
-| `text` | `#262626` | 14.1:1 | `#f0f0f0` | 17.3:1 | body text |
-| `text_body` | `#333333` | 11.8:1 | `#e6e4e1` | 15.5:1 | secondary prose |
-| `text_muted` | `#616161` | 5.8:1 | `#b0b0b0` | 9.1:1 | labels, captions, icons |
-| `text_subtle` | `#8f8f8f` | 3.0:1 | `#858585` | 5.3:1 | placeholders and disabled only |
-| `border` | `#000000 @ 12.0%` | 1.3:1 | `#ffffff @ 10.0%` | 1.3:1 | hairlines |
+| `text_strong` | `#121213` | 17.6:1 | `#f3f3f4` | 17.7:1 | headings, names |
+| `text` | `#2a2a2c` | 13.5:1 | `#d9d9dc` | 14.0:1 | body text |
+| `text_body` | `#2a2a2c` | 13.5:1 | `#d9d9dc` | 14.0:1 | secondary prose |
+| `text_muted` | `#5e5e64` | 6.1:1 | `#9d9da4` | 7.3:1 | labels, captions, icons |
+| `text_subtle` | `#8a8a90` | 3.2:1 | `#6c6c74` | 3.8:1 | placeholders and disabled only |
+| `border` | `#000000 @ 7.5%` | 1.2:1 | `#ffffff @ 7.5%` | 1.2:1 | hairlines |
 | `border_strong` | `#d4d4d4` | 1.5:1 | `#4d4d4d` | 2.2:1 | outlined buttons, a switch at rest |
 | `primary` | `#1a1816` | 17.7:1 | `#edeae6` | 15.5:1 | links, selected text, the focus edge |
 | `accent` | `#7a1f3d` | 10.0:1 | `#e0889f` | 7.2:1 | the mark, accent dots and lines (lifted at night) |
 | `accent_fill` | `#7a1f3d` | 10.0:1 | `#a8324f` | 6.5:1 | send, Save, the new-chat mark: the burgundy as a fill (deeper at night, white label) |
 | `fill` | `#7a1f3d` | 10.0:1 | `#a8324f` | 6.5:1 | filled buttons: ink on paper, paper on charcoal |
 | `toggle_on` | `#1a1816` | 17.7:1 | `#edeae6` | 15.5:1 | a switch that is on |
-| `mark_top` | `#7a1f3d` | 9.4:1 | `#e0889f` | 7.7:1 | KodAct's mark, both strokes (`ui/kodact_mark.rs`) |
+| `mark_top` | `#7a1f3d` | 9.5:1 | `#e0889f` | 7.7:1 | KodAct's mark, both strokes (`ui/kodact_mark.rs`) |
 | `page_ink` | `#7a1f3d` | 10.0:1 | `#7a1f3d` | 10.0:1 | marks drawn on a design page, on their halo (`ui/design_marks.rs`) |
 | `mark_heat_white` | `#fff6f8` | 1.0:1 | `#fff6f8` | 18.5:1 | the mark at its brightest as it arrives (onboarding); never at rest |
 | `mark_heat` | `#e0889f` | 2.4:1 | `#e0889f` | 7.7:1 | the mark's bright signal as it settles, and a push's flare |
-| `mark_heat_ember` | `#7a1f3d` | 9.4:1 | `#7a1f3d` | 2.0:1 | the mark's deep burgundy as it settles |
-| `mark_heat_iron` | `#2a0d17` | 16.8:1 | `#2a0d17` | 1.1:1 | the mark near dark, last before its own colour |
+| `mark_heat_ember` | `#7a1f3d` | 9.5:1 | `#7a1f3d` | 2.0:1 | the mark's deep burgundy as it settles |
+| `mark_heat_iron` | `#2a0d17` | 16.9:1 | `#2a0d17` | 1.1:1 | the mark near dark, last before its own colour |
 | `fill_danger` | `#b82a1a` | 6.2:1 | `#ff8a7a` | 8.6:1 | destructive confirms |
-| `success` | `#3f6b4b` | 6.1:1 | `#8fbf9b` | 8.9:1 | done, passed |
+| `success` | `#2f6b2b` | 6.4:1 | `#9fd39a` | 10.8:1 | done, passed |
 | `danger` | `#b82a1a` | 6.2:1 | `#ff8a7a` | 8.1:1 | failed, errors |
 | `warning` | `#8a5600` | 6.2:1 | `#ffc85a` | 12.1:1 | needs you |
 | `memory` | `#75591a` | 5.6:1 | `#e5c77a` | 8.5:1 | memory and rules, on its tint |
@@ -164,13 +165,13 @@ Contrast is the WCAG ratio of text on `stage`, of a colour on `surface`, or of w
 
 ### Buttons (`ui/button.rs`)
 One family; every control takes keyboard focus (a `primary` edge shows for the keyboard only), names itself to assistive technology, and swallows clicks while disabled or loading.
-- Primary: 32px tall, padding 0 14px, radius 8px, `fill` with `fill_fg`, 500 weight. One per surface.
+- Primary: 30px tall, padding 0 14px, radius 8px, `fill` with `fill_fg`, 500 weight. One per surface.
 - Secondary and Outlined: `surface`, 1px `border_strong`, `hover` wash.
 - Ghost: clear until hovered. Danger: `fill_danger`, white.
-- Icon: 34px square, radius 8px, a 16px icon in `text_muted`; outlined squares 38px at 9999px radius.
-- Send: 38px, radius 9999px, `accent_fill` with a white arrow; `accent_soft` with nothing to send; Stop is an ink ring round a square.
+- Icon: 34px square, radius 8px, a 16px icon in `text_muted`; outlined squares 30px at 8px radius.
+- Send: 30px, radius 8px, `accent_fill` with a white arrow; `accent_soft` with nothing to send; Stop is an ink ring round a square.
 - Switch: 36x20px pill, 14px thumb sliding over 120ms; `toggle_on` when on, `border_strong` when off.
-- Segmented: a `sunk` track, radius 8px; the chosen segment raised onto `surface` at 9999px.
+- Segmented: a `sunk` track, radius 8px; the chosen segment raised onto `surface` at 8px.
 
 ### Composer
 - Width: up to 640px, centred

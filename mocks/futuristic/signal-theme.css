@@ -1,0 +1,184 @@
+/* ==========================================================================
+   KodAct · Signal — theme configuration
+   Extracted from mocks/futuristic/04-signal-live.html: every value the mock
+   uses, as variables, in light and dark. This file is the spec; the app's
+   tokens in src/theme.rs follow it (signal-theme-map.md says which token
+   carries which variable).
+
+   One idea runs through it: work is heat. Running work glows ember, a blow
+   lands white-hot, finished work cools to ink. Everything else is graphite
+   (or paper) and hairlines; depth is a 1px top light plus a hairline ring.
+   ========================================================================== */
+
+:root,
+:root[data-theme="dark"] {
+  /* ---- Surfaces: five graphite steps. The stage you read on is the deepest
+          ground; the sidebar and side panel a step up; cards and raised
+          things above. ---- */
+  --surface-chrome:  #09090a;   /* title bar, status bar */
+  --surface-pane:    #0e0e0f;   /* sidebar, side panel */
+  --surface-stage:   #0b0b0c;   /* the chat */
+  --surface-card:    #131315;   /* cards, the commands field */
+  --surface-raised:  #19191c;   /* selected row, your message, composer, pills, popovers */
+  --surface-sunk:    #070708;   /* wells: code, terminal output, key caps, queued tray */
+
+  /* ---- Washes ---- */
+  --wash-hover: rgba(255, 255, 255, .035);
+  --wash-press: rgba(255, 255, 255, .06);
+
+  /* ---- Lines ---- */
+  --line:        rgba(255, 255, 255, .065);  /* dividers, card rings */
+  --line-strong: rgba(255, 255, 255, .11);   /* outlined controls, the window edge */
+  --line-heavy:  rgba(255, 255, 255, .18);   /* a control's hover edge, the stop ring */
+
+  /* ---- Depth ---- */
+  --top-light: inset 0 1px 0 rgba(255, 255, 255, .045);
+  --lift:      0 1px 0 rgba(0, 0, 0, .4), 0 8px 24px -12px rgba(0, 0, 0, .7);
+
+  /* ---- Ink: four steps, cool ---- */
+  --ink-1: #f3f3f4;   /* names, headings, what you act on */
+  --ink-2: #d9d9dc;   /* body: replies, rows */
+  --ink-3: #9d9da4;   /* secondary: labels, steps, icons */
+  --ink-4: #6c6c74;   /* quiet: times, counts, placeholders, kind labels */
+
+  /* ---- Signal: KodAct's burgundy, rationed to the mark, Send, a connected
+          remote, and what waits on you ---- */
+  --signal:      #e0889f;                  /* the mark, needs-you text and dots */
+  --signal-fill: #a8324f;                  /* Send, Allow once, the New chat tile, a remote */
+  --signal-wash: rgba(224, 136, 159, .10); /* needs-you pill, the waiting halo */
+
+  /* ---- Heat: work in progress, and only that ---- */
+  --ember:      #e9a35c;                   /* running: strike mark, rail, edges */
+  --ember-wash: rgba(233, 163, 92, .10);   /* the halo round a working node */
+  --white-hot:  #fff7ef;                   /* the instant a blow lands */
+
+  /* ---- Change ---- */
+  --add:   #9fd39a;
+  --del:   #f0928a;
+  --error: #ff8a7a;
+
+  /* ---- The window's own red (Windows' close button) ---- */
+  --close-hover: #c42b1c;
+}
+
+:root[data-theme="light"] {
+  --surface-chrome:  #e9e9e8;
+  --surface-pane:    #f0f0ef;
+  --surface-stage:   #f8f8f7;
+  --surface-card:    #ffffff;
+  --surface-raised:  #ffffff;
+  --surface-sunk:    #f1f1f0;
+
+  --wash-hover: rgba(0, 0, 0, .035);
+  --wash-press: rgba(0, 0, 0, .06);
+
+  --line:        rgba(0, 0, 0, .075);
+  --line-strong: rgba(0, 0, 0, .12);
+  --line-heavy:  rgba(0, 0, 0, .2);
+
+  --top-light: inset 0 1px 0 rgba(255, 255, 255, .9);
+  --lift:      0 1px 0 rgba(0, 0, 0, .04), 0 8px 24px -14px rgba(0, 0, 0, .25);
+
+  --ink-1: #121213;
+  --ink-2: #2a2a2c;
+  --ink-3: #5e5e64;
+  --ink-4: #8a8a90;
+
+  --signal:      #7a1f3d;
+  --signal-fill: #7a1f3d;
+  --signal-wash: #f3dde3;
+
+  --ember:      #a85a12;
+  --ember-wash: rgba(168, 90, 18, .09);
+  --white-hot:  #7a1f3d;   /* by day a blow lands burgundy: white would vanish on paper */
+
+  --add:   #2f6b2b;
+  --del:   #a8322a;
+  --error: #b82a1a;
+}
+
+/* ---- Type: Anthropic Sans in the app (Inter stands in on the web); one
+        mono for code, paths, counts and keys. ---- */
+:root {
+  --font-ui:   "Anthropic Sans Text", Inter, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --text-micro:    10px;   /* kind labels in the wiring (uppercase) */
+  --text-key:      10.5px; /* key caps, group counts, ages */
+  --text-tiny:     11px;   /* group heads, readouts, times */
+  --text-caption:  12px;   /* chips, status bar, secondary rows */
+  --text-small:    12.5px; /* card bodies, chips, the goal */
+  --text-ui:       13px;   /* the interface: rows, steps, buttons */
+  --text-ui-plus:  13.5px; /* the todo list */
+  --text-lead:     14px;   /* the permission's question */
+  --text-reading:  15px;   /* replies, your message, the composer */
+  --leading-reading: 23px;
+  --leading-ui:      1.5;
+  --leading-code:    20px; /* diffs (terminal output 19px) */
+
+  --weight-regular: 400;
+  --weight-medium:  500;
+  --weight-strong:  600;   /* wordmark, emphasis in a reply */
+}
+
+/* ---- Shape ---- */
+:root {
+  --radius-dot:     2px;    /* the rail's spark, progress ends */
+  --radius-key:     4px;    /* key caps, file badges */
+  --radius-tag:     5px;    /* inline code, tags, the queued count */
+  --radius-row:     7px;    /* rows, nav items, icon buttons, the title chips */
+  --radius-control: 8px;    /* buttons, chips, the wiring's nodes */
+  --radius-well:    9px;    /* diff and terminal blocks, the send button */
+  --radius-hub:     10px;   /* the wiring's hub */
+  --radius-card:    12px;   /* cards, the goal tab */
+  --radius-bubble:  14px;   /* your message, the palette */
+  --radius-box:     16px;   /* the composer */
+  --radius-pill:    999px;  /* needs-you, the tasks pill, the agent strip */
+}
+
+/* ---- Sizes ---- */
+:root {
+  --size-titlebar:   40px;
+  --size-statusbar:  26px;
+  --size-sidebar:    248px;
+  --size-panel:      372px;
+  --size-column:     680px;   /* the reading column and the composer */
+  --size-lens:       44px;    /* the side panel's tab row */
+  --size-card-head:  38px;
+  --size-row:        30px;    /* sidebar nav rows */
+  --size-chat-row:   32px;    /* sidebar chat rows */
+  --size-step:       28px;    /* a step on the rail, a todo row */
+  --size-control:    26px;    /* title chips, the tasks pill, wiring nodes */
+  --size-chip:       28px;    /* composer chips, icon buttons */
+  --size-button:     30px;    /* labelled buttons, Send / Stop */
+  --size-field:      26px;    /* the commands field */
+  --size-icon-sm:    12px;
+  --size-icon:       14px;
+  --size-icon-lg:    16px;
+  --size-dot:        7px;     /* status dots */
+  --size-kv-label:   62px;
+  --size-progress:   60px;    /* the todo bar's track */
+}
+
+/* ---- Space: the mock's steps ---- */
+:root {
+  --space-2: 2px; --space-4: 4px; --space-6: 6px; --space-8: 8px;
+  --space-10: 10px; --space-12: 12px; --space-14: 14px; --space-16: 16px;
+  --space-24: 24px; --space-28: 28px; --space-32: 32px;
+}
+
+/* ---- Motion: three durations, one ease ---- */
+:root {
+  --dur-fast: 120ms;   /* leaving, small things arriving */
+  --dur-base: 200ms;   /* most arrivals, hovers */
+  --dur-slow: 280ms;   /* the side panel, the rail's glow */
+  --ease:     cubic-bezier(.2, .7, .2, 1);
+  --beat-strike: 1.2s; /* one blow of the strike mark (2.4s a turn) */
+  --beat-spark:  2.2s; /* the rail's white-hot spark */
+  --beat-ping:   1.8s; /* a needs-you dot breathing */
+  --beat-pulse:  1.1s; /* a pulse along a wire */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-fast: 0ms; --dur-base: 0ms; --dur-slow: 0ms; }
+}

@@ -120,9 +120,13 @@ fn surfaces_stack_like_paper_on_paper() {
                 "{mode}: raised ground sits a clear step above cards"
             );
         } else {
-            // The title bar and sidebars share `pane`; paper stacks
-            // brightest-above (`pane < stage < surface`).
-            assert_eq!(rgba(t.extra.chrome), rgba(t.extra.pane), "{mode}");
+            // Paper stacks brightest-above (`pane < stage < surface`), the
+            // title bar a step under the sidebar (Signal: #e9e9e8 under
+            // #f0f0ef).
+            assert!(
+                l(t.extra.chrome) < l(t.extra.pane),
+                "{mode}: the title bar sits under the sidebar"
+            );
             let ladder = [t.extra.pane, t.extra.stage, t.colors.surface].map(|c| l(c));
             for (i, w) in ladder.windows(2).enumerate() {
                 let s = w[1] - w[0];
