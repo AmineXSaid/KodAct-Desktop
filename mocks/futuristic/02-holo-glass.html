@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KodAct Holo Glass</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Direction 2 — HOLO GLASS
+   Floating translucent panes over a slow aurora and a receding grid floor.
+   The agent has a "core": a living orb that shows what it is doing. */
+:root{
+  --bg:#05060a; --glass:rgba(22,22,30,.55); --glass-2:rgba(32,32,42,.6); --edge:rgba(255,255,255,.09); --edge-hi:rgba(255,255,255,.22);
+  --text-strong:#fff; --text:#e9e8ee; --muted:#a6a5b4; --subtle:#787789;
+  --a1:#e0889f; --a2:#7ec2be; --a3:#8ab0d6; --fill:#a8324f; --ok:#7ec2be; --warn:#e5b96e; --err:#ff8a7a;
+  --aur1:rgba(168,50,79,.55); --aur2:rgba(30,102,104,.45); --aur3:rgba(40,86,128,.35); --grid:rgba(224,136,159,.14);
+  --mono:"JetBrains Mono",ui-monospace,monospace; --disp:"Space Grotesk",Inter,sans-serif;
+}
+:root[data-theme="light"]{
+  --bg:#eef0f4; --glass:rgba(255,255,255,.62); --glass-2:rgba(255,255,255,.78); --edge:rgba(20,20,40,.08); --edge-hi:rgba(255,255,255,.9);
+  --text-strong:#111118; --text:#1f1f27; --muted:#55556a; --subtle:#80808f;
+  --a1:#7a1f3d; --a2:#1e6668; --a3:#285680; --fill:#7a1f3d; --ok:#1e6668; --warn:#85510e; --err:#b82a1a;
+  --aur1:rgba(224,136,159,.45); --aur2:rgba(126,194,190,.5); --aur3:rgba(138,176,214,.45); --grid:rgba(122,31,61,.12);
+}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--text);font:13px/1.5 Inter,system-ui,sans-serif;min-height:100vh;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+svg.i{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* ---------- atmosphere ---------- */
+.sky{position:fixed;inset:0;overflow:hidden;z-index:0;pointer-events:none}
+.blob{position:absolute;width:60vmax;height:60vmax;border-radius:50%;filter:blur(90px);opacity:.9;animation:drift 26s ease-in-out infinite alternate}
+.b1{background:var(--aur1);left:-15vmax;top:-20vmax}
+.b2{background:var(--aur2);right:-20vmax;top:-10vmax;animation-duration:32s;animation-delay:-8s}
+.b3{background:var(--aur3);left:20vmax;bottom:-35vmax;animation-duration:38s;animation-delay:-14s}
+@keyframes drift{to{transform:translate(8vmax,6vmax) scale(1.15)}}
+.floor{position:absolute;left:-50%;right:-50%;bottom:-10%;height:60%;transform:perspective(500px) rotateX(62deg);transform-origin:bottom;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:56px 56px;
+  -webkit-mask:linear-gradient(transparent,#000 60%);mask:linear-gradient(transparent,#000 60%);animation:roll 6s linear infinite}
+@keyframes roll{to{background-position:0 56px}}
+.grain{position:absolute;inset:0;opacity:.06;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E")}
+
+.wrap{position:relative;z-index:1;max-width:1360px;margin:0 auto;padding:0 16px 40px}
+.mockbar{display:flex;justify-content:space-between;align-items:center;padding:14px 0;color:var(--muted);font-size:12px}
+.mockbar b{color:var(--text-strong);font-weight:600}
+.toggle{border:1px solid var(--edge-hi);background:var(--glass);border-radius:999px;padding:5px 12px;backdrop-filter:blur(10px)}
+
+/* ---------- glass ---------- */
+.glass{background:var(--glass);backdrop-filter:blur(22px) saturate(160%);-webkit-backdrop-filter:blur(22px) saturate(160%);border-radius:20px;position:relative;
+  box-shadow:inset 0 1px 0 var(--edge-hi),0 30px 80px -30px rgba(0,0,0,.55);}
+.glass::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;background:linear-gradient(160deg,var(--edge-hi),var(--edge) 35%,var(--edge) 70%,color-mix(in srgb,var(--a1) 40%,transparent));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+
+.app{display:grid;grid-template-columns:64px 260px 1fr 320px;gap:14px;height:760px}
+.col{display:flex;flex-direction:column;min-height:0;min-width:0}
+
+/* rail */
+.rail{align-items:center;padding:14px 0;gap:6px}
+.logo{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,var(--fill),color-mix(in srgb,var(--fill) 40%,#000));box-shadow:0 0 24px color-mix(in srgb,var(--a1) 55%,transparent);margin-bottom:10px}
+.logo svg{width:18px;height:18px}
+.rb{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:var(--muted);position:relative}
+.rb:hover{background:var(--glass-2);color:var(--text-strong)}
+.rb.on{color:var(--text-strong);background:var(--glass-2);box-shadow:inset 0 0 0 1px var(--edge-hi)}
+.rb.on::after{content:"";position:absolute;left:-12px;width:3px;height:18px;border-radius:3px;background:var(--a1);box-shadow:0 0 12px var(--a1)}
+.rb svg{width:18px;height:18px}
+.rail .sp{flex:1}
+.me{width:32px;height:32px;border-radius:50%;background:conic-gradient(var(--a1),var(--a2),var(--a3),var(--a1));padding:2px}
+.me span{display:grid;place-items:center;width:100%;height:100%;border-radius:50%;background:var(--bg);font:600 11px var(--disp);color:var(--text-strong)}
+
+/* chats */
+.list{padding:16px 10px}
+.lh{display:flex;align-items:center;justify-content:space-between;padding:0 8px 12px}
+.lh h2{font:600 15px var(--disp);color:var(--text-strong);letter-spacing:-.01em}
+.new{display:flex;gap:6px;align-items:center;border-radius:10px;padding:6px 10px;background:var(--fill);color:#fff;font-size:12px;font-weight:500;box-shadow:0 6px 20px -6px var(--fill)}
+.seg{display:flex;gap:4px;padding:3px;border-radius:10px;background:var(--glass-2);margin:0 4px 10px}
+.seg span{flex:1;text-align:center;padding:4px 0;border-radius:8px;font-size:12px;color:var(--muted)}
+.seg span.on{background:var(--glass);color:var(--text-strong);box-shadow:inset 0 0 0 1px var(--edge-hi)}
+.item{padding:10px;border-radius:14px;margin-bottom:4px;position:relative;cursor:pointer}
+.item:hover{background:var(--glass-2)}
+.item .t{display:flex;align-items:center;gap:8px;color:var(--text-strong);font-weight:500}
+.item .t .w{margin-left:auto;font:11px var(--mono);color:var(--subtle);font-weight:400}
+.item .s{color:var(--subtle);font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item.on{background:var(--glass-2)}
+.item.on::before{content:"";position:absolute;inset:0;border-radius:14px;padding:1px;background:conic-gradient(from var(--r),transparent 0 60%,var(--a1) 80%,var(--a2) 90%,transparent);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:orbit 4s linear infinite}
+@property --r{syntax:"<angle>";inherits:false;initial-value:0deg}
+@keyframes orbit{to{--r:360deg}}
+.prog{height:3px;border-radius:3px;background:var(--edge);margin-top:8px;overflow:hidden}
+.prog i{display:block;height:100%;width:40%;border-radius:3px;background:linear-gradient(90deg,var(--a1),var(--a2));animation:indet 1.6s ease-in-out infinite}
+@keyframes indet{0%{translate:-100% 0}100%{translate:260% 0}}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}
+.dot.need{background:var(--a1);animation:ping 1.8s ease-out infinite}
+@keyframes ping{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--a1) 70%,transparent)}100%{box-shadow:0 0 0 8px transparent}}
+.dot.ok{background:var(--ok)}.dot.run{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+
+/* stage */
+.stage{overflow:hidden}
+.head{display:flex;align-items:center;gap:14px;padding:14px 18px;border-bottom:1px solid var(--edge)}
+.core{width:44px;height:44px;position:relative;flex:none}
+.core i{position:absolute;inset:0;border-radius:50%}
+.core .c1{background:radial-gradient(circle at 35% 30%,#fff,var(--a1) 35%,var(--fill) 70%,transparent 72%);animation:breathe 2.4s ease-in-out infinite;filter:drop-shadow(0 0 12px var(--a1))}
+.core .c2{border:1.5px solid transparent;border-top-color:var(--a2);border-right-color:color-mix(in srgb,var(--a2) 30%,transparent);inset:-5px;animation:spin 1.6s linear infinite}
+.core .c3{border:1px dashed color-mix(in srgb,var(--a1) 50%,transparent);inset:-10px;animation:spin 9s linear infinite reverse}
+@keyframes breathe{50%{scale:.86}}
+@keyframes spin{to{rotate:360deg}}
+.head h1{font:600 17px var(--disp);color:var(--text-strong);letter-spacing:-.01em}
+.head .st{font-size:12px;color:var(--muted);display:flex;gap:8px;align-items:center}
+.head .st b{color:var(--a2);font-weight:500}
+.head .acts{margin-left:auto;display:flex;gap:6px}
+.ib{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;color:var(--muted);background:var(--glass-2);box-shadow:inset 0 0 0 1px var(--edge)}
+.feed{flex:1;overflow:auto;padding:22px 28px;scrollbar-width:thin}
+.feed>*{max-width:660px;margin-inline:auto}
+.p{font-size:14.5px;line-height:1.7;color:var(--text);margin-bottom:14px}
+code{font:12.5px var(--mono);padding:1px 6px;border-radius:6px;background:var(--glass-2);box-shadow:inset 0 0 0 1px var(--edge);color:var(--text-strong)}
+.user{margin:6px 0 18px auto!important;width:fit-content;max-width:420px;padding:10px 16px;border-radius:18px 18px 6px 18px;background:linear-gradient(135deg,color-mix(in srgb,var(--fill) 85%,transparent),color-mix(in srgb,var(--fill) 55%,transparent));color:#fff;font-size:14px;box-shadow:0 10px 30px -12px var(--fill)}
+/* timeline */
+.tl{position:relative;padding-left:26px;margin:8px auto 18px}
+.tl::before{content:"";position:absolute;left:8px;top:6px;bottom:6px;width:2px;border-radius:2px;background:linear-gradient(var(--a1),var(--a2) 70%,transparent)}
+.tl::after{content:"";position:absolute;left:6px;top:0;width:6px;height:28px;border-radius:6px;background:linear-gradient(transparent,#fff,transparent);opacity:.7;animation:fall 2.6s ease-in-out infinite}
+@keyframes fall{from{top:0}to{top:calc(100% - 28px)}}
+.step{position:relative;display:flex;align-items:center;gap:10px;padding:7px 12px;border-radius:12px;margin-bottom:6px;background:var(--glass-2);box-shadow:inset 0 0 0 1px var(--edge);font-size:13px;color:var(--muted);opacity:0;translate:-8px 0;animation:in .5s forwards}
+@keyframes in{to{opacity:1;translate:0}}
+.step::before{content:"";position:absolute;left:-23px;width:10px;height:10px;border-radius:50%;background:var(--bg);border:2px solid var(--a2)}
+.step.live::before{border-color:var(--a1);background:var(--a1);box-shadow:0 0 12px var(--a1)}
+.step b{color:var(--text-strong);font-weight:500}
+.step .r{margin-left:auto;font:11px var(--mono);color:var(--subtle)}
+.step .add{color:var(--ok)}.step .del{color:var(--err)}
+.spin{width:12px;height:12px;border-radius:50%;border:1.6px solid color-mix(in srgb,var(--a1) 25%,transparent);border-top-color:var(--a1);animation:spin .8s linear infinite}
+.caret{display:inline-block;width:2px;height:16px;background:var(--a1);vertical-align:-3px;margin-left:2px;box-shadow:0 0 8px var(--a1);animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+.composer{margin:0 18px 18px;border-radius:18px;padding:14px 14px 10px;background:var(--glass-2);box-shadow:inset 0 0 0 1px var(--edge-hi),0 0 40px -10px color-mix(in srgb,var(--a1) 45%,transparent)}
+.composer .ph{color:var(--subtle);font-size:14px;padding:0 4px 16px}
+.crow{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
+.tag{display:flex;gap:6px;align-items:center;padding:5px 10px;border-radius:999px;background:var(--glass);box-shadow:inset 0 0 0 1px var(--edge)}
+.crow .sp{flex:1}
+.send{width:34px;height:34px;border-radius:12px;background:linear-gradient(135deg,var(--fill),color-mix(in srgb,var(--fill) 60%,#000));color:#fff;display:grid;place-items:center;box-shadow:0 6px 18px -4px var(--fill)}
+
+/* right stack */
+.stack{gap:14px;display:flex;flex-direction:column;min-height:0}
+.card{padding:16px}
+.card h3{font:600 12px var(--disp);text-transform:uppercase;letter-spacing:.08em;color:var(--subtle);margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.card h3 .w{margin-left:auto;text-transform:none;letter-spacing:0;font:11px var(--mono)}
+.ctx{display:flex;gap:16px;align-items:center}
+.gauge{width:84px;height:84px;position:relative;flex:none}
+.gauge svg{width:100%;height:100%;rotate:-90deg}
+.gauge circle{fill:none;stroke-width:7}
+.gauge .bg{stroke:var(--edge)}
+.gauge .fg{stroke:url(#g);stroke-linecap:round;stroke-dasharray:226;stroke-dashoffset:226;animation:fillg 1.6s .3s cubic-bezier(.2,.7,.2,1) forwards;filter:drop-shadow(0 0 6px var(--a1))}
+@keyframes fillg{to{stroke-dashoffset:88}}
+.gauge b{position:absolute;inset:0;display:grid;place-items:center;font:600 18px var(--disp);color:var(--text-strong)}
+.stats{display:grid;gap:6px;font-size:12px;color:var(--muted);flex:1}
+.stats div{display:flex;justify-content:space-between}
+.stats span:last-child{font-family:var(--mono);color:var(--text)}
+.files .f{display:flex;align-items:center;gap:8px;padding:6px 0;font:12px var(--mono);color:var(--text);border-top:1px solid var(--edge)}
+.files .f:first-of-type{border-top:0}
+.files .bar{margin-left:auto;display:flex;gap:2px}
+.files .bar i{width:5px;height:10px;border-radius:2px;background:var(--edge)}
+.files .bar i.a{background:var(--ok)}.files .bar i.d{background:var(--err)}
+.perm{border-radius:20px}
+.perm::after{content:"";position:absolute;inset:-1px;border-radius:21px;box-shadow:0 0 0 1px color-mix(in srgb,var(--a1) 60%,transparent),0 0 30px -4px color-mix(in srgb,var(--a1) 60%,transparent);animation:glow 2.2s ease-in-out infinite;pointer-events:none}
+@keyframes glow{50%{opacity:.35}}
+.perm .cmd{font:12.5px var(--mono);padding:10px 12px;border-radius:12px;background:rgba(0,0,0,.35);color:#f0f0f0;margin:8px 0 12px}
+:root[data-theme="light"] .perm .cmd{background:#1b1b22}
+.perm .cmd span{color:var(--a2)}
+.perm p{font-size:13px;color:var(--text)}
+.btns{display:flex;gap:8px}
+.btn{flex:1;padding:8px 0;border-radius:12px;font-weight:500;font-size:12.5px;background:var(--glass-2);box-shadow:inset 0 0 0 1px var(--edge-hi);color:var(--text-strong)}
+.btn.pri{background:linear-gradient(135deg,var(--fill),color-mix(in srgb,var(--fill) 60%,#000));color:#fff;box-shadow:0 6px 18px -6px var(--fill)}
+kbd{font:10.5px var(--mono);opacity:.7;margin-left:4px}
+
+@media (max-width:1100px){.app{grid-template-columns:1fr;height:auto}.rail,.list,.stack{display:none}.stage{height:760px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}.step{opacity:1;translate:0}.gauge .fg{stroke-dashoffset:88}}
+</style>
+</head>
+<body>
+<div class="sky"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><div class="floor"></div><div class="grain"></div></div>
+<svg width="0" height="0" style="position:absolute"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--a1)"/><stop offset="1" stop-color="var(--a2)"/></linearGradient></defs></svg>
+
+<div class="wrap">
+  <div class="mockbar"><span><b>KodAct · Mock 2 — Holo Glass</b> &nbsp;Floating glass panes, an agent "core" that shows its state</span><button class="toggle" onclick="flip()">Light / Dark</button></div>
+
+  <div class="app">
+    <!-- RAIL -->
+    <nav class="col glass rail">
+      <div class="logo"><svg viewBox="0 0 16 16"><path d="M3 2v12M3 9l8-7M6 7l6 7" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/></svg></div>
+      <button class="rb on" title="Chats"><svg class="i" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
+      <button class="rb" title="Projects"><svg class="i" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+      <button class="rb" title="Tasks"><svg class="i" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></button>
+      <button class="rb" title="Terminal"><svg class="i" viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></svg></button>
+      <button class="rb" title="Documents"><svg class="i" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></button>
+      <span class="sp"></span>
+      <button class="rb" title="Settings"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+      <div class="me"><span>AS</span></div>
+    </nav>
+
+    <!-- CHAT LIST -->
+    <section class="col glass list">
+      <div class="lh"><h2>kodact-desktop</h2><button class="new"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New</button></div>
+      <div class="seg"><span class="on">Active · 3</span><span>Done</span><span>All</span></div>
+      <div class="item on"><div class="t"><span class="dot need"></span>Fix Windows scroll jank<span class="w">now</span></div><div class="s">Asks: LRU or clear on resize?</div><div class="prog"><i></i></div></div>
+      <div class="item"><div class="t"><span class="dot run"></span>PPTX export<span class="w">3m</span></div><div class="s">Running cargo test · 212 / 380</div><div class="prog"><i style="animation-delay:-.6s"></i></div></div>
+      <div class="item"><div class="t"><span class="dot run"></span>Remote: devbox build<span class="w">12m</span></div><div class="s">SSH · docker compose up</div><div class="prog"><i style="animation-delay:-1.1s"></i></div></div>
+      <div class="item"><div class="t"><span class="dot ok"></span>Theme tokens refactor<span class="w">1h</span></div><div class="s">Done · 14 files changed</div></div>
+      <div class="item"><div class="t"><span class="dot ok"></span>Rust lifetimes, part 3<span class="w">2d</span></div><div class="s">Diagram: borrow graph</div></div>
+      <div class="item"><div class="t"><span class="dot ok"></span>GPUI layout notes<span class="w">5d</span></div><div class="s">notes.md · 3 diagrams</div></div>
+    </section>
+
+    <!-- STAGE -->
+    <main class="col glass stage">
+      <div class="head">
+        <div class="core"><i class="c3"></i><i class="c2"></i><i class="c1"></i></div>
+        <div><h1>Fix Windows scroll jank</h1><div class="st"><b id="state">Editing markdown.rs</b>· opus-5.5 on local endpoint · 6m 12s</div></div>
+        <div class="acts"><button class="ib" title="Share"><svg class="i" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"/></svg></button><button class="ib" title="More"><svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></div>
+      </div>
+      <div class="feed">
+        <div class="user">Scrolling long chats on Windows stutters. Find out why and fix it.</div>
+        <p class="p">Scrolling drops to ~38 fps once a reply holds more than 40 code blocks. Tracing frames now.</p>
+        <div class="tl">
+          <div class="step" style="animation-delay:.1s"><svg class="i" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>Read <b>chat_view.rs</b>, <b>markdown.rs</b><span class="r">0.4s</span></div>
+          <div class="step" style="animation-delay:.3s"><svg class="i" viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></svg>Ran <code>cargo build --release</code><span class="r">41s</span></div>
+          <div class="step" style="animation-delay:.5s"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>Sub-agent <b>repro-test</b> — fails before, passes after<span class="r">4m 12s</span></div>
+          <div class="step live" style="animation-delay:.7s"><span class="spin"></span>Editing <b>markdown.rs</b><span class="r"><span class="add">+48</span> <span class="del">−9</span></span></div>
+        </div>
+        <p class="p">Found it: <code>MdBlock::layout</code> measures highlighted code on every frame. Caching the shaped lines by <code>(text_hash, width)</code> brings a 200-block chat back to <b>120 fps</b>.</p>
+        <p class="p" id="stream"></p>
+      </div>
+      <div class="composer">
+        <div class="ph">Message KodAct — @ for files, / for commands</div>
+        <div class="crow"><span class="tag"><svg class="i" viewBox="0 0 24 24"><path d="m21.4 11-8.5 8.5a6 6 0 0 1-8.5-8.5l8.5-8.5a4 4 0 0 1 5.7 5.7l-8.5 8.5a2 2 0 0 1-2.8-2.8l7.8-7.8"/></svg></span><span class="tag"><svg class="i" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Edit automatically</span><span class="tag">opus-5.5</span><span class="sp"></span><button class="send" title="Send"><svg class="i" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
+      </div>
+    </main>
+
+    <!-- RIGHT STACK -->
+    <aside class="col stack">
+      <div class="glass card perm">
+        <h3><span class="dot need"></span>Permission<span class="w">waiting 0:14</span></h3>
+        <p>KodAct wants to run a command in <b>kodact-desktop</b>:</p>
+        <div class="cmd"><span>$</span> cargo bench --bench scroll -- --save-baseline</div>
+        <div class="btns"><button class="btn">Deny<kbd>Esc</kbd></button><button class="btn pri">Allow<kbd>↵</kbd></button></div>
+      </div>
+      <div class="glass card">
+        <h3>Context<span class="w">opus-5.5</span></h3>
+        <div class="ctx">
+          <div class="gauge"><svg viewBox="0 0 84 84"><circle class="bg" cx="42" cy="42" r="36"/><circle class="fg" cx="42" cy="42" r="36"/></svg><b>61%</b></div>
+          <div class="stats"><div><span>Tokens</span><span>122k / 200k</span></div><div><span>Rate</span><span id="tps">84 tok/s</span></div><div><span>Latency</span><span>41 ms</span></div><div><span>Turn</span><span>6m 12s</span></div></div>
+        </div>
+      </div>
+      <div class="glass card files">
+        <h3>Changed files<span class="w">3</span></h3>
+        <div class="f"><svg class="i" viewBox="0 0 24 24" style="color:var(--a1)"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg>ui/markdown.rs<span class="bar"><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="d"></i></span></div>
+        <div class="f"><svg class="i" viewBox="0 0 24 24" style="color:var(--a1)"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg>ui/chat_view.rs<span class="bar"><i class="a"></i><i class="a"></i><i class="d"></i><i></i><i></i></span></div>
+        <div class="f"><svg class="i" viewBox="0 0 24 24" style="color:var(--a2)"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg>tests/scroll_repro.rs<span class="bar"><i class="a"></i><i class="a"></i><i class="a"></i><i></i><i></i></span></div>
+      </div>
+    </aside>
+  </div>
+</div>
+<script>
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const txt="Adding a bounded LRU (2,000 entries) next. I need to run the scroll benchmark to compare against the baseline — waiting on your permission.";
+const s=document.getElementById('stream');let k=0;
+(function tick(){s.innerHTML=txt.slice(0,k)+'<span class="caret"></span>';if(k<txt.length){k+=2;setTimeout(tick,reduce?0:32)}})();
+const states=["Editing markdown.rs","Thinking","Waiting for permission"];let si=0;
+setInterval(()=>{document.getElementById('state').textContent=states[si=(si+1)%states.length]},2600);
+setInterval(()=>{document.getElementById('tps').textContent=(70+Math.round(Math.random()*30))+" tok/s"},700);
+function flip(){const r=document.documentElement;r.dataset.theme=r.dataset.theme==='light'?'dark':'light'}
+</script>
+</body>
+</html>

@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KodAct Mission Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Direction 3 — MISSION CONTROL
+   A precise instrument: hairline grid, corner brackets, live telemetry,
+   a scan line on the running step, sub-agents as a process tree. */
+:root{
+  --bg:#07090b; --panel:#0c0f12; --panel-2:#11151a; --cell:#161b21;
+  --line:rgba(160,200,200,.10); --line-2:rgba(160,200,200,.2); --grid:rgba(126,194,190,.05);
+  --text-strong:#f4f7f7; --text:#dfe5e5; --muted:#9aa8aa; --subtle:#6c7a7c;
+  --acc:#e0889f; --fill:#a8324f; --cy:#7ec2be; --amb:#e5b96e; --ok:#a8e052; --err:#ff8a7a;
+  --mono:"JetBrains Mono",ui-monospace,monospace; --sans:"IBM Plex Sans",Inter,sans-serif;
+}
+:root[data-theme="light"]{
+  --bg:#e9ecec; --panel:#f6f7f7; --panel-2:#fff; --cell:#eef1f1;
+  --line:rgba(20,50,50,.12); --line-2:rgba(20,50,50,.24); --grid:rgba(30,102,104,.06);
+  --text-strong:#0d1414; --text:#1c2424; --muted:#4f5e5f; --subtle:#7b8889;
+  --acc:#7a1f3d; --fill:#7a1f3d; --cy:#1e6668; --amb:#85510e; --ok:#46750c; --err:#b82a1a;
+}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--text);font:13px/1.5 var(--sans);min-height:100vh;overflow-x:hidden;-webkit-font-smoothing:antialiased;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+svg.i{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.mono{font-family:var(--mono)}
+.wrap{max-width:1380px;margin:0 auto;padding:0 16px 40px}
+.mockbar{display:flex;justify-content:space-between;align-items:center;padding:14px 0;color:var(--muted);font-size:12px}
+.mockbar b{color:var(--text-strong)}
+.toggle{border:1px solid var(--line-2);padding:5px 10px;font:11px var(--mono);text-transform:uppercase;letter-spacing:.08em}
+
+/* framed panel with corner brackets */
+.fr{position:relative;background:var(--panel);border:1px solid var(--line)}
+.fr::before,.fr::after{content:"";position:absolute;width:10px;height:10px;border:1.5px solid var(--cy);pointer-events:none}
+.fr::before{left:-1px;top:-1px;border-right:0;border-bottom:0}
+.fr::after{right:-1px;bottom:-1px;border-left:0;border-top:0}
+.lab{font:500 10.5px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--subtle);display:flex;align-items:center;gap:8px}
+.lab .v{margin-left:auto;color:var(--muted);letter-spacing:.04em}
+
+.app{display:grid;grid-template-rows:auto 1fr;gap:10px;height:790px}
+/* telemetry bar */
+.tele{display:grid;grid-template-columns:auto repeat(5,1fr) auto;align-items:stretch}
+.tele>div{padding:10px 16px;border-right:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0}
+.tele>div:last-child{border-right:0}
+.brand{flex-direction:row!important;align-items:center;gap:10px!important}
+.brand b{font:600 14px var(--mono);color:var(--text-strong);letter-spacing:.04em}
+.brand b em{font-style:normal;color:var(--acc)}
+.val{font:500 16px var(--mono);color:var(--text-strong);display:flex;align-items:baseline;gap:6px}
+.val small{font-size:11px;color:var(--subtle)}
+.spark{height:22px;width:100%}
+.spark polyline{fill:none;stroke:var(--cy);stroke-width:1.5}
+.spark .area{fill:color-mix(in srgb,var(--cy) 15%,transparent);stroke:none}
+.meter{height:4px;background:var(--cell);margin-top:5px;position:relative;overflow:hidden}
+.meter i{position:absolute;inset:0 39% 0 0;background:linear-gradient(90deg,var(--cy),var(--amb))}
+.meter i::after{content:"";position:absolute;right:0;top:-3px;bottom:-3px;width:2px;background:#fff;box-shadow:0 0 6px #fff}
+.live{display:inline-flex;gap:6px;align-items:center;font:600 10.5px var(--mono);letter-spacing:.1em;color:var(--acc)}
+.live i{width:7px;height:7px;background:var(--acc);border-radius:50%;animation:ping 1.6s infinite}
+@keyframes ping{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--acc) 70%,transparent)}100%{box-shadow:0 0 0 7px transparent}}
+
+.body{display:grid;grid-template-columns:250px 1fr 330px;gap:10px;min-height:0}
+.col{display:flex;flex-direction:column;min-height:0;min-width:0}
+
+/* channels */
+.chan{padding:12px 0}
+.chan .lab{padding:0 14px 8px}
+.ch{display:grid;grid-template-columns:auto 1fr auto;gap:0 10px;padding:9px 14px;border-left:2px solid transparent;cursor:pointer;align-items:center}
+.ch:hover{background:var(--panel-2)}
+.ch.on{background:var(--panel-2);border-left-color:var(--acc)}
+.ch .id{font:11px var(--mono);color:var(--subtle)}
+.ch .t{color:var(--text-strong);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch .s{grid-column:2/4;font:11px var(--mono);color:var(--subtle);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sig{display:flex;gap:2px;align-items:flex-end;height:12px}
+.sig i{width:3px;background:var(--line-2)}
+.sig i:nth-child(1){height:4px}.sig i:nth-child(2){height:7px}.sig i:nth-child(3){height:10px}.sig i:nth-child(4){height:12px}
+.sig.run i{background:var(--amb);animation:eq 1s ease-in-out infinite}
+.sig.run i:nth-child(2){animation-delay:.15s}.sig.run i:nth-child(3){animation-delay:.3s}.sig.run i:nth-child(4){animation-delay:.45s}
+@keyframes eq{50%{transform:scaleY(.35)}}
+.sig i{transform-origin:bottom}
+.sig.need i{background:var(--acc)}
+.sig.ok i{background:var(--cy)}
+.grp{margin:10px 14px 4px;border-top:1px dashed var(--line-2);padding-top:10px}
+
+/* transcript */
+.tx{overflow:hidden}
+.txh{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--line)}
+.txh h1{font:600 15px var(--sans);color:var(--text-strong)}
+.txh .tags{margin-left:auto;display:flex;gap:6px}
+.tg{font:500 10.5px var(--mono);letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border:1px solid var(--line-2);color:var(--muted)}
+.tg.a{border-color:color-mix(in srgb,var(--acc) 50%,transparent);color:var(--acc)}
+.feed{flex:1;overflow:auto;padding:16px 22px;scrollbar-width:thin}
+.feed>*{max-width:680px;margin-inline:auto}
+.msg{display:grid;grid-template-columns:56px 1fr;gap:12px;margin-bottom:16px}
+.msg .who{font:11px var(--mono);color:var(--subtle);padding-top:3px;text-transform:uppercase;letter-spacing:.06em}
+.msg.me .who{color:var(--cy)}
+.msg.me .bd{border-left:2px solid var(--cy);padding-left:12px;color:var(--text-strong)}
+.bd p{font-size:14px;line-height:1.7;margin-bottom:8px}
+code{font:12.5px var(--mono);background:var(--cell);border:1px solid var(--line);padding:0 5px;color:var(--text-strong)}
+.ops{border:1px solid var(--line);margin:4px 0 12px}
+.op{display:grid;grid-template-columns:22px 70px 1fr auto;gap:8px;align-items:center;padding:7px 10px;border-top:1px solid var(--line);font:12px var(--mono);color:var(--muted);position:relative;overflow:hidden;opacity:0;animation:in .4s forwards}
+.op:first-child{border-top:0}
+@keyframes in{to{opacity:1}}
+.op .k{color:var(--subtle);text-transform:uppercase;font-size:10.5px;letter-spacing:.08em}
+.op .tgt{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.op .r{color:var(--subtle)}
+.op.ok .st{color:var(--ok)}
+.op.run{color:var(--text)}
+.op.run .st{color:var(--amb)}
+.op.run::after{content:"";position:absolute;top:0;bottom:0;width:120px;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--amb) 18%,transparent),transparent);animation:scan 1.8s linear infinite}
+@keyframes scan{from{left:-120px}to{left:100%}}
+.st svg{width:13px;height:13px}
+.diff{border:1px solid var(--line);font:12px/1.65 var(--mono);margin:4px 0 12px;background:var(--panel-2)}
+.diff .hd{display:flex;justify-content:space-between;padding:6px 10px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11px}
+.diff .l{padding:0 10px;white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.diff .a{background:color-mix(in srgb,var(--ok) 10%,transparent);color:var(--text)}
+.diff .a::first-letter{color:var(--ok)}
+.diff .d{background:color-mix(in srgb,var(--err) 10%,transparent);color:var(--muted)}
+.diff .d::first-letter{color:var(--err)}
+.caret{display:inline-block;width:8px;height:15px;background:var(--acc);vertical-align:-2px;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+.cmd{border-top:1px solid var(--line);padding:10px 14px;display:flex;flex-direction:column;gap:8px;background:var(--panel)}
+.cmdin{display:flex;align-items:center;gap:10px;border:1px solid var(--line-2);padding:10px 12px;background:var(--panel-2);position:relative}
+.cmdin:focus-within,.cmdin.f{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 18%,transparent)}
+.cmdin .pr{font:600 13px var(--mono);color:var(--acc)}
+.cmdin .ph{color:var(--subtle);flex:1}
+.cmdin kbd{font:10.5px var(--mono);color:var(--subtle);border:1px solid var(--line-2);padding:1px 5px}
+.crow{display:flex;gap:6px;font:11px var(--mono);color:var(--muted);align-items:center}
+.crow span{border:1px solid var(--line);padding:3px 8px;text-transform:uppercase;letter-spacing:.06em}
+.crow .sp{flex:1;border:0}
+.crow .go{background:var(--fill);color:#fff;border-color:var(--fill);padding:5px 12px}
+
+/* right */
+.rt{gap:10px;display:flex;flex-direction:column;min-height:0}
+.box{padding:12px 14px}
+.tree{font:12px/1.9 var(--mono);color:var(--muted);margin-top:8px}
+.tree .n{display:flex;align-items:center;gap:8px}
+.tree .n b{color:var(--text-strong);font-weight:500}
+.tree .n .tm{margin-left:auto;color:var(--subtle);font-size:11px}
+.tree .br{color:var(--subtle)}
+.bar{display:inline-block;width:46px;height:4px;background:var(--cell);position:relative;overflow:hidden}
+.bar i{position:absolute;inset:0;background:var(--amb);width:30%;animation:grow 4s ease-in-out infinite alternate}
+@keyframes grow{to{width:85%}}
+.heat{display:grid;grid-template-columns:repeat(24,1fr);gap:2px;margin-top:10px}
+.heat i{aspect-ratio:1;background:var(--cell)}
+.heat i.h1{background:color-mix(in srgb,var(--cy) 35%,var(--cell))}
+.heat i.h2{background:color-mix(in srgb,var(--cy) 70%,var(--cell))}
+.heat i.h3{background:var(--acc)}
+.heat i.flash{animation:flash .9s ease-out}
+@keyframes flash{0%{background:#fff}}
+.files{font:12px var(--mono);margin-top:8px}
+.files div{display:flex;gap:8px;padding:4px 0;border-top:1px dashed var(--line);color:var(--text)}
+.files div:first-child{border-top:0}
+.files .n{margin-left:auto}.files .p{color:var(--ok)}.files .m{color:var(--err)}
+.ask{border-color:color-mix(in srgb,var(--acc) 50%,transparent)}
+.ask::before,.ask::after{border-color:var(--acc)}
+.ask p{margin:8px 0 10px;color:var(--text-strong);font-size:13.5px}
+.choices{display:grid;gap:6px}
+.choice{display:flex;align-items:center;gap:10px;border:1px solid var(--line-2);padding:8px 10px;text-align:left;font-size:13px;color:var(--text-strong);transition:.15s}
+.choice:hover,.choice.sel{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,transparent)}
+.choice kbd{font:10.5px var(--mono);border:1px solid var(--line-2);padding:0 5px;color:var(--muted)}
+.choice small{margin-left:auto;font:10.5px var(--mono);color:var(--acc);text-transform:uppercase;letter-spacing:.06em}
+
+@media (max-width:1100px){.body{grid-template-columns:1fr}.chan,.rt{display:none}.tele{grid-template-columns:1fr 1fr}.tele>div:nth-child(n+4){display:none}.app{height:auto}.tx{height:700px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}.op{opacity:1}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="mockbar"><span><b>KodAct · Mock 3 — Mission Control</b> &nbsp;An instrument panel: live telemetry, process tree, scan line on the running step</span><button class="toggle" onclick="flip()">Light / Dark</button></div>
+  <div class="app">
+    <!-- TELEMETRY -->
+    <header class="fr tele">
+      <div class="brand"><svg viewBox="0 0 16 16" width="18" height="18"><path d="M3 2v12M3 9l8-7M6 7l6 7" stroke="var(--acc)" stroke-width="2" fill="none" stroke-linecap="round"/></svg><b>KOD<em>ACT</em></b></div>
+      <div><span class="lab">Endpoint</span><span class="val">local<small>opus-5.5</small></span></div>
+      <div><span class="lab">Throughput<span class="v" id="tps">84 t/s</span></span><svg class="spark" viewBox="0 0 100 22" preserveAspectRatio="none"><polygon class="area" id="sa"/><polyline id="sl"/></svg></div>
+      <div><span class="lab">Context<span class="v">122k / 200k</span></span><div class="meter"><i></i></div></div>
+      <div><span class="lab">Latency</span><span class="val" id="lat">41<small>ms</small></span></div>
+      <div><span class="lab">Agents</span><span class="val">3<small>running</small> · 1<small>waiting</small></span></div>
+      <div style="align-items:flex-end"><span class="live"><i></i>LIVE</span><span class="lab" style="margin-top:4px" id="clock">06:12</span></div>
+    </header>
+
+    <div class="body">
+      <!-- CHANNELS -->
+      <aside class="fr col chan">
+        <div class="lab">Chats · kodact-desktop<span class="v">6</span></div>
+        <div class="ch on"><span class="sig need"><i></i><i></i><i></i><i></i></span><span class="t">Fix Windows scroll jank</span><span class="id">#412</span><span class="s">▸ question waiting</span></div>
+        <div class="ch"><span class="sig run"><i></i><i></i><i></i><i></i></span><span class="t">PPTX export</span><span class="id">#409</span><span class="s">cargo test 212/380</span></div>
+        <div class="ch"><span class="sig run"><i></i><i></i><i></i><i></i></span><span class="t">devbox build</span><span class="id">ssh</span><span class="s">docker compose up</span></div>
+        <div class="ch"><span class="sig ok"><i></i><i></i><i></i><i></i></span><span class="t">Theme tokens refactor</span><span class="id">#401</span><span class="s">done · 14 files</span></div>
+        <div class="grp lab">Learning</div>
+        <div class="ch"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="t">Rust lifetimes, pt 3</span><span class="id">2d</span><span class="s">diagram · borrow graph</span></div>
+        <div class="ch"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="t">GPUI layout notes</span><span class="id">5d</span><span class="s">notes.md</span></div>
+      </aside>
+
+      <!-- TRANSCRIPT -->
+      <main class="fr col tx">
+        <div class="txh"><h1>Fix Windows scroll jank</h1><div class="tags"><span class="tg a">Edit automatically</span><span class="tg">WSL: off</span><span class="tg">turn 06:12</span></div></div>
+        <div class="feed">
+          <div class="msg me"><span class="who">you</span><div class="bd"><p>Scrolling long chats on Windows stutters. Find out why and fix it.</p></div></div>
+          <div class="msg"><span class="who">kodact</span><div class="bd">
+            <p>Scrolling drops to ~38 fps once a reply holds more than 40 code blocks. Tracing it.</p>
+            <div class="ops">
+              <div class="op ok" style="animation-delay:.05s"><span class="st"><svg class="i" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></svg></span><span class="k">read</span><span class="tgt">src/ui/chat_view.rs · src/ui/markdown.rs</span><span class="r">0.4s</span></div>
+              <div class="op ok" style="animation-delay:.2s"><span class="st"><svg class="i" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></svg></span><span class="k">bash</span><span class="tgt">cargo build --release</span><span class="r">41s</span></div>
+              <div class="op ok" style="animation-delay:.35s"><span class="st"><svg class="i" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></svg></span><span class="k">agent</span><span class="tgt">repro-test → fails before, passes after</span><span class="r">4m12s</span></div>
+              <div class="op run" style="animation-delay:.5s"><span class="st"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.2-8.6"><animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur=".9s" repeatCount="indefinite"/></path></svg></span><span class="k">edit</span><span class="tgt">src/ui/markdown.rs</span><span class="r">+48 −9</span></div>
+            </div>
+            <p><code>MdBlock::layout</code> re-measures highlighted code on every frame. Caching shaped lines by <code>(text_hash, width)</code>:</p>
+            <div class="diff"><div class="hd"><span>src/ui/markdown.rs</span><span>@@ 214</span></div>
+              <div class="l d">- let lines = shape_code(&amp;self.text, width, cx);</div>
+              <div class="l a">+ let key = (self.text_hash, width.round() as u32);</div>
+              <div class="l a">+ let lines = cache.get_or_insert(key, || shape_code(&amp;self.text, width, cx));</div>
+            </div>
+            <p id="stream"></p>
+          </div></div>
+        </div>
+        <div class="cmd">
+          <div class="cmdin f"><span class="pr">›</span><span class="ph">Tell KodAct what to do — @ files, / commands</span><kbd>Ctrl ↵</kbd></div>
+          <div class="crow"><span>+ attach</span><span>mode: edit auto</span><span>model: opus-5.5</span><span class="sp"></span><span class="go">Stop ■</span></div>
+        </div>
+      </main>
+
+      <!-- RIGHT -->
+      <aside class="rt">
+        <div class="fr box ask">
+          <div class="lab" style="color:var(--acc)">▲ Question from KodAct<span class="v">0:14</span></div>
+          <p>Cache is in. Evict by least recently used, or clear it on every resize?</p>
+          <div class="choices">
+            <button class="choice sel"><kbd>1</kbd>LRU, 2,000 entries<small>Recommended</small></button>
+            <button class="choice"><kbd>2</kbd>Clear on resize</button>
+            <button class="choice"><kbd>3</kbd><span style="color:var(--subtle)">Type your answer…</span></button>
+          </div>
+        </div>
+        <div class="fr box">
+          <div class="lab">Process tree<span class="v">3 live</span></div>
+          <div class="tree">
+            <div class="n"><span style="color:var(--amb)">●</span><b>kodact</b> main<span class="tm">06:12</span></div>
+            <div class="n"><span class="br">├─</span><span style="color:var(--amb)">●</span>trace-frames <span class="bar"><i></i></span><span class="tm">02:04</span></div>
+            <div class="n"><span class="br">├─</span><span style="color:var(--ok)">✓</span>repro-test<span class="tm">04:12</span></div>
+            <div class="n"><span class="br">└─</span><span style="color:var(--amb)">●</span>cargo bench <span class="bar"><i style="animation-delay:-2s"></i></span><span class="tm">00:31</span></div>
+          </div>
+        </div>
+        <div class="fr box">
+          <div class="lab">File heat · this turn<span class="v">3 changed</span></div>
+          <div class="heat" id="heat"></div>
+          <div class="files">
+            <div>ui/markdown.rs<span class="n"><span class="p">+48</span> <span class="m">−9</span></span></div>
+            <div>ui/chat_view.rs<span class="n"><span class="p">+12</span> <span class="m">−4</span></span></div>
+            <div>tests/scroll_repro.rs<span class="n"><span class="p">+61</span></span></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</div>
+<script>
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+/* sparkline */
+let pts=Array.from({length:30},()=>60+Math.random()*30);
+function spark(){pts.push(65+Math.random()*30);pts.shift();
+  const c=pts.map((v,i)=>`${(i/29*100).toFixed(1)},${(22-(v-50)/50*20).toFixed(1)}`).join(' ');
+  document.getElementById('sl').setAttribute('points',c);document.getElementById('sa').setAttribute('points',`0,22 ${c} 100,22`);
+  document.getElementById('tps').textContent=Math.round(pts[29])+' t/s';
+  document.getElementById('lat').innerHTML=(36+Math.round(Math.random()*12))+'<small>ms</small>';}
+spark();if(!reduce)setInterval(spark,600);
+/* clock */
+let t=372;setInterval(()=>{t++;document.getElementById('clock').textContent=String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')},1000);
+/* heat grid */
+const h=document.getElementById('heat');const lv=['','h1','h2','h3'];
+for(let i=0;i<72;i++){const c=document.createElement('i');const r=Math.random();c.className=r>.93?'h3':r>.8?'h2':r>.6?'h1':'';h.appendChild(c)}
+if(!reduce)setInterval(()=>{const c=h.children[Math.floor(Math.random()*72)];c.className=lv[1+Math.floor(Math.random()*3)]+' flash';setTimeout(()=>c.classList.remove('flash'),900)},450);
+/* stream */
+const txt="Shapes are now cached; 200-block chat holds 120 fps on the Windows runner. Waiting on your eviction choice before I run the benchmark.";
+const s=document.getElementById('stream');let k=0;
+(function tick(){s.innerHTML=txt.slice(0,k)+'<span class="caret"></span>';if(k<txt.length){k+=2;setTimeout(tick,reduce?0:30)}})();
+function flip(){const r=document.documentElement;r.dataset.theme=r.dataset.theme==='light'?'dark':'light'}
+</script>
+</body>
+</html>
