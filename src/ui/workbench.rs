@@ -208,6 +208,10 @@ pub struct View<'a> {
     pub project_name: String,
     pub project_dir: &'a std::path::Path,
     pub explorer_menu: Option<&'a (crate::state::ExplorerItem, gpui::Point<gpui::Pixels>)>,
+    /// The Session tab's cards, built while it shows, and its Lens readout
+    /// (the context's share, once counted).
+    pub session: Option<AnyElement>,
+    pub session_readout: Option<String>,
 }
 
 /// The bar over a plan, as over a document in Claude's panel: what it is,
@@ -417,6 +421,14 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
             super::lens::Lens::new(
                 vec![
                     item(
+                        PanelTab::Session,
+                        "Session",
+                        "icons/panel-right.svg",
+                        v.session_readout.clone(),
+                        false,
+                        "",
+                    ),
+                    item(
                         PanelTab::Plan,
                         "Plan",
                         "icons/route.svg",
@@ -468,6 +480,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
     // Every tab sits on the panel's one background, as the header does.
     let ground = t.extra.panel;
     let body: AnyElement = match v.tab {
+        PanelTab::Session => v.session.unwrap_or_else(|| div().into_any_element()),
         PanelTab::Plan if plan.is_none() && todos.is_empty() => {
             let planner = state.clone();
             empty(
@@ -593,10 +606,11 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
     // right for a tab further along, from the left for one before it.
     let from_right = {
         let at = |tab: PanelTab| match tab {
-            PanelTab::Plan => 0,
-            PanelTab::Agents => 1,
-            PanelTab::Files => 2,
-            PanelTab::Browser => 3,
+            PanelTab::Session => 0,
+            PanelTab::Plan => 1,
+            PanelTab::Agents => 2,
+            PanelTab::Files => 3,
+            PanelTab::Browser => 4,
         };
         // (the tab before, the tab now): the pair only moves on a switch, so
         // the direction holds for the whole of its animation.

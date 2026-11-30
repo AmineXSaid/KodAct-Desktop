@@ -1,5 +1,6 @@
-//! The Session column beside a chat, as Claude Code's: what you'd want to
-//! read at a glance, in cards that fold.
+//! The Session tab of the side panel (the Lens's first view), as Claude
+//! Code's session column: what you'd want to read at a glance, in cards
+//! that fold.
 //!
 //! - **Environment**: where the agent runs (this computer, or the remote
 //!   host), the folder it works in, and its branch.
@@ -13,7 +14,9 @@
 //! - **Changes**: what the chat changed, file by file, with Create PR.
 //!
 //! Each card's header names it with an icon and, folded, says its gist at
-//! its end (how full the context is, how many servers are up).
+//! its end (how full the context is, how many servers are up). A card with
+//! nothing yet starts folded ("none yet") and opens itself once it has
+//! something, unless you folded or opened it yourself.
 
 use gpui::{div, prelude::*, px, relative, AnyElement, Entity, FontWeight, Hsla, SharedString};
 
@@ -237,7 +240,9 @@ fn card(
                     t.size.icon_xs,
                     t.colors.text_subtle,
                 ))
-                .on_click(move |_, _, cx| st.update(cx, |s, cx| s.fold_session_card(name, cx))),
+                .on_click(move |_, _, cx| {
+                    st.update(cx, |s, cx| s.set_session_card_folded(name, !folded, cx))
+                }),
         )
         .when(!folded, |d| {
             d.child(div().px(t.space.md).pb(t.space.md).child(body))
@@ -941,12 +946,18 @@ fn changed(t: &Theme, state: &Entity<AppState>, files: &[Changed], pr: bool) -> 
         .into_any_element()
 }
 
-/// The column for chat `chat`.
-pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> AnyElement {
+/// The Session tab's body for chat `chat`: its cards (the side panel's Lens
+/// carries the title row).
+pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> AnyElement {
     let Some(c) = s.chats.iter().find(|c| c.id == chat) else {
         return div().into_any_element();
     };
-    let folded = |name: &str| s.session_folded.iter().any(|f| *f == name);
+    // A card with nothing to show but its empty-state sentence starts
+    // folded and opens by itself once it has content, unless you chose.
+    let folded = |name: &str, empty: bool| {
+        s.session_folded.iter().any(|f| *f == name)
+            || (empty && !s.session_opened.iter().any(|f| *f == name))
+    };
     let files = changes(&c.messages);
     let in_folder = s.project(c.project).is_some_and(|p| !p.scratch);
     let usage = s.context_usage.get(&chat);
@@ -957,6 +968,28 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) ->
         .filter(|n| *n > 0)
         .unwrap_or(did.agents.len());
     let servers = s.mcp_servers.get(&chat);
+    let mcp_empty = servers.map_or(true, |v| v.is_empty());
+    let context_empty = usage.is_none();
+    // What the wiring would show: the model, the shell, servers, skills, agents.
+    let ran_shell = c.messages.iter().any(|m| match m {
+        Message::Assistant { blocks } => blocks
+            .iter()
+            .any(|b| matches!(b, Block::Tool(call) if call.kind == ToolKind::Bash)),
+        _ => false,
+    });
+    let used_empty = s.active_profile().is_none()
+        && !ran_shell
+        && did.mcp.is_empty()
+        && did.skills.is_empty()
+        && agents == 0;
+    let changes_empty = files.is_empty();
+    let none_yet = |empty: bool, gist: Option<String>| {
+        if empty {
+            Some("none yet".to_string())
+        } else {
+            gist
+        }
+    };
     let servers_gist = servers.filter(|v| !v.is_empty()).map(|v| {
         let up = v.iter().filter(|m| m.status == "connected").count();
         if up == v.len() {
@@ -979,15 +1012,18 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) ->
             state,
             ("icons/cpu.svg", "Environment"),
             None,
-            folded("Environment"),
+            folded("Environment", false),
             environment(t, state, s, chat, c.project),
         ))
         .child(card(
             t,
             state,
             ("icons/gauge.svg", "Context"),
-            usage.map(|u| format!("{} used", pct(u.used(), u.window))),
-            folded("Context"),
+            none_yet(
+                context_empty,
+                usage.map(|u| format!("{} used", pct(u.used(), u.window))),
+            ),
+            folded("Context", context_empty),
             match usage {
                 Some(u) => context(t, state, s, u),
                 None => div()
@@ -1002,40 +1038,39 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) ->
             state,
             ("icons/lightbulb.svg", "Thinking"),
             thinking_gist,
-            folded("Thinking"),
+            folded("Thinking", false),
             thinking(t, state, s),
         ))
         .child(card(
             t,
             state,
             ("icons/server.svg", "MCP servers"),
-            servers_gist,
-            folded("MCP servers"),
+            none_yet(mcp_empty, servers_gist),
+            folded("MCP servers", mcp_empty),
             mcp(t, state, servers),
         ))
         .child(card(
             t,
             state,
             ("icons/layers.svg", "Used in this chat"),
-            used_gist(&did, agents),
-            folded("Used in this chat"),
+            none_yet(used_empty, used_gist(&did, agents)),
+            folded("Used in this chat", used_empty),
             used_card(t, state, s, c, &did, runs),
         ))
         .child(card(
             t,
             state,
             ("icons/file-pen.svg", "Changes"),
-            (!files.is_empty()).then(|| {
-                format!("{} file{}", files.len(), if files.len() == 1 { "" } else { "s" })
-            }),
-            folded("Changes"),
+            none_yet(
+                changes_empty,
+                (!files.is_empty()).then(|| {
+                    format!("{} file{}", files.len(), if files.len() == 1 { "" } else { "s" })
+                }),
+            ),
+            folded("Changes", changes_empty),
             changed(t, state, &files, in_folder && !s.busy()),
         ));
-    let body = div()
-        .id("session-body")
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scroll()
+    div()
         .p(t.space.md)
         .child(if v == 3 {
             // TEMPORARY variant 3: one lifted sheet.
@@ -1048,30 +1083,15 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) ->
                 .into_any_element()
         } else {
             cards.into_any_element()
-        });
-    let closer = state.clone();
-    div()
-        .id("session-column")
-        .flex_none()
-        .w(t.size.session_panel)
-        .h_full()
-        .flex()
-        .flex_col()
-        .bg(t.extra.panel)
-        .border_l_1()
-        .border_color(t.colors.border)
-        .child(super::panel_chrome::header(
-            t,
-            super::panel_chrome::title(t, "Session"),
-            vec![],
-            vec![super::panel_chrome::close_button(
-                "session-close",
-                "Close Session",
-                move |_, _, cx| closer.update(cx, |s, cx| s.toggle_session(cx)),
-            )],
-        ))
-        .child(body)
+        })
         .into_any_element()
+}
+
+/// The context's share of the window as the Lens shows it ("61%"), when
+/// KodAct CLI has counted it for the chat.
+pub fn context_readout(s: &AppState, chat: usize) -> Option<String> {
+    let u = s.context_usage.get(&chat)?;
+    Some(pct(u.used(), u.window).replace(".0%", "%"))
 }
 
 #[cfg(test)]

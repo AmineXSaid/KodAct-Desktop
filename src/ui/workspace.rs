@@ -369,7 +369,7 @@ impl Workspace {
             menu == Some(TitleMenu::Share),
             menu == Some(TitleMenu::More),
         );
-        let session_on = s.session_open;
+        let session_on = s.session_open();
         // A pane's button shows it is open: the accent's wash and ink.
         let toggle = |id: &'static str, path: &'static str, tip: &'static str, on: bool| {
             div()
@@ -998,8 +998,10 @@ impl Render for Workspace {
             bytes: None,
             ..d.clone()
         });
-        let side_now = (s.doc.is_some() || s.panel.is_some() || s.files_open)
-            .then(|| (doc_id, s.panel, s.files_open));
+        // The Session tab is about a chat: with none open there is no panel.
+        let panel_now = s.panel.filter(|p| *p != crate::state::PanelTab::Session || s.current.is_some());
+        let side_now = (s.doc.is_some() || panel_now.is_some() || s.files_open)
+            .then(|| (doc_id, panel_now, s.files_open));
         let side_f = self
             .presence
             .side
@@ -1305,6 +1307,16 @@ impl Render for Workspace {
                             .unwrap_or_else(|| "Project".into()),
                         project_dir: &s.project_dir,
                         explorer_menu: s.explorer_menu.as_ref(),
+                        session: (tab == crate::state::PanelTab::Session)
+                            .then(|| {
+                                s.current.map(|chat| {
+                                    super::session_panel::body(&t, &self.state, s, chat)
+                                })
+                            })
+                            .flatten(),
+                        session_readout: s
+                            .current
+                            .and_then(|chat| super::session_panel::context_readout(s, chat)),
                     },
                     self.state.clone(),
                     &t,
@@ -1644,38 +1656,6 @@ impl Render for Workspace {
                             .child(pill)
                     }),
                 );
-            // The Session column, between the chat and any pane, as Claude
-            // Code's: environment, context and changes at a glance.
-            // It shows only while the chat keeps its narrowest beside it: a
-            // side panel and the dock come first, and the column steps aside
-            // (it stays on, and returns when there is room again).
-            let session_fits = session_fits(
-                beside,
-                if side_open && !below { panel_w } else { 0. },
-                if terminal_open { dock_w } else { 0. },
-                f32::from(t.size.session_panel),
-                f32::from(t.size.chat_min),
-            );
-            let session_now = {
-                let s = self.state.read(cx);
-                s.session_open
-                    .then_some(s.current)
-                    .flatten()
-                    .filter(|_| session_fits)
-            };
-            let session = self
-                .presence
-                .session
-                .frame(session_now, super::motion::close_ms(&t), window)
-                .map(|(chat, leaving)| {
-                    let w = f32::from(t.size.session_panel);
-                    let col =
-                        super::session_panel::render(&t, &self.state, self.state.read(cx), chat);
-                    match leaving {
-                        true => super::motion::slide_out(col, w, "session-column", &t),
-                        false => super::motion::slide_in(col, w, false, &t),
-                    }
-                });
             let chat_stage = if doc_full_active && !doc_full_settled {
                 let fade = (1.0 - doc_full_t).clamp(0.0, 1.0).powf(1.6);
                 div()
@@ -1688,7 +1668,6 @@ impl Render for Workspace {
                     .relative()
                     .left(px(-20.0 * doc_full_t))
                     .child(conversation)
-                    .children(session)
                     .into_any_element()
             } else {
                 div()
@@ -1697,7 +1676,6 @@ impl Render for Workspace {
                     .min_h_0()
                     .flex()
                     .child(conversation)
-                    .children(session)
                     .into_any_element()
             };
             main.child(
@@ -2639,7 +2617,6 @@ struct Presences {
     title: super::motion::Presence<(TitleMenu, gpui::Point<gpui::Pixels>)>,
     chat: super::motion::Presence<usize>,
     toast: super::motion::Presence<SharedString>,
-    session: super::motion::Presence<usize>,
     dock: super::motion::Presence<()>,
     switcher: super::motion::Presence<()>,
     tasks: super::motion::Presence<()>,
@@ -2788,14 +2765,6 @@ impl Workspace {
 /// Under this width the chat column is narrow: the composer's tray goes to
 /// icons, the welcome's artifact cards to two a row.
 pub const NARROW_CHAT: f32 = 600.;
-
-/// Whether the optional Session column fits beside the chat, in `avail`
-/// beside the sidebar, after the side panel (`panel`) and the dock (`dock`)
-/// have their widths: only while the chat keeps `chat_min`. Otherwise the
-/// column steps aside; it never crushes the chat.
-fn session_fits(avail: f32, panel: f32, dock: f32, session: f32, chat_min: f32) -> bool {
-    avail - panel - dock - session >= chat_min
-}
 
 /// The widths of the side panel and the dock, each given as (wanted,
 /// narrowest) when it is open, in `avail` beside the sidebar. Each gets what
@@ -3089,20 +3058,16 @@ mod tests {
 
     #[test]
     fn the_chat_keeps_its_minimum_width_when_the_panel_opens() {
-        let (chat_min, session) = (400., 300.);
+        let chat_min = 400.;
         // 1280 wide with the sidebar: 990 beside it.
         let avail = 990.;
         // The panel wants 560 and may shrink to 320: the chat keeps 400.
         let (panel, dock) = share_out(avail, Some((560., 320.)), None, chat_min);
         assert!(avail - panel - dock >= chat_min, "panel {panel}");
-        // With the panel open, the Session column doesn't fit: it steps aside.
-        assert!(!session_fits(avail, panel, dock, session, chat_min));
-        // With no panel, it fits beside the chat.
-        assert!(session_fits(avail, 0., 0., session, chat_min));
         // A wide window keeps all three.
         let wide = 1700.;
         let (panel, dock) = share_out(wide, Some((560., 320.)), None, chat_min);
-        assert!(session_fits(wide, panel, dock, session, chat_min));
+        assert!(wide - panel - dock >= chat_min, "panel {panel}");
         // The dock and the panel together never push the chat under its
         // minimum while either can still give way.
         let (panel, dock) = share_out(avail, Some((560., 320.)), Some((400., 260.)), chat_min);

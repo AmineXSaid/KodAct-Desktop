@@ -846,6 +846,9 @@ pub enum CommentSent {
 /// What the side panel shows when no file is open in it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PanelTab {
+    /// This chat's environment, context, thinking, tools and changes
+    /// (`ui/session_panel.rs`).
+    Session,
     /// The chat's latest plan and task list.
     Plan,
     /// Every file the chat made: Markdown, workbooks, PDFs, diagrams.
@@ -2044,10 +2047,11 @@ pub struct AppState {
     pub all_chats: bool,
     /// The sidebar lists archived chats instead of the others.
     pub show_archived: bool,
-    /// The Session column beside the chat (`ui/session_panel.rs`) is open.
-    pub session_open: bool,
     /// Its cards folded shut, by name ("Environment", "Context", "Changes").
     pub session_folded: Vec<&'static str>,
+    /// Its cards opened by you although they start folded (an empty card
+    /// does): your choice stands when content arrives.
+    pub session_opened: Vec<&'static str>,
     /// What fills each chat's context, as KodAct CLI last counted it.
     pub context_usage: std::collections::HashMap<usize, crate::context::ContextUsage>,
     /// The title bar's project switcher, and the sidebar's chat filter, are open.
@@ -2684,8 +2688,8 @@ impl AppState {
             projects,
             all_chats: true,
             show_archived: false,
-            session_open: true,
             session_folded: vec![],
+            session_opened: vec![],
             context_usage: Default::default(),
             switcher_open: false,
             project_menu: false,
@@ -2737,7 +2741,9 @@ impl AppState {
             picker_open: false,
             copied: None,
             doc: None,
-            panel: None,
+            // Opens on the Session tab, where a chat's environment, context
+            // and changes sit at a glance.
+            panel: Some(PanelTab::Session),
             web: None,
             web_page: WebPage::default(),
             design_live: None,
@@ -4607,7 +4613,7 @@ impl AppState {
             c.unread = false;
         }
         self.follow_chat_folder(id);
-        if self.session_open {
+        if self.session_open() {
             self.ask_context_usage(id);
             self.ask_mcp_status(id);
         }
@@ -6749,7 +6755,9 @@ impl AppState {
     fn panel_follows(&mut self, chat: usize, tool: &str) {
         let tab = if tool == "ExitPlanMode" {
             Some(PanelTab::Plan)
-        } else if tool.starts_with(crate::browser::TOOL_PREFIX) && self.panel.is_none() {
+        } else if tool.starts_with(crate::browser::TOOL_PREFIX)
+            && matches!(self.panel, None | Some(PanelTab::Session))
+        {
             Some(PanelTab::Browser)
         } else {
             None
@@ -8894,6 +8902,12 @@ fix everything under 8, render it again to check, then tell me the scores before
         if tab == PanelTab::Browser {
             self.ensure_web(cx);
         }
+        if tab == PanelTab::Session {
+            if let Some(chat) = self.current {
+                self.ask_context_usage(chat);
+                self.ask_mcp_status(chat);
+            }
+        }
         cx.notify();
     }
 
@@ -10620,16 +10634,15 @@ fix everything under 8, render it again to check, then tell me the scores before
         }
     }
 
-    /// Show or hide the Session column; opening it asks for fresh numbers.
+    /// The side panel is showing its Session tab.
+    pub fn session_open(&self) -> bool {
+        self.doc.is_none() && self.panel == Some(PanelTab::Session)
+    }
+
+    /// Show the Session tab, or close the panel when it is showing; opening
+    /// it asks for fresh numbers (`show_panel` does).
     pub fn toggle_session(&mut self, cx: &mut Context<Self>) {
-        self.session_open = !self.session_open;
-        if self.session_open {
-            if let Some(chat) = self.current {
-                self.ask_context_usage(chat);
-                self.ask_mcp_status(chat);
-            }
-        }
-        cx.notify();
+        self.toggle_panel_tab(PanelTab::Session, cx);
     }
 
     /// Open or close the Files pane; opening reads the project's tree.
@@ -10728,6 +10741,19 @@ fix everything under 8, render it again to check, then tell me the scores before
     }
 
     /// Fold or unfold one of the Session column's cards.
+    /// Fold or open a card by your choice; it stays so whatever the card
+    /// holds later.
+    pub fn set_session_card_folded(&mut self, card: &'static str, fold: bool, cx: &mut Context<Self>) {
+        self.session_folded.retain(|c| *c != card);
+        self.session_opened.retain(|c| *c != card);
+        if fold {
+            self.session_folded.push(card);
+        } else {
+            self.session_opened.push(card);
+        }
+        cx.notify();
+    }
+
     pub fn fold_session_card(&mut self, card: &'static str, cx: &mut Context<Self>) {
         match self.session_folded.iter().position(|c| *c == card) {
             Some(i) => {
@@ -12690,7 +12716,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                 if key == "context" && !args.is_empty() {
                     self.run_ephemeral_cli_command(format!("/context {args}"), false, cx);
                 } else if let Some(id) = self.current {
-                    self.session_open = true;
+                    self.show_panel(PanelTab::Session, cx);
                     self.ask_context_usage(id);
                     self.toggle_context(cx);
                 } else {
@@ -13498,7 +13524,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                 _relays: relays,
             },
         );
-        if self.session_open {
+        if self.session_open() {
             self.ask_context_usage(id);
             self.ask_mcp_status(id);
         }
@@ -18507,9 +18533,9 @@ mod tests {
     #[test]
     fn session_panel_defaults_open_while_new_chat_has_no_active_conversation() {
         let s = AppState::new();
-        assert!(s.session_open);
+        assert!(s.session_open());
         assert_eq!(s.current, None);
-        assert_eq!(s.session_open.then_some(s.current).flatten(), None);
+        assert_eq!(s.session_open().then_some(s.current).flatten(), None);
     }
 
     #[test]

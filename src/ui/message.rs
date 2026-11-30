@@ -798,13 +798,14 @@ fn user(
         // A message of only attachments has no text card.
         .when(!text.trim().is_empty(), |d| {
             d.child(
-                // A soft filled bubble, no frame: your words, set apart by
-                // their ground alone.
+                // A raised bubble: your words, set apart by their ground, the
+                // light along its top edge and a hairline ring.
                 div()
                     .max_w(relative(0.8))
                     .px(t.space.lg)
                     .py(t.space.sm + px(2.))
                     .bg(t.extra.user_bubble)
+                    .shadow(vec![t.top_light(), t.hairline_ring()])
                     .rounded(t.radius.card)
                     .text_size(t.size.chat_text)
                     .line_height(relative(t.size.line_height_chat))
@@ -1930,6 +1931,29 @@ pub(super) fn tool_header(
     row.into_any_element()
 }
 
+/// The file line where a change starts, read from the tool's own result:
+/// an edit's result carries a `cat -n` snippet of the edited file ("  212\t
+/// text", or "212→text"), and the first added row of the diff is found in
+/// it. None when the result has no snippet or the row isn't in it: nothing
+/// is guessed.
+fn first_changed_line(diff: &[crate::state::DiffLine], output: &str) -> Option<usize> {
+    let added = diff.iter().find(|l| l.kind == DiffKind::Add)?;
+    let want = added.text.trim_end();
+    if want.trim().is_empty() {
+        return None;
+    }
+    output.lines().find_map(|line| {
+        let rest = line.trim_start();
+        let digits = rest.chars().take_while(char::is_ascii_digit).count();
+        if digits == 0 {
+            return None;
+        }
+        let (n, after) = rest.split_at(digits);
+        let text = after.strip_prefix('\t').or_else(|| after.strip_prefix('→'))?;
+        (text.trim_end() == want).then(|| n.parse().ok()).flatten()
+    })
+}
+
 /// What a tool call's line opens to, in one quiet frame: a file change
 /// headed by its full path (with Keep and Revert), a command's terminal
 /// block, or what went in and came out. A failed/interrupted call starts
@@ -2002,6 +2026,16 @@ pub(super) fn tool_body(
                         crate::rules::home_dir().as_deref().and_then(|h| h.to_str()),
                     )),
             )
+            // Where the change starts in the file, when the tool's result
+            // said so: `@@ 214`.
+            .children(first_changed_line(&call.diff, &call.output).map(|n| {
+                div()
+                    .flex_none()
+                    .font_family(t.font_mono.clone())
+                    .text_size(t.text.caption)
+                    .text_color(t.colors.text_subtle)
+                    .child(format!("@@ {n}"))
+            }))
             .children(review_controls(call, b, cx, t))
     });
     if !call.images.is_empty() {
@@ -3211,6 +3245,24 @@ pub const ASK_KEYS: (&str, &str, &str) = ("Enter", "Shift Enter", "Esc");
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_change_starts_where_the_result_snippet_numbers_it() {
+        use crate::state::{DiffKind, DiffLine};
+        let row = |kind, text: &str| DiffLine { kind, text: text.into() };
+        let diff = vec![
+            row(DiffKind::Del, "old();"),
+            row(DiffKind::Add, "    new();"),
+        ];
+        let out = "The file a.rs has been updated. Here's the result of running `cat -n` on a snippet of the edited file:\n   212\tfn f() {\n   213\t    new();\n   214\t}";
+        assert_eq!(super::first_changed_line(&diff, out), Some(213));
+        let arrows = "   40→a\n   41→    new();";
+        assert_eq!(super::first_changed_line(&diff, arrows), Some(41));
+        // No snippet, or a row that isn't in it: nothing is guessed.
+        assert_eq!(super::first_changed_line(&diff, "ok"), None);
+        assert_eq!(super::first_changed_line(&diff, "  7\tother"), None);
+        assert_eq!(super::first_changed_line(&[], out), None);
+    }
+
 
     #[test]
     fn paths_read_relative_to_the_chat_folder() {

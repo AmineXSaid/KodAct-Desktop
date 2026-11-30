@@ -1,5 +1,5 @@
-//! The side panel's view switcher, "Lens": Plan, Agents, Files and Browser
-//! as tabs in the panel's title row. The open view is wider, with its icon,
+//! The side panel's view switcher, "Lens": Session, Plan, Agents, Files and
+//! Browser as tabs in the panel's title row. The open view is wider, with its icon,
 //! its name and one readout ("2/6"); the others are icons, named in their
 //! tooltip with their shortcut. A dot marks agents at work wherever you are.
 //! An ink underline, resting on the row's hairline, slides to the open tab.
@@ -32,7 +32,8 @@ pub struct Item {
     pub readout: Option<String>,
     /// Work going on in it now (agents running): a live dot.
     pub live: bool,
-    /// The digit of its shortcut (Ctrl+1 for the first).
+    /// The digit of its shortcut (Ctrl+1 for the Plan); empty for a view
+    /// with none.
     pub key: &'static str,
 }
 
@@ -105,8 +106,11 @@ impl RenderOnce for Lens {
                 .read(cx)
                 .clone();
             let (st, key_st, which) = (self.state.clone(), self.state.clone(), item.which);
-            let tip: SharedString =
-                format!("{}   {}", item.label, super::shortcut(item.key)).into();
+            let tip: SharedString = if item.key.is_empty() {
+                item.label.into()
+            } else {
+                format!("{}   {}", item.label, super::shortcut(item.key)).into()
+            };
             div()
                 .id(id)
                 .relative()

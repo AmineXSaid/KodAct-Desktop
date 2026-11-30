@@ -612,7 +612,7 @@ pub struct ExtraColors {
     // A link in a reply: KodAct's burgundy as ink (the interface's own links
     // stay ink, `colors.primary`), with a faint underline of its own hue.
     pub reply_link: Hsla,
-    // Your message's bubble: the card's ground warmed by a breath of burgundy.
+    // Your message's bubble: the raised graphite ground (white by day), no tint.
     pub user_bubble: Hsla,
     // The icon of a folded row, by kind: reasoning (sky), a nudge
     // (marigold). A failure uses `danger`. UI parts: 3:1 on the session.
@@ -703,7 +703,7 @@ impl ExtraColors {
                 composer_bg: rgb(0x1a1a1d).into(),
                 composer_edge: rgb(0x303036).into(),
                 reply_link: rgb(0xeb9cb0).into(),
-                user_bubble: rgb(0x261d21).into(),
+                user_bubble: rgb(0x202024).into(),
                 thought: rgb(0x7cc0f5).into(),
                 nudge: rgb(0xffc85a).into(),
                 mode_edit: rgb(0x2da160).into(),
@@ -789,7 +789,7 @@ impl ExtraColors {
                 composer_bg: rgb(0xffffff).into(),
                 composer_edge: ink(0.12),
                 reply_link: rgb(0x7a1f3d).into(),
-                user_bubble: rgb(0xf8eef1).into(),
+                user_bubble: rgb(0xffffff).into(),
                 thought: rgb(0x2f7cc0).into(),
                 nudge: rgb(0x9a6400).into(),
                 mode_edit: rgb(0x108548).into(),
@@ -961,7 +961,6 @@ pub struct Sizes {
     pub row: Pixels,           // 30: sidebar rows, menu items
     pub menu_row: Pixels,      // 26: a row in a session menu, as Claude Code's
     pub menu_width: Pixels,    // 200: a session menu's width
-    pub session_panel: Pixels, // 340: the Session column beside a chat
     pub card_head: Pixels,     // 38: a Session card's header row
     pub quiet_line: Pixels,    // 26: a quiet line in a reply: a call, a thought, a run of work
     pub thumb_w: Pixels,       // 34: a picture a call returned, at the end of its line
@@ -1059,7 +1058,6 @@ impl Default for Sizes {
             row: px(30.),
             menu_row: px(26.),
             menu_width: px(200.),
-            session_panel: px(340.),
             card_head: px(38.),
             quiet_line: px(26.),
             thumb_w: px(34.),
