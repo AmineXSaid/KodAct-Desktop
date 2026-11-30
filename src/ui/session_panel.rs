@@ -487,7 +487,11 @@ fn used_card(
             name: server.clone().into(),
             count: *n,
             hot,
-            tip: (!tools.is_empty()).then(|| SharedString::from(tools.join(", "))),
+            tip: Some(if tools.is_empty() {
+                SharedString::from(server.clone())
+            } else {
+                SharedString::from(format!("{server}: {}", tools.join(", ")))
+            }),
             on_click: None,
         });
     }
@@ -513,12 +517,13 @@ fn used_card(
                 } else {
                     r.task.clone()
                 };
+                let tip = format!("{words} · open its run in Agents");
                 nodes.push(Node {
                     kind: Kind::Agent,
                     name: words.into(),
                     count: 0,
                     hot: r.ended.is_none(),
-                    tip: Some("Open its run in Agents".into()),
+                    tip: Some(tip.into()),
                     on_click: Some(Box::new(move |cx: &mut gpui::App| {
                         st.update(cx, |s, cx| s.select_agent(&id, cx))
                     })),

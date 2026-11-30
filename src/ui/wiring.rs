@@ -55,9 +55,9 @@ pub struct Node {
 }
 
 /// The hub's width, and where the node column starts.
-const HUB_W: f32 = 84.;
+const HUB_W: f32 = 78.;
 const HUB_H: f32 = 34.;
-const GAP: f32 = 24.;
+const GAP: f32 = 14.;
 /// One node's row, and the space between rows.
 const ROW: f32 = 26.;
 const STEP: f32 = 32.;
@@ -178,6 +178,8 @@ pub fn render(t: &Theme, nodes: Vec<Node>, hub_hot: bool, key: &str) -> AnyEleme
 fn pill(t: &Theme, node: Node, key: &str, i: usize) -> AnyElement {
     let hover = t.extra.selected;
     let clickable = node.on_click.is_some();
+    // Every node says its whole name on hover, whatever the room.
+    let tip = node.tip.clone().unwrap_or_else(|| node.name.clone());
     let el = div()
         .id(SharedString::from(format!("wiring-{key}-{i}")))
         .flex()
@@ -222,9 +224,7 @@ fn pill(t: &Theme, node: Node, key: &str, i: usize) -> AnyElement {
                     .child(format!("×{}", node.count)),
             )
         })
-        .when_some(node.tip.clone(), |d, tip| {
-            d.tooltip(move |w, cx| gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
-        });
+        .tooltip(move |w, cx| gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx));
     match node.on_click {
         Some(go) if clickable => el
             .cursor_pointer()
