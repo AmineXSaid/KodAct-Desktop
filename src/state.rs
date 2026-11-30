@@ -17160,8 +17160,9 @@ fn script(prompt: &str) -> Vec<Step> {
         Step::Say,
     ));
     s.push(Step::ToolStart(ToolKind::Read, "src/main.rs".into(), None));
+    // Numbered, as KodAct CLI's Read answers (`cat -n`).
     s.push(Step::ToolDone(
-        "fn main() {\n    println!(\"Hello, world\");\n}\n".into(),
+        "1\tfn main() {\n2\t    println!(\"Hello, world\");\n3\t}\n".into(),
         vec![],
     ));
     // The change is known when the call starts, as KodAct CLI sends it: the

@@ -1931,18 +1931,14 @@ pub(super) fn tool_header(
     row.into_any_element()
 }
 
-/// The file line where a change starts, read from the tool's own result:
-/// an edit's result carries a `cat -n` snippet of the edited file ("  212\t
-/// text", or "212→text"), and the first added row of the diff is found in
-/// it. None when the result has no snippet or the row isn't in it: nothing
-/// is guessed.
-fn first_changed_line(diff: &[crate::state::DiffLine], output: &str) -> Option<usize> {
-    let added = diff.iter().find(|l| l.kind == DiffKind::Add)?;
-    let want = added.text.trim_end();
+/// The file line `text` sits on in a numbered listing (`cat -n`, as Read
+/// and some edit results give it: `  212\ttext` or `212→text`).
+fn numbered_line(listing: &str, text: &str) -> Option<usize> {
+    let want = text.trim_end();
     if want.trim().is_empty() {
         return None;
     }
-    output.lines().find_map(|line| {
+    listing.lines().find_map(|line| {
         let rest = line.trim_start();
         let digits = rest.chars().take_while(char::is_ascii_digit).count();
         if digits == 0 {
@@ -1951,6 +1947,41 @@ fn first_changed_line(diff: &[crate::state::DiffLine], output: &str) -> Option<u
         let (n, after) = rest.split_at(digits);
         let text = after.strip_prefix('\t').or_else(|| after.strip_prefix('→'))?;
         (text.trim_end() == want).then(|| n.parse().ok()).flatten()
+    })
+}
+
+/// The line a change starts at, from what the transcript itself numbers:
+/// the edit's result when it carries the edited snippet (its first added
+/// row), else the latest Read of the same file before it (where the
+/// change's first kept or removed row sat: the hunk's start in the file as
+/// it was, as `@@ -n` counts it). None when neither numbers it: the line is
+/// never guessed.
+fn first_changed_line(
+    diff: &[crate::state::DiffLine],
+    output: &str,
+    read_before: Option<&str>,
+) -> Option<usize> {
+    if let Some(n) = diff
+        .iter()
+        .find(|l| l.kind == DiffKind::Add)
+        .and_then(|added| numbered_line(output, &added.text))
+    {
+        return Some(n);
+    }
+    let listing = read_before?;
+    let old = diff
+        .iter()
+        .find(|l| l.kind != DiffKind::Add && !l.text.trim().is_empty())?;
+    numbered_line(listing, &old.text)
+}
+
+/// The latest Read of `path` before block `b` in this reply: its listing.
+fn read_before<'a>(blocks: &'a [Block], b: usize, path: &str) -> Option<&'a str> {
+    blocks[..b.min(blocks.len())].iter().rev().find_map(|block| match block {
+        Block::Tool(c) if c.kind == ToolKind::Read && c.target.as_ref() == path => {
+            Some(c.output.as_ref())
+        }
+        _ => None,
     })
 }
 
@@ -2028,7 +2059,12 @@ pub(super) fn tool_body(
             )
             // Where the change starts in the file, when the tool's result
             // said so: `@@ 214`.
-            .children(first_changed_line(&call.diff, &call.output).map(|n| {
+            .children(first_changed_line(
+                &call.diff,
+                &call.output,
+                read_before(blocks, b, &call.target),
+            )
+            .map(|n| {
                 div()
                     .flex_none()
                     .font_family(t.font_mono.clone())
@@ -3254,13 +3290,39 @@ mod tests {
             row(DiffKind::Add, "    new();"),
         ];
         let out = "The file a.rs has been updated. Here's the result of running `cat -n` on a snippet of the edited file:\n   212\tfn f() {\n   213\t    new();\n   214\t}";
-        assert_eq!(super::first_changed_line(&diff, out), Some(213));
+        assert_eq!(super::first_changed_line(&diff, out, None), Some(213));
         let arrows = "   40→a\n   41→    new();";
-        assert_eq!(super::first_changed_line(&diff, arrows), Some(41));
+        assert_eq!(super::first_changed_line(&diff, arrows, None), Some(41));
         // No snippet, or a row that isn't in it: nothing is guessed.
-        assert_eq!(super::first_changed_line(&diff, "ok"), None);
-        assert_eq!(super::first_changed_line(&diff, "  7\tother"), None);
-        assert_eq!(super::first_changed_line(&[], out), None);
+        assert_eq!(super::first_changed_line(&diff, "ok", None), None);
+        assert_eq!(super::first_changed_line(&diff, "  7\tother", None), None);
+        assert_eq!(super::first_changed_line(&[], out, None), None);
+    }
+
+    #[test]
+    fn a_change_starts_where_the_read_before_it_numbered_it() {
+        use crate::state::{DiffKind, DiffLine};
+        let row = |kind, text: &str| DiffLine { kind, text: text.into() };
+        // As KodAct CLI answers: the Read numbers the file, the Edit's own
+        // result says only that the file was updated.
+        let read = "1\tfn greeting() -> &'static str {\n2\t    \"Hello\"\n3\t}\n4\t\n5\tfn main() {\n6\t    println!(\"Hello, world\");\n7\t}\n8\t";
+        let result = "The file main.rs has been updated successfully.";
+        let diff = vec![
+            row(DiffKind::Del, "    println!(\"Hello, world\");"),
+            row(DiffKind::Add, "    println!(\"{}\", greeting());"),
+        ];
+        assert_eq!(super::first_changed_line(&diff, result, Some(read)), Some(6));
+        // Rows added above the first kept one: the hunk starts at that
+        // kept row in the file as it was.
+        let above = vec![
+            row(DiffKind::Add, "// new"),
+            row(DiffKind::Same, "fn main() {"),
+        ];
+        assert_eq!(super::first_changed_line(&above, result, Some(read)), Some(5));
+        // A file the Read never showed: nothing is guessed.
+        assert_eq!(super::first_changed_line(&diff, result, None), None);
+        let gone = vec![row(DiffKind::Del, "not in the file")];
+        assert_eq!(super::first_changed_line(&gone, result, Some(read)), None);
     }
 
 
