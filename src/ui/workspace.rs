@@ -424,6 +424,12 @@ impl Workspace {
         let sidebar_open = s.sidebar_open;
         // Everything you can do, a field to type in (Signal): the one way to
         // the command palette from the bar, its key shown.
+        // The field gives way first: with the bar tight it keeps its icon
+        // and key and drops its words, before the title is cut.
+        let tight = f32::from(window.viewport_size().width)
+            < f32::from(t.size.title_commands)
+                + if sidebar_open { f32::from(t.size.sidebar) } else { 40. }
+                + 520.;
         let commands = div()
             .id("title-commands")
             .occlude()
@@ -432,7 +438,7 @@ impl Workspace {
             .items_center()
             .gap(t.space.sm)
             .h(t.size.control)
-            .w(t.size.title_commands)
+            .when(!tight, |d| d.w(t.size.title_commands))
             .pl(t.space.sm)
             .pr(t.space.xs)
             .rounded(t.radius.button)
@@ -445,29 +451,24 @@ impl Workspace {
             .text_color(t.colors.text_subtle)
             .hover(move |st| st.border_color(t.extra.border_strong))
             .child(icon("icons/search.svg", t.size.icon_sm, t.colors.text_subtle))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child("Commands, chats, models"),
-            )
+            .when(!tight, |d| {
+                d.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .child("Commands, chats, models"),
+                )
+            })
             .child(super::kbd(&t, super::shortcut("K")))
             .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleCommandPalette), cx));
-        let centred = self.chat_header(cx).map(|title| {
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left_0()
-                .right_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(title)
-        });
+        // The bar is three equal regions while there is room (so the title
+        // sits in the window's middle); the controls' groups never give up
+        // their own width, and the title's region takes what is left,
+        // truncating the name rather than running under a control.
+        let centred = self.chat_header(cx);
         let s = self.state.read(cx);
         TitleBar::new().h(t.size.titlebar).bg(t.extra.chrome).child(
             div()
@@ -476,10 +477,17 @@ impl Workspace {
                 .items_center()
                 .gap(t.space.xs)
                 .w_full()
+                .max_w(window.viewport_size().width)
+                .min_w_0()
                 .h_full()
                 .pr(t.space.sm)
-                .children(centred)
-                .map(|d| {
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .items_center()
+                        .gap(t.space.xs)
+                        .map(|d| {
                     let toggle = button(
                         "toggle-sidebar",
                         "icons/panel-left.svg",
@@ -601,7 +609,24 @@ impl Workspace {
                             .children(switcher),
                     )
                 })
-                .child(div().flex_1())
+                )
+                .children(centred.map(|title| {
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_center()
+                        .justify_center()
+                        .px(t.space.xs)
+                        .child(title)
+                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .gap(t.space.xs)
                 .children(super::approvals::render(
                     &t,
                     &self.state,
@@ -674,6 +699,7 @@ impl Workspace {
                             this.state
                                 .update(cx, |s, cx| s.toggle_title_menu(TitleMenu::More, at, cx))
                         })),
+                ),
                 ),
         )
     }
