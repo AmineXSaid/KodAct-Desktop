@@ -112,7 +112,7 @@ impl Look {
             // (button, card, field, composer, pressed: buttons and chips)
             corners: (8., 12., 12., 16., 9999.),
             row: 30.,
-            titlebar: 36.,
+            titlebar: 40.,
             // Denser, as Claude Code sets a reply: a third more on screen.
             chat: (15., 24.),
             heading: (32., 36.),
@@ -132,6 +132,7 @@ impl Look {
                  link,
                  link_hover,
                  mark_top| Tint {
+            chrome: canvas,
             canvas,
             stage,
             card,
@@ -150,9 +151,10 @@ impl Look {
         // `#edeae6` at night), as are all other buttons and work in progress.
         if dark {
             t(
-                0x0c0c0d, 0x121214, 0x1a1a1d, 0x08080a, 0xe0889f, 0xffffff, 0x3a1a24, 0xedeae6,
+                0x0e0e0f, 0x0b0b0c, 0x131315, 0x070708, 0xe0889f, 0xffffff, 0x3a1a24, 0xedeae6,
                 0xffffff, 0xe0889f,
             )
+            .with_chrome(0x09090a)
         } else {
             t(
                 0xefefef, 0xf7f7f7, 0xffffff, 0xf2f2f2, 0x7a1f3d, 0xffffff, 0xf3dde3, 0x1a1816,
@@ -176,11 +178,21 @@ struct Form {
     motion_ms: u64,
 }
 
+impl Tint {
+    /// The title bar's own ground, where it is not the sidebar's.
+    fn with_chrome(mut self, chrome: u32) -> Self {
+        self.chrome = chrome;
+        self
+    }
+}
+
 /// One mode of a theme, as hex: the canvas (title bar and sidebar), the
 /// session, cards, a recessed well; the accent fill, its label, its pale
 /// form; links and their hover; the mark's top.
 #[derive(Clone, Copy)]
 struct Tint {
+    /// The title bar; the sidebar and side panel are `canvas`.
+    chrome: u32,
     canvas: u32,
     stage: u32,
     card: u32,
@@ -286,9 +298,9 @@ impl Theme {
         let c = |v: u32| -> Hsla { rgb(v).into() };
         self.look = look;
         (self.extra.chrome, self.extra.pane, self.colors.sidebar) =
-            (c(k.canvas), c(k.canvas), c(k.canvas));
+            (c(k.chrome), c(k.canvas), c(k.canvas));
         (self.extra.stage, self.colors.canvas) = (c(k.stage), c(k.stage));
-        self.extra.selected = c(if self.is_dark { 0x202024 } else { k.stage });
+        self.extra.selected = c(if self.is_dark { 0x19191c } else { k.stage });
         self.colors.surface = c(k.card);
         self.extra.panel = if self.is_dark { c(k.canvas) } else { c(k.card) };
         self.extra.sunk = c(k.sunk);
@@ -361,9 +373,9 @@ impl Theme {
         Self::base(
             true,
             Colors {
-                canvas: rgb(0x121214).into(),
-                surface: rgb(0x1a1a1d).into(),
-                sidebar: rgb(0x0c0c0d).into(),
+                canvas: rgb(0x0b0b0c).into(),
+                surface: rgb(0x131315).into(),
+                sidebar: rgb(0x0e0e0f).into(),
                 text: rgb(0xf0f0f0).into(),
                 text_strong: rgb(0xffffff).into(),
                 // A breath under white, so long replies don't glow on the
@@ -606,6 +618,8 @@ pub struct ExtraColors {
     pub ember: Hsla,
     pub ember_wash: Hsla,
     pub white_hot: Hsla,
+    // A key cap's border (the mock's `--line2`): a step stronger than a hairline.
+    pub key_line: Hsla,
     // Sub-agents' own mark (their kind in the Agents panel): the theme's
     // spread of colours, except where a theme gives agents one (Premium:
     // quiet grey, no colour of their own).
@@ -677,14 +691,14 @@ impl ExtraColors {
                 diff_del: hsla(12. / 360., 0.73, 0.68, 0.12),
                 scrim: ink(0.60),
                 selected: rgb(0x202024).into(),
-                // Graphite night (Signal), lit where you read: the sidebar,
-                // title bar and side panel the deepest (#0c0c0d), the session
-                // a step up (#121214), cards a step above that (#1a1a1d), each
-                // a breath cool, as paper stacks by day.
-                chrome: rgb(0x0c0c0d).into(),
-                pane: rgb(0x0c0c0d).into(),
-                stage: rgb(0x121214).into(),
-                panel: rgb(0x0c0c0d).into(),
+                // Graphite night (Signal), the reading ground the darkest:
+                // the title bar #09090a, the sidebar and side panel #0e0e0f,
+                // the session #0b0b0c, cards #131315 and raised ground #19191c
+                // above both, as the mock sets them.
+                chrome: rgb(0x09090a).into(),
+                pane: rgb(0x0e0e0f).into(),
+                stage: rgb(0x0b0b0c).into(),
+                panel: rgb(0x0e0e0f).into(),
                 // The filled action is paper on ink, as ink on paper in light.
                 // The filled action is the burgundy, lifted for the night,
                 // under a dark label.
@@ -705,12 +719,13 @@ impl ExtraColors {
                 mark_heat_ember: rgb(0x7a1f3d).into(),
                 mark_heat_iron: rgb(0x2a0d17).into(),
                 border_strong: rgb(0x4d4d4d).into(),
-                sunk: rgb(0x08080a).into(),
+                sunk: rgb(0x070708).into(),
                 toggle_on: rgb(0xedeae6).into(),
                 live: rgb(0xb0b0b0).into(),
                 ember: rgb(0xe9a35c).into(),
                 ember_wash: hsla(31. / 360., 0.77, 0.64, 0.16),
                 white_hot: rgb(0xfff3e6).into(),
+                key_line: hsla(0., 0., 1., 0.11),
                 agent: None,
                 memory: rgb(0xe5c77a).into(),
                 memory_tint: rgb(0x332b19).into(),
@@ -719,11 +734,11 @@ impl ExtraColors {
                 // session, a card or a callout, never mixed with its ground.
                 code_inline_bg: rgb(0x26303a).into(),
                 wash: 0.09,
-                table_head: rgb(0x202024).into(),
-                composer_bg: rgb(0x1a1a1d).into(),
+                table_head: rgb(0x19191c).into(),
+                composer_bg: rgb(0x131315).into(),
                 composer_edge: rgb(0x303036).into(),
                 reply_link: rgb(0xeb9cb0).into(),
-                user_bubble: rgb(0x202024).into(),
+                user_bubble: rgb(0x19191c).into(),
                 thought: rgb(0x7cc0f5).into(),
                 nudge: rgb(0xffc85a).into(),
                 mode_edit: rgb(0x2da160).into(),
@@ -799,6 +814,7 @@ impl ExtraColors {
                 ember: rgb(0x9a520f).into(),
                 ember_wash: hsla(29. / 360., 0.82, 0.33, 0.12),
                 white_hot: rgb(0xf0a04a).into(),
+                key_line: hsla(0., 0., 0., 0.12),
                 agent: None,
                 memory: rgb(0x75591a).into(),
                 memory_tint: rgb(0xf6ecd2).into(),
@@ -974,9 +990,9 @@ const BRAND_STEP: f32 = 1.;
 /// The app's fixed dimensions.
 #[derive(Clone, Copy)]
 pub struct Sizes {
-    pub titlebar: Pixels,      // 36
-    pub sidebar: Pixels,       // 288
-    pub column: Pixels,        // 760: the reading column, and the composer under it
+    pub titlebar: Pixels,      // 40
+    pub sidebar: Pixels,       // 248
+    pub column: Pixels,        // 680: the reading column, and the composer under it
     pub thinking_max: Pixels,  // 240: an opened thought's tallest; longer ones scroll
     pub row: Pixels,           // 30: sidebar rows, menu items
     pub menu_row: Pixels,      // 26: a row in a session menu, as Claude Code's
@@ -1060,7 +1076,9 @@ pub struct Sizes {
     pub mark_home: Pixels, // 44: the mark beside the home screen's greeting
     // The right side's shared chrome (`ui/panel_chrome.rs`). Type: a panel's
     // title 14 semibold, toolbar labels 12 medium, body 13.
-    pub title_commands: Pixels, // 240: the title bar's commands field
+    pub title_commands: Pixels, // 272: the title bar's commands field
+    pub key_text: Pixels,       // 10.5: a key cap's label
+    pub kv_label: Pixels,       // 62: a key-value grid's label column (the Session card)
     pub panel_header: Pixels,  // 44: every right-side panel's title row
     pub panel_toolbar: Pixels, // 36: the file view's second row
     pub panel_footer: Pixels,  // 32: the file view's status line
@@ -1072,9 +1090,9 @@ pub struct Sizes {
 impl Default for Sizes {
     fn default() -> Self {
         Self {
-            titlebar: px(36.),
-            sidebar: px(288.),
-            column: px(760.),
+            titlebar: px(40.),
+            sidebar: px(248.),
+            column: px(680.),
             thinking_max: px(240.),
             row: px(30.),
             menu_row: px(26.),
@@ -1151,7 +1169,9 @@ impl Default for Sizes {
             edge_fade: px(40.),
             home_heading: px(36.),
             mark_home: px(44.),
-            title_commands: px(240.),
+            title_commands: px(272.),
+            key_text: px(10.5),
+            kv_label: px(62.),
             panel_header: px(44.),
             panel_toolbar: px(36.),
             panel_footer: px(32.),

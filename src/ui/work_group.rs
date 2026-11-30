@@ -788,11 +788,8 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
         div()
             .flex()
             .flex_col()
+            // Steps hang on the bare rail: no box round them.
             .mt(t.space.xs)
-            .rounded(t.radius.card)
-            .border_1()
-            .border_color(t.colors.border)
-            .overflow_hidden()
             .relative()
             .when(live, |d| {
                 d.child(super::heat_rail::live_line(
@@ -820,7 +817,6 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                             .pl(t.space.sm)
                             .pr(t.space.md)
                             .py(px(3.))
-                            .when(n > 0, |d| d.border_t_1().border_color(t.colors.border))
                             .child(row),
                     )
             }))

@@ -29,7 +29,6 @@ icons!(
     "pilcrow",
     "square-code",
     "trash-2",
-    "panel-bottom",
     "zoom-in",
     "zoom-out",
     "scan",
@@ -169,7 +168,6 @@ icons!(
     "share-2",
     // The title bar: share the chat, and its ⋮ menu.
     "share",
-    "ellipsis-vertical",
     // The title bar's minimize / maximize / restore / close (gpui-kit-assets, Apache-2.0).
     "window-close",
     "window-maximize",

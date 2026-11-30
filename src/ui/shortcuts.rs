@@ -128,20 +128,7 @@ pub fn keys(binding: &str) -> Vec<String> {
 }
 
 pub fn keycap(t: &Theme, text: String) -> impl IntoElement {
-    div()
-        .min_w(px(20.))
-        .px(t.space.xs + px(2.))
-        .py(px(1.))
-        .flex()
-        .justify_center()
-        .rounded(t.radius.small)
-        .border_1()
-        .border_color(t.colors.border)
-        .bg(t.extra.inset)
-        .font_family(t.font_mono.clone())
-        .text_size(t.text.caption)
-        .text_color(t.colors.text)
-        .child(text)
+    super::kbd(t, text)
 }
 
 /// The sheet, over a scrim; a click outside or Esc closes it.

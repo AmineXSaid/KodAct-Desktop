@@ -33,9 +33,9 @@ pub struct Sidebar {
     _subs: Vec<Subscription>,
 }
 
-/// The list's two groups, as Claude Code's: what you pinned, then the rest
-/// by when it last changed.
-const GROUPS: [&str; 2] = ["Pinned", "Recents"];
+/// The list's groups: what you pinned, then the rest by the day it last
+/// changed (`age_of`), each under its own head.
+const GROUPS: [&str; 5] = ["Pinned", "Today", "Yesterday", "Previous 7 days", "Earlier"];
 
 impl Sidebar {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -286,6 +286,15 @@ impl Render for Sidebar {
         let projects_open = matches!(s.screen, Screen::Projects | Screen::Project(_));
         let design_open = s.screen == Screen::Design;
         let loading = s.loading;
+        // Under your name: "local · 3 endpoints", or the remote the chat
+        // runs on.
+        let runs_on: SharedString = match s.current_remote() {
+            Some(r) => r.target.label().into(),
+            None => {
+                let n = s.endpoints.as_ref().map_or(0, |e| e.profiles.len());
+                format!("local · {n} endpoint{}", if n == 1 { "" } else { "s" }).into()
+            }
+        };
 
         let mut list = div()
             .id("chat-list")
@@ -315,9 +324,21 @@ impl Render for Sidebar {
             let rows: Vec<_> = s
                 .chats
                 .iter()
-                .filter(|c| c.pinned == (group == "Pinned"))
+                .filter(|c| {
+                    if group == "Pinned" {
+                        c.pinned
+                    } else {
+                        !c.pinned && age_of(c.updated) == group
+                    }
+                })
                 .filter(shown)
                 .collect();
+            // How many here are working or waiting on you: the Today head's
+            // "N live".
+            let live = rows
+                .iter()
+                .filter(|c| matches!(s.status(c), ChatStatus::Working | ChatStatus::NeedsYou))
+                .count();
             // The chat you last wrote in, or that last answered, first;
             // pinned chats keep the order you gave them.
             let mut rows = rows;
@@ -343,7 +364,7 @@ impl Render for Sidebar {
                     .pb(t.space.xs)
                     .text_size(t.text.caption)
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.colors.text_muted)
+                    .text_color(t.colors.text_subtle)
                     .group("group-head")
                     // A quiet label, no rule beside it; the filter (shown on
                     // hover, or while it narrows the list), and on Recents a
@@ -366,23 +387,16 @@ impl Render for Sidebar {
                                 .child(f)
                         }))
                     })
-                    .when(group == "Recents", |d| {
+                    // Today's head says how much of it is live, in mono.
+                    .when(group == "Today" && live > 0, |d| {
                         d.child(
                             div()
-                                .id("recents-new")
-                                .ml(px(2.))
-                                .p(px(3.))
-                                .rounded(t.radius.small)
-                                .cursor_pointer()
-                                .hover(move |st| st.bg(hover))
-                                .tooltip(|w, cx| {
-                                    gpui::component::tooltip::Tooltip::new("New chat (Ctrl+N)")
-                                        .build(w, cx)
-                                })
-                                .child(icon("icons/plus.svg", t.size.icon_sm, t.colors.text_muted))
-                                .on_click(|_, window, cx| {
-                                    window.dispatch_action(Box::new(NewChat), cx)
-                                }),
+                                .flex_none()
+                                .font_family(t.font_mono.clone())
+                                .text_size(t.size.key_text)
+                                .font_weight(FontWeight::NORMAL)
+                                .text_color(t.colors.text_subtle)
+                                .child(format!("{live} live")),
                         )
                     }),
             );
@@ -430,26 +444,8 @@ impl Render for Sidebar {
                         .on_click(move |_, _, cx| state.update(cx, |s, cx| s.show_project(id, cx))),
                 );
             }
-            let mut age_was = None;
             for (local, c) in rows.into_iter().enumerate() {
                 let id = c.id;
-                // In Recents a quiet label where the age changes; the
-                // newest rows sit under Recents itself.
-                if group == "Recents" {
-                    let age = age_of(c.updated);
-                    if local > 0 && age_was != Some(age) {
-                        list = list.child(
-                            div()
-                                .px(t.space.md)
-                                .pt(t.space.sm)
-                                .pb(px(2.))
-                                .text_size(t.text.caption)
-                                .text_color(t.colors.text_subtle)
-                                .child(age),
-                        );
-                    }
-                    age_was = Some(age);
-                }
                 // Risen to the top of its group since last time: it rises
                 // into place there.
                 let was = self.places.insert(id, place);
@@ -807,8 +803,13 @@ impl Render for Sidebar {
                         .text_ellipsis()
                         .child(label),
                 )
+                // The key shows on hover over the row's end, taking no room
+                // from the name at rest.
+                .relative()
                 .children(keys.map(|k| {
                     div()
+                        .absolute()
+                        .right(t.space.sm)
                         .invisible()
                         .group_hover("nav", |st| st.visible())
                         .child(kbd(&t, k))
@@ -885,18 +886,6 @@ impl Render for Sidebar {
                     )
                     .child(
                         nav(
-                            "projects",
-                            "icons/folder-open.svg",
-                            "Projects",
-                            projects_open,
-                            Some(shortcut("Shift P")),
-                        )
-                        .on_click(|_, window, cx| {
-                            window.dispatch_action(Box::new(OpenProjects), cx)
-                        }),
-                    )
-                    .child(
-                        nav(
                             "documents",
                             "icons/file-text.svg",
                             "Documents",
@@ -905,6 +894,18 @@ impl Render for Sidebar {
                         )
                         .on_click(|_, window, cx| {
                             window.dispatch_action(Box::new(OpenDocuments), cx)
+                        }),
+                    )
+                    .child(
+                        nav(
+                            "projects",
+                            "icons/folder-open.svg",
+                            "Projects",
+                            projects_open,
+                            Some(shortcut("Shift P")),
+                        )
+                        .on_click(|_, window, cx| {
+                            window.dispatch_action(Box::new(OpenProjects), cx)
                         }),
                     )
                     .child(
@@ -991,23 +992,32 @@ impl Render for Sidebar {
                             .child(super::avatar_image(&avatar, 24., window))
                             .child(
                                 div()
-                                    .flex_shrink_0()
+                                    .flex_1()
                                     .min_w_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .text_size(t.text.body)
+                                    .flex()
+                                    .flex_col()
+                                    .text_size(t.text.body_sm)
                                     .child(
-                                        div().flex().gap(t.space.xs).child(
-                                            div()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(t.colors.text_strong)
-                                                .child(name),
-                                        ),
+                                        div()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_ellipsis()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(t.colors.text_body)
+                                            .child(name),
+                                    )
+                                    // Where its chats run, and how many
+                                    // endpoints there are to run them on.
+                                    .child(
+                                        div()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_ellipsis()
+                                            .text_size(t.text.caption)
+                                            .text_color(t.colors.text_subtle)
+                                            .child(runs_on),
                                     ),
                             )
-                            .child(super::button::chevron(&t, account_open))
-                            .child(div().flex_1())
                             .on_click(move |ev, _, cx| {
                                 let at = super::click_down(ev);
                                 account.update(cx, |s, cx| {

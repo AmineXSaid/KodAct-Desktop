@@ -115,7 +115,7 @@ pub mod workbench;
 pub mod wiring;
 pub mod workspace;
 
-use gpui::{div, prelude::*, svg, App, Div, Hsla, Pixels, SharedString, Svg};
+use gpui::{div, prelude::*, px, svg, App, Div, FontWeight, Hsla, Pixels, SharedString, Svg};
 
 use crate::theme::{ActiveTheme, Theme};
 
@@ -350,12 +350,25 @@ pub fn search_field(t: &Theme, input: &gpui::Entity<gpui::component::input::Inpu
         )
 }
 
-/// A small key hint, as shown beside menu items.
+/// A key cap: a bordered chip on a sunk ground, thicker underneath like the
+/// key it stands for, in the mono face. The one look for a key wherever one
+/// shows; `text` is the whole key ("Ctrl K").
 pub fn kbd(t: &Theme, text: impl Into<SharedString>) -> Div {
     div()
         .flex_none()
-        .text_size(t.text.caption)
-        .text_color(t.colors.text_muted)
+        .flex()
+        .items_center()
+        .px(px(4.))
+        .h(px(17.))
+        .rounded(t.radius.small)
+        .bg(t.extra.sunk)
+        .border_1()
+        .border_b_2()
+        .border_color(t.extra.key_line)
+        .font_family(t.font_mono.clone())
+        .font_weight(FontWeight::MEDIUM)
+        .text_size(t.size.key_text)
+        .text_color(t.colors.text_subtle)
         .child(text.into())
 }
 

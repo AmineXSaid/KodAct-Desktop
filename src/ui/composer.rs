@@ -1355,6 +1355,8 @@ impl Render for Composer {
                                                             "icons/plus.svg",
                                                             "Add files, connectors and more",
                                                         )
+                                                        .compact()
+                                                        .outlined()
                                                         // Its name, not over its own open menu.
                                                         .tooltip(!self.add_open)
                                                         .on_click(cx.listener(|this, ev, _, cx| {

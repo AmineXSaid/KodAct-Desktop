@@ -513,10 +513,8 @@ pub fn render(
         );
     }
     trailing.push(super::panel_chrome::window_controls(
-        t,
         "doc",
         Some(full),
-        fit.below,
         move |_, _, cx| fuller.update(cx, |s, cx| s.toggle_doc_full(cx)),
         move |_, _, cx| closer.update(cx, |s, cx| s.close_doc(cx)),
     ));

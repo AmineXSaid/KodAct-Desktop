@@ -246,7 +246,8 @@ impl ChatView {
                     return None;
                 }
                 Some(match (activity, about) {
-                    (Activity::AwaitingYou | Activity::Compacting, _) => (activity, words, None),
+                    (Activity::AwaitingYou, _) => (activity, "Waiting for you".into(), waiting_on(c)),
+                    (Activity::Compacting, _) => (activity, words, None),
                     (_, Some(about)) => (activity, about, Some(words)),
                     (_, None) if own_row => (activity, "Working".into(), Some(words)),
                     (_, None) => (activity, words, None),
@@ -360,6 +361,36 @@ fn step_of(c: &Chat, mode: crate::modes::ModeId) -> Option<(Activity, String)> {
         // about the result and picks what comes next.
         Some(_) => (Activity::Thinking, "Thinking about the result".into()),
         None => (Activity::Waiting, "Waiting…".into()),
+    })
+}
+
+/// What the reply waits on you for, as the waiting line says it:
+/// "permission · cargo bench", "question · Which stack?".
+fn waiting_on(c: &Chat) -> Option<String> {
+    let Some(Message::Assistant { blocks }) = c.messages.last() else {
+        return None;
+    };
+    let Some(Block::Permission {
+        title,
+        detail,
+        verdict: Verdict::Pending,
+        info,
+    }) = blocks.last()
+    else {
+        return None;
+    };
+    let clip = |s: &str| {
+        let line = s.lines().next().unwrap_or_default().trim();
+        if line.chars().count() > 56 {
+            format!("{}…", line.chars().take(55).collect::<String>())
+        } else {
+            line.to_string()
+        }
+    };
+    Some(match info.questions.first() {
+        Some(q) => format!("question · {}", clip(&q.text)),
+        None if !detail.trim().is_empty() => format!("permission · {}", clip(detail)),
+        None => format!("permission · {}", clip(title)),
     })
 }
 
@@ -747,8 +778,10 @@ impl Render for ChatView {
                 }
                 None => {
                     let line = match &step {
-                        // The card says it waits on you: no second line.
-                        Some((Activity::AwaitingYou, ..)) => div().into_any_element(),
+                        // Waiting on you: rose words and what for, no heat.
+                        Some((Activity::AwaitingYou, _, detail, _)) => {
+                            waiting_line(&t, detail.clone())
+                        }
                         Some((activity, label, detail, since)) => working_line(
                             &t,
                             *activity,
@@ -954,6 +987,44 @@ fn tokens(n: usize) -> String {
     } else {
         n.to_string()
     }
+}
+
+/// The working line while a permission or question waits on you: the mark
+/// at rest, "Waiting for you" in the accent, and what it waits for beside it
+/// in the quiet mono. Nothing here is heat; no work runs.
+fn waiting_line(t: &crate::theme::Theme, detail: Option<String>) -> gpui::AnyElement {
+    div()
+        .id("working-line")
+        .w_full()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(t.space.snug)
+        .min_h(px(24.))
+        .mt(px(4.))
+        .text_size(t.text.body_sm)
+        .child(super::activity::cooled(t, f32::from(t.size.icon_sm)))
+        .child(
+            div()
+                .flex_none()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.extra.accent)
+                .child("Waiting for you"),
+        )
+        .when_some(detail, |d, what| {
+            d.child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .font_family(t.font_mono.clone())
+                    .text_size(t.text.caption)
+                    .text_color(t.colors.text_subtle)
+                    .child(what),
+            )
+        })
+        .into_any_element()
 }
 
 /// KodAct's working line, as Claude Code's: the ember mark (`activity.rs`),

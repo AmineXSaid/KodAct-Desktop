@@ -153,6 +153,8 @@ pub struct Button {
     selected: bool,
     /// A key that does the same, after the label in its own colour, quieter.
     hint: Option<SharedString>,
+    /// An icon-only button as an outlined square, not a pill (the composer's +).
+    outlined: bool,
     on_click: Option<OnClick>,
 }
 
@@ -170,6 +172,7 @@ impl Button {
             loading: false,
             selected: false,
             hint: None,
+            outlined: false,
             on_click: None,
         }
     }
@@ -234,6 +237,13 @@ impl Button {
         self
     }
 
+    /// An icon-only button drawn as an outlined square (rounded like a
+    /// button, a stronger hairline round it) instead of a pill.
+    pub fn outlined(mut self) -> Self {
+        self.outlined = true;
+        self
+    }
+
     pub fn compact(mut self) -> Self {
         self.size = Size::Compact;
         self
@@ -283,6 +293,7 @@ impl RenderOnce for Button {
         };
         // Everything you press is a pill.
         let radius = match (icon_only, self.size) {
+            (true, _) if self.outlined => t.radius.button,
             (true, _) => t.radius.control,
             (_, Size::Compact) => t.radius.compact,
             _ => t.radius.pill,
@@ -332,7 +343,11 @@ impl RenderOnce for Button {
             .when(!icon_only, |d| d.px(pad))
             .rounded(radius)
             .border_1()
-            .border_color(paint.border.unwrap_or(t.colors.surface.opacity(0.)))
+            .border_color(if self.outlined && icon_only {
+                t.extra.key_line
+            } else {
+                paint.border.unwrap_or(t.colors.surface.opacity(0.))
+            })
             .map(|d| {
                 // What you press has a face and sits a hair off its surface.
                 if self.disabled || self.selected {
@@ -385,16 +400,15 @@ impl RenderOnce for Button {
             .when_some(self.label, |d, l| {
                 d.child(div().min_w_0().whitespace_nowrap().text_ellipsis().child(l))
             })
+            // The key that presses it, a cap that takes the label's colour.
             .when_some(self.hint, |d, k| {
                 d.child(
-                    div()
-                        .flex_none()
+                    super::kbd(&t, k)
                         .ml(t.space.xs)
-                        .font_family(t.font_mono.clone())
-                        .font_weight(gpui::FontWeight::NORMAL)
-                        .text_size(t.text.caption - px(1.))
-                        .opacity(0.72)
-                        .child(k),
+                        .bg(gpui::transparent_black())
+                        .border_color(fg)
+                        .text_color(fg)
+                        .opacity(0.55),
                 )
             })
             .when_some(tooltip, |d, tip| {

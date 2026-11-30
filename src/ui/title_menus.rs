@@ -141,39 +141,6 @@ pub fn render(
             })
             .into_any_element(),
         ],
-        TitleMenu::More => vec![
-            action("terminal", "Terminal".into(), super::shortcut("`"), || {
-                Box::new(crate::ToggleTerminal)
-            })
-            .into_any_element(),
-            action(
-                "theme",
-                if t.is_dark {
-                    "Light theme"
-                } else {
-                    "Dark theme"
-                }
-                .into(),
-                super::shortcut("Shift L"),
-                || Box::new(crate::ToggleTheme),
-            )
-            .into_any_element(),
-            action(
-                "shortcuts",
-                "Keyboard shortcuts".into(),
-                "F1".into(),
-                || Box::new(crate::ShowShortcuts),
-            )
-            .into_any_element(),
-            theme::rule(t)
-                .my(t.space.xs)
-                .mx(t.space.xs)
-                .into_any_element(),
-            action("settings", "Settings".into(), super::shortcut(","), || {
-                Box::new(crate::OpenSettings)
-            })
-            .into_any_element(),
-        ],
     };
     theme::fit_window(
         theme::popover(t).id("title-menu"),

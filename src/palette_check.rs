@@ -103,18 +103,36 @@ fn grounds(t: &Theme) -> Vec<(String, Hsla)> {
 #[test]
 fn surfaces_stack_like_paper_on_paper() {
     for (mode, t) in both() {
-        // The title bar and sidebars share `pane`. In both modes paper stacks
-        // brightest-above (`pane < stage < surface`): the session you read in
-        // is lit above its frame, by day and at night, and cards lift off it.
-        assert_eq!(rgba(t.extra.chrome), rgba(t.extra.pane), "{mode}");
-        let ladder = [t.extra.pane, t.extra.stage, t.colors.surface].map(|c| oklab(rgba(c)));
-        for (i, w) in ladder.windows(2).enumerate() {
-            let s = w[1].0 - w[0].0;
+        let l = |c: Hsla| oklab(rgba(c)).0;
+        if t.is_dark {
+            // Night is lit where you read from the dark up, as the mock sets
+            // it: the title bar deepest, the session below the sidebar (the
+            // darkest reading ground), and cards and raised ground a clear
+            // step above both.
+            assert!(l(t.extra.chrome) < l(t.extra.stage), "{mode}: chrome");
+            assert!(l(t.extra.stage) < l(t.extra.pane), "{mode}: stage below pane");
             assert!(
-                s >= 0.02,
-                "{mode}: step {i} is {s:.4}, too close to tell apart"
+                l(t.colors.surface) - l(t.extra.pane) >= 0.02,
+                "{mode}: cards sit a clear step above the sidebar"
             );
+            assert!(
+                l(t.extra.selected) - l(t.colors.surface) >= 0.02,
+                "{mode}: raised ground sits a clear step above cards"
+            );
+        } else {
+            // The title bar and sidebars share `pane`; paper stacks
+            // brightest-above (`pane < stage < surface`).
+            assert_eq!(rgba(t.extra.chrome), rgba(t.extra.pane), "{mode}");
+            let ladder = [t.extra.pane, t.extra.stage, t.colors.surface].map(|c| l(c));
+            for (i, w) in ladder.windows(2).enumerate() {
+                let s = w[1] - w[0];
+                assert!(
+                    s >= 0.02,
+                    "{mode}: step {i} is {s:.4}, too close to tell apart"
+                );
+            }
         }
+        let ladder = [t.extra.pane, t.extra.stage, t.colors.surface].map(|c| oklab(rgba(c)));
         // Neutral, never coloured: paper and ink.
         for (i, (_, chroma)) in ladder.iter().enumerate() {
             assert!(

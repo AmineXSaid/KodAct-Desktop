@@ -396,12 +396,10 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                 .into_any_element(),
         );
     }
-    // Where the panel sits and Close, in the same pill as the file view's.
+    // Close, as plain as the file view's.
     trailing.push(super::panel_chrome::window_controls(
-        t,
         "panel",
         None,
-        v.below,
         |_, _, _| {},
         move |_, _, cx| closer.update(cx, |s, cx| s.close_panel(cx)),
     ));

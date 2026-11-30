@@ -1908,21 +1908,10 @@ fn keys(t: &Theme, text: &str) -> Div {
         .flex()
         .flex_none()
         .gap(px(3.))
-        .children(text.split_whitespace().map(|k| {
-            div()
-                .flex()
-                .items_center()
-                .h(px(18.))
-                .px(px(5.))
-                .rounded(t.radius.small)
-                .border_1()
-                .border_color(t.colors.border)
-                .bg(t.extra.stage)
-                .text_size(t.text.caption)
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(t.colors.text_muted)
-                .child(k.to_string())
-        }))
+        .children(
+            text.split_whitespace()
+                .map(|k| super::kbd(t, k.to_string())),
+        )
 }
 
 /// Behind the open palette: the window under the title bar, dimmed. A click

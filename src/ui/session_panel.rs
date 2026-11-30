@@ -220,7 +220,8 @@ fn card(
                 // Folded, the card still says its gist at the end; open,
                 // its body says it.
                 .child(div().flex_1())
-                .children(gist.filter(|_| folded).map(|g| {
+                // (The Environment card says where it runs open or folded.)
+                .children(gist.filter(|_| folded || name == "Environment").map(|g| {
                     div()
                         .min_w_0()
                         .overflow_hidden()
@@ -295,6 +296,9 @@ fn end_button(
         .child(icon(glyph, t.size.icon_sm, t.colors.text_muted))
 }
 
+/// The Environment card's body, as a key-value grid: where the agent runs,
+/// its folder and its branch. The first two open what they name (the remote
+/// menu, moving the chat to another project).
 fn environment(
     t: &Theme,
     state: &Entity<AppState>,
@@ -302,46 +306,82 @@ fn environment(
     chat: usize,
     project: usize,
 ) -> AnyElement {
-    let remote = s.chat_remote(chat);
-    let place: (&'static str, String) = match &remote {
-        Some(r) => (r.target.icon(), r.target.label()),
-        None => ("icons/laptop.svg", "This computer".into()),
-    };
+    let hover = t.colors.text_strong;
     let folder = s.project(project).filter(|p| !p.scratch);
+    let line = |label: &'static str, value: gpui::AnyElement| {
+        div()
+            .flex()
+            .items_center()
+            .gap(t.space.snug)
+            .min_h(t.size.control)
+            .child(
+                div()
+                    .w(t.size.kv_label)
+                    .flex_none()
+                    .text_color(t.colors.text_subtle)
+                    .child(label),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(t.space.tight)
+                    .text_color(t.colors.text_body)
+                    .child(value),
+            )
+    };
+    let text = |words: SharedString| {
+        div()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .child(words)
+            .into_any_element()
+    };
+    let runs_on = s.chat_remote(chat).map_or("This computer".to_string(), |r| r.target.label());
+    let st = state.clone();
     div()
         .flex()
         .flex_col()
-        .child(row(
-            t,
-            place.0,
-            place.1,
-            Some(
-                end_button(
-                    t,
-                    "session-remote",
-                    "icons/settings.svg",
-                    "Remote connection (Ctrl+Alt+O)",
-                )
+        .gap(px(2.))
+        .text_size(t.text.body_sm)
+        .child(line(
+            "Runs on",
+            div()
+                .id("session-remote")
+                .min_w_0()
+                .cursor_pointer()
+                .hover(move |d| d.text_color(hover))
+                .tooltip(|w, cx| {
+                    gpui::component::tooltip::Tooltip::new("Remote connection (Ctrl+Alt+O)")
+                        .build(w, cx)
+                })
+                .child(text(runs_on.into()))
                 .on_click(|_, window, cx| {
                     window.dispatch_action(Box::new(crate::OpenRemoteMenu), cx)
                 })
                 .into_any_element(),
-            ),
         ))
-        .child(row(
-            t,
-            "icons/folder.svg",
-            folder.map_or("No folder: a plain chat".to_string(), |p| {
-                p.name.to_string()
-            }),
-            Some({
-                let st = state.clone();
-                end_button(
-                    t,
-                    "session-move",
-                    "icons/plus.svg",
-                    "Move the chat to another project",
-                )
+        .child(line(
+            "Folder",
+            div()
+                .id("session-move")
+                .min_w_0()
+                .cursor_pointer()
+                .font_family(t.font_mono.clone())
+                .text_size(t.text.caption)
+                .hover(move |d| d.text_color(hover))
+                .tooltip(|w, cx| {
+                    gpui::component::tooltip::Tooltip::new("Move the chat to another project")
+                        .build(w, cx)
+                })
+                .child(text(folder.map_or("No folder: a plain chat".to_string(), |p| {
+                    p.name.to_string()
+                })
+                .into()))
                 .on_click(move |ev, _, cx| {
                     let at = ev.position();
                     st.update(cx, |s, cx| {
@@ -349,11 +389,20 @@ fn environment(
                         s.show_chat_sub(Some(crate::state::ChatSub::Move), cx);
                     })
                 })
-                .into_any_element()
-            }),
+                .into_any_element(),
         ))
         .when(folder.is_some() && !s.branch.is_empty(), |d| {
-            d.child(row(t, "icons/git-branch.svg", s.branch.clone(), None))
+            d.child(line(
+                "Branch",
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(t.space.tight)
+                    .min_w_0()
+                    .child(icon("icons/git-branch.svg", t.size.icon_xs, t.colors.text_subtle))
+                    .child(text(s.branch.clone().into()))
+                    .into_any_element(),
+            ))
         })
         .into_any_element()
 }
@@ -1011,7 +1060,10 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
             t,
             state,
             ("icons/cpu.svg", "Environment"),
-            None,
+            Some(
+                s.chat_remote(chat)
+                    .map_or("This computer".to_string(), |r| r.target.label()),
+            ),
             folded("Environment", false),
             environment(t, state, s, chat, c.project),
         ))

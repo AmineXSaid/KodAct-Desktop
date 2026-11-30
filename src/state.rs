@@ -1149,7 +1149,6 @@ pub enum MdMode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TitleMenu {
     Share,
-    More,
     /// The sidebar's More: shortcuts, the guide, settings.
     Help,
     /// Your name at the sidebar's foot: settings, models, the theme.
@@ -9113,16 +9112,22 @@ fix everything under 8, render it again to check, then tell me the scores before
         }
     }
 
-    /// Open or close the side panel (on the plan when it opens).
+    /// Open or close the side panel: it opens on the Session tab (the Lens's
+    /// first) when a chat is showing, else on the plan.
     pub fn toggle_panel(&mut self, cx: &mut Context<Self>) {
         if self.doc.is_some() || self.panel.is_some() {
             self.doc = None;
             self.panel = None;
             self.panel_full = false;
+            cx.notify();
         } else {
-            self.panel = Some(PanelTab::Plan);
+            let tab = if self.current.is_some() {
+                PanelTab::Session
+            } else {
+                PanelTab::Plan
+            };
+            self.show_panel(tab, cx);
         }
-        cx.notify();
     }
 
     pub fn close_panel(&mut self, cx: &mut Context<Self>) {

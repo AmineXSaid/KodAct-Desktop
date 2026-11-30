@@ -38,9 +38,9 @@ Prose line height: 1.5333333
 Lucide, 2px stroke as drawn. Sizes: 12 / 14 / 16 / 20 only.
 
 ### Sizes
-- `titlebar`: 36px, the title bar's height
-- `sidebar`: 288px, the sidebar's width
-- `column`: 760px, the reading column
+- `titlebar`: 40px, the title bar's height
+- `sidebar`: 248px, the sidebar's width
+- `column`: 680px, the reading column
 - `menu_row`: 26px, a row in a chat's menu
 - `session_panel`: 372px, the side panel's width on its Session tab (a width you dragged wins)
 - `card_head`: 38px, a Session card's header row: its name, and its gist at the end
@@ -82,11 +82,11 @@ The cream stack: the title bar and the sidebar share the canvas, the session ste
 
 | Token | Light | L | Dark | L | Role |
 |---|---|---|---|---|---|
-| `chrome` | `#efefef` | 0.952 | `#0c0c0d` | 0.155 | the title bar |
-| `pane` | `#efefef` | 0.952 | `#0c0c0d` | 0.155 | the sidebar |
-| `stage` | `#f7f7f7` | 0.976 | `#121214` | 0.183 | the session: chat, welcome, Rules, Projects |
-| `surface` | `#ffffff` | 1.000 | `#1a1a1d` | 0.219 | cards, the composer, popovers |
-| `panel` | `#ffffff` | 1.000 | `#0c0c0d` | 0.155 | every right-side surface: side bar, Session column, file view |
+| `chrome` | `#efefef` | 0.952 | `#09090a` | 0.140 | the title bar |
+| `pane` | `#efefef` | 0.952 | `#0e0e0f` | 0.164 | the sidebar |
+| `stage` | `#f7f7f7` | 0.976 | `#0b0b0c` | 0.150 | the session: chat, welcome, Rules, Projects |
+| `surface` | `#ffffff` | 1.000 | `#131315` | 0.188 | cards, the composer, popovers |
+| `panel` | `#ffffff` | 1.000 | `#0e0e0f` | 0.164 | every right-side surface: side bar, Session column, file view |
 | `selected` | `#f7f7f7` | 0.976 | `#202024` | 0.245 | the selected sidebar row |
 
 ### Theme
@@ -94,9 +94,9 @@ One look, Calmly smooth, in light and dark (`window.json` keeps the mode). Every
 
 | | Light | Dark |
 |---|---|---|
-| Canvas / session / accent | `#efefef` / `#f7f7f7` / `#7a1f3d` | `#0c0c0d` / `#121214` / `#e0889f` |
+| Canvas / session / accent | `#efefef` / `#f7f7f7` / `#7a1f3d` | `#0e0e0f` / `#0b0b0c` / `#e0889f` |
 
-Faces (UI / display / code / replies): Anthropic Sans Text / Anthropic Sans Display / Anthropic Sans Text / Anthropic Sans Text. Corners button · card · field · composer · pressed: 8 · 12 · 12 · 16 · pill. Row · title bar · chat: 30 · 36 · 14.
+Faces (UI / display / code / replies): Anthropic Sans Text / Anthropic Sans Display / Anthropic Sans Text / Anthropic Sans Text. Corners button · card · field · composer · pressed: 8 · 12 · 12 · 16 · pill. Row · title bar · chat: 30 · 40 · 14.
 
 ### Terminal
 The dock's 16 colours, on `stage` (`palette_check.rs` holds them to AA).
@@ -125,33 +125,33 @@ Contrast is the WCAG ratio of text on `stage`, of a colour on `surface`, or of w
 
 | Token | Light | Contrast | Dark | Contrast | Role |
 |---|---|---|---|---|---|
-| `text_strong` | `#212121` | 15.0:1 | `#ffffff` | 18.7:1 | headings, names |
-| `text` | `#262626` | 14.1:1 | `#f0f0f0` | 16.4:1 | body text |
-| `text_body` | `#333333` | 11.8:1 | `#e6e4e1` | 14.7:1 | secondary prose |
-| `text_muted` | `#616161` | 5.8:1 | `#b0b0b0` | 8.6:1 | labels, captions, icons |
-| `text_subtle` | `#8f8f8f` | 3.0:1 | `#858585` | 5.1:1 | placeholders and disabled only |
+| `text_strong` | `#212121` | 15.0:1 | `#ffffff` | 19.7:1 | headings, names |
+| `text` | `#262626` | 14.1:1 | `#f0f0f0` | 17.3:1 | body text |
+| `text_body` | `#333333` | 11.8:1 | `#e6e4e1` | 15.5:1 | secondary prose |
+| `text_muted` | `#616161` | 5.8:1 | `#b0b0b0` | 9.1:1 | labels, captions, icons |
+| `text_subtle` | `#8f8f8f` | 3.0:1 | `#858585` | 5.3:1 | placeholders and disabled only |
 | `border` | `#000000 @ 12.0%` | 1.3:1 | `#ffffff @ 10.0%` | 1.3:1 | hairlines |
-| `border_strong` | `#d4d4d4` | 1.5:1 | `#4d4d4d` | 2.1:1 | outlined buttons, a switch at rest |
-| `primary` | `#1a1816` | 17.7:1 | `#edeae6` | 14.5:1 | links, selected text, the focus edge |
-| `accent` | `#7a1f3d` | 10.0:1 | `#e0889f` | 6.8:1 | the mark, accent dots and lines (lifted at night) |
+| `border_strong` | `#d4d4d4` | 1.5:1 | `#4d4d4d` | 2.2:1 | outlined buttons, a switch at rest |
+| `primary` | `#1a1816` | 17.7:1 | `#edeae6` | 15.5:1 | links, selected text, the focus edge |
+| `accent` | `#7a1f3d` | 10.0:1 | `#e0889f` | 7.2:1 | the mark, accent dots and lines (lifted at night) |
 | `accent_fill` | `#7a1f3d` | 10.0:1 | `#a8324f` | 6.5:1 | send, Save, the new-chat mark: the burgundy as a fill (deeper at night, white label) |
 | `fill` | `#7a1f3d` | 10.0:1 | `#a8324f` | 6.5:1 | filled buttons: ink on paper, paper on charcoal |
-| `toggle_on` | `#1a1816` | 17.7:1 | `#edeae6` | 14.5:1 | a switch that is on |
-| `mark_top` | `#7a1f3d` | 9.4:1 | `#e0889f` | 7.3:1 | KodAct's mark, both strokes (`ui/kodact_mark.rs`) |
+| `toggle_on` | `#1a1816` | 17.7:1 | `#edeae6` | 15.5:1 | a switch that is on |
+| `mark_top` | `#7a1f3d` | 9.4:1 | `#e0889f` | 7.7:1 | KodAct's mark, both strokes (`ui/kodact_mark.rs`) |
 | `page_ink` | `#7a1f3d` | 10.0:1 | `#7a1f3d` | 10.0:1 | marks drawn on a design page, on their halo (`ui/design_marks.rs`) |
-| `mark_heat_white` | `#fff6f8` | 1.0:1 | `#fff6f8` | 17.6:1 | the mark at its brightest as it arrives (onboarding); never at rest |
-| `mark_heat` | `#e0889f` | 2.4:1 | `#e0889f` | 7.3:1 | the mark's bright signal as it settles, and a push's flare |
-| `mark_heat_ember` | `#7a1f3d` | 9.4:1 | `#7a1f3d` | 1.9:1 | the mark's deep burgundy as it settles |
-| `mark_heat_iron` | `#2a0d17` | 16.8:1 | `#2a0d17` | 1.0:1 | the mark near dark, last before its own colour |
+| `mark_heat_white` | `#fff6f8` | 1.0:1 | `#fff6f8` | 18.5:1 | the mark at its brightest as it arrives (onboarding); never at rest |
+| `mark_heat` | `#e0889f` | 2.4:1 | `#e0889f` | 7.7:1 | the mark's bright signal as it settles, and a push's flare |
+| `mark_heat_ember` | `#7a1f3d` | 9.4:1 | `#7a1f3d` | 2.0:1 | the mark's deep burgundy as it settles |
+| `mark_heat_iron` | `#2a0d17` | 16.8:1 | `#2a0d17` | 1.1:1 | the mark near dark, last before its own colour |
 | `fill_danger` | `#b82a1a` | 6.2:1 | `#ff8a7a` | 8.6:1 | destructive confirms |
-| `success` | `#3f6b4b` | 6.1:1 | `#8fbf9b` | 8.3:1 | done, passed |
-| `danger` | `#b82a1a` | 6.2:1 | `#ff8a7a` | 7.6:1 | failed, errors |
-| `warning` | `#8a5600` | 6.2:1 | `#ffc85a` | 11.3:1 | needs you |
+| `success` | `#3f6b4b` | 6.1:1 | `#8fbf9b` | 8.9:1 | done, passed |
+| `danger` | `#b82a1a` | 6.2:1 | `#ff8a7a` | 8.1:1 | failed, errors |
+| `warning` | `#8a5600` | 6.2:1 | `#ffc85a` | 12.1:1 | needs you |
 | `memory` | `#75591a` | 5.6:1 | `#e5c77a` | 8.5:1 | memory and rules, on its tint |
-| `skill` | `#5a44c0` | 6.9:1 | `#b4a2ff` | 7.9:1 | a skill named in the composer, bold |
-| `mode_auto` | `#6247c7` | 6.5:1 | `#a08cf2` | 6.2:1 | Auto mode |
-| `mode_plan` | `#1f75cb` | 4.7:1 | `#428fdc` | 5.1:1 | Plan mode |
-| `mode_bypass` | `#a32c12` | 7.2:1 | `#ec5941` | 5.0:1 | Bypass permissions |
+| `skill` | `#5a44c0` | 6.9:1 | `#b4a2ff` | 8.4:1 | a skill named in the composer, bold |
+| `mode_auto` | `#6247c7` | 6.5:1 | `#a08cf2` | 6.7:1 | Auto mode |
+| `mode_plan` | `#1f75cb` | 4.7:1 | `#428fdc` | 5.5:1 | Plan mode |
+| `mode_bypass` | `#a32c12` | 7.2:1 | `#ec5941` | 5.4:1 | Bypass permissions |
 
 ### Contrast floors
 - Meaningful text: 4.5:1 on every surface and hover wash.

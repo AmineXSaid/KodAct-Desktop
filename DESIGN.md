@@ -3,11 +3,11 @@ name: KodAct
 description: The desktop app for KodAct CLI: a calm workspace for long agent sessions
 colors:
   canvas: "#f7f7f7"
-  canvas-dark: "#121214"
+  canvas-dark: "#0b0b0c"
   surface: "#ffffff"
-  surface-dark: "#1a1a1d"
+  surface-dark: "#131315"
   sidebar: "#efefef"
-  sidebar-dark: "#0c0c0d"
+  sidebar-dark: "#0e0e0f"
   ink-strong: "#212121"
   ink-strong-dark: "#ffffff"
   ink: "#262626"
@@ -95,7 +95,7 @@ One sans for interface and prose (Anthropic Sans Text), in regular and semibold;
 
 ## Layout
 
-The transcript and the composer share one 760px column and one edge. Paragraphs 12px apart; tight groups, generous separation. The sidebar is 288px.
+The transcript and the composer share one 680px column and one edge. Paragraphs 12px apart; tight groups, generous separation. The sidebar is 248px.
 
 ## Elevation & Depth
 

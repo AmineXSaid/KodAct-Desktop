@@ -358,18 +358,13 @@ impl Workspace {
             ))
             .with_priority(1)
         });
-        let unseen = !self.state.read(cx).terminal_open && self.terminal.read(cx).unseen;
         let s = self.state.read(cx);
         let hover = t.colors.hover;
         let (tint, ink) = (t.colors.primary_tint, t.colors.primary);
         let side = s.doc.is_none().then_some(s.panel).flatten();
-        let (plan_on, files_on) = (side == Some(PanelTab::Plan), s.files_open);
         let menu = s.title_menu.map(|(m, _)| m);
-        let (share_on, more_on) = (
-            menu == Some(TitleMenu::Share),
-            menu == Some(TitleMenu::More),
-        );
-        let session_on = s.session_open();
+        let share_on = menu == Some(TitleMenu::Share);
+        let panel_on = s.doc.is_some() || side.is_some();
         // A pane's button shows it is open: the accent's wash and ink.
         let toggle = |id: &'static str, path: &'static str, tip: &'static str, on: bool| {
             div()
@@ -400,26 +395,6 @@ impl Workspace {
             .flatten()
             .filter(|c| !c.messages.is_empty());
         let chat_open = chat.is_some();
-        // Icon-only: each says what it does, with its key.
-        // Every control in the bar occludes it: on Windows the bar is the
-        // window's drag area, and a click on anything not occluding it is
-        // taken by the OS as the start of a window move, never a click.
-        let button = |id: &'static str, path: &'static str, tip: &'static str| {
-            div()
-                .id(id)
-                .occlude()
-                .tooltip(move |window, cx| {
-                    gpui::component::tooltip::Tooltip::new(tip).build(window, cx)
-                })
-                .size(t.size.control)
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(t.radius.pill)
-                .cursor_pointer()
-                .hover(move |st| st.bg(hover))
-                .child(icon(path, t.size.icon, t.colors.text_muted))
-        };
         // A flat chrome: the component's own background is a gradient.
         let sidebar_open = s.sidebar_open;
         // Everything you can do, a field to type in (Signal): the one way to
@@ -482,133 +457,100 @@ impl Workspace {
                 .h_full()
                 .pr(t.space.sm)
                 .child(
+                    // The brand and the project, as the mock's title bar sets
+                    // them: the mark, the name, then the folder you are in.
+                    // The sidebar, back and forward have no button here:
+                    // Ctrl+B and Alt+Left/Right still work, and each is in the
+                    // palette.
                     div()
                         .flex_1()
                         .flex()
                         .items_center()
                         .gap(t.space.xs)
-                        .map(|d| {
-                    let toggle = button(
-                        "toggle-sidebar",
-                        "icons/panel-left.svg",
-                        "Show or hide the sidebar (Ctrl+B)",
-                    )
-                    .on_click(cx.listener(|_, _, window, cx| {
-                        window.dispatch_action(Box::new(ToggleSidebar), cx)
-                    }));
-                    if sidebar_open {
-                        // Over the sidebar, its head: the toggle and KodAct's
-                        // name, without the mark (the welcome carries it).
-                        d.child(
-                            // The title bar insets its row by the sidebar's
-                            // own padding, so the switch ends where the
-                            // sidebar's search field does.
+                        .child(
                             div()
                                 .flex_none()
-                                .w(t.size.sidebar - t.space.md)
                                 .flex()
                                 .items_center()
-                                .gap(t.space.sm)
-                                .pr(t.space.sm)
-                                .child(toggle)
-                                .child(super::kodact_mark::title_variant(super::variant(), &t)),
+                                .gap(t.space.tight)
+                                .mr(t.space.tight)
+                                .child(super::kodact_mark::mark(f32::from(t.size.icon)))
+                                .child(super::kodact_mark::name(f32::from(t.text.body), &t)),
                         )
-                    } else {
-                        d.child(toggle)
-                    }
-                })
-                // Back and forward through the places you were, dimmed when
-                // there's nowhere to go.
-                .child(nav_button(
-                    "go-back",
-                    "icons/arrow-left.svg",
-                    "Back (Alt+Left)",
-                    !s.nav_back.is_empty(),
-                    Box::new(GoBack),
-                    &t,
-                ))
-                .child(nav_button(
-                    "go-forward",
-                    "icons/arrow-right.svg",
-                    "Forward (Alt+Right)",
-                    !s.nav_forward.is_empty(),
-                    Box::new(GoForward),
-                    &t,
-                ))
-                // The project and its branch: here while the sidebar is
-                // hidden, at the top of the sidebar's sheet while it shows.
-                // A plain chat has no folder to show.
-                .when(!s.sidebar_open && s.in_folder(), |d| {
-                    d.child(
-                        div()
-                            .relative()
-                            .when(s.switcher_open, |d| {
-                                d.on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                                    if this.state.read(cx).switcher_open {
-                                        this.state.update(cx, |s, cx| {
-                                            s.switcher_open = false;
-                                            cx.notify();
-                                        });
-                                    }
-                                }))
-                            })
-                            .child(
+                        // A plain chat has no folder to show.
+                        .when(s.in_folder(), |d| {
+                            d.child(
                                 div()
-                                    .id("project")
-                                    .occlude()
-                                    .flex()
-                                    .items_center()
-                                    .gap(t.space.xs)
-                                    .px(t.space.sm)
-                                    .h(t.size.control)
-                                    .rounded(t.radius.pill)
-                                    .cursor_pointer()
-                                    .hover(move |st| st.bg(hover))
-                                    .when(s.switcher_open, |d| d.bg(hover))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(t.colors.text_strong)
-                                    .child(super::projects::project_tile(
-                                        &t,
-                                        &s.project,
-                                        &s.project_dir,
-                                        px(22.),
-                                    ))
-                                    .child(s.project.clone())
-                                    // A remote project says where it lives.
-                                    .children(s.current_remote().map(|r| {
+                                    .relative()
+                                    .when(s.switcher_open, |d| {
+                                        d.on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                                            if this.state.read(cx).switcher_open {
+                                                this.state.update(cx, |s, cx| {
+                                                    s.switcher_open = false;
+                                                    cx.notify();
+                                                });
+                                            }
+                                        }))
+                                    })
+                                    .child(
                                         div()
+                                            .id("project")
+                                            .occlude()
                                             .flex()
                                             .items_center()
-                                            .gap(px(4.))
-                                            .font_weight(FontWeight::NORMAL)
-                                            .text_size(t.text.caption)
+                                            .gap(t.space.tight)
+                                            .px(t.space.sm)
+                                            .h(t.size.control)
+                                            .rounded(t.radius.button)
+                                            .cursor_pointer()
                                             .text_color(t.colors.text_muted)
+                                            .hover(move |st| st.bg(hover))
+                                            .when(s.switcher_open, |d| d.bg(hover))
                                             .child(icon(
-                                                r.target.icon(),
-                                                t.size.icon_xs,
+                                                "icons/folder.svg",
+                                                t.size.icon_sm,
                                                 t.colors.text_muted,
                                             ))
-                                            .child(r.target.label())
-                                    }))
-                                    .child(icon(
-                                        if s.switcher_open {
-                                            "icons/chevron-up.svg"
-                                        } else {
-                                            "icons/chevron-down.svg"
-                                        },
-                                        t.size.icon_sm,
-                                        t.colors.text_subtle,
-                                    ))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.state.update(cx, |s, cx| {
-                                            s.switcher_open = !s.switcher_open;
-                                            cx.notify();
-                                        })
-                                    })),
+                                            .child(
+                                                div()
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(t.colors.text_strong)
+                                                    .child(s.project.clone()),
+                                            )
+                                            // A remote project says where it lives.
+                                            .children(s.current_remote().map(|r| {
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap(px(4.))
+                                                    .text_size(t.text.caption)
+                                                    .text_color(t.colors.text_muted)
+                                                    .child(icon(
+                                                        r.target.icon(),
+                                                        t.size.icon_xs,
+                                                        t.colors.text_muted,
+                                                    ))
+                                                    .child(r.target.label())
+                                            }))
+                                            .child(icon(
+                                                if s.switcher_open {
+                                                    "icons/chevron-up.svg"
+                                                } else {
+                                                    "icons/chevron-down.svg"
+                                                },
+                                                t.size.icon_xs,
+                                                t.colors.text_subtle,
+                                            ))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.state.update(cx, |s, cx| {
+                                                    s.switcher_open = !s.switcher_open;
+                                                    cx.notify();
+                                                })
+                                            })),
+                                    )
+                                    .children(switcher),
                             )
-                            .children(switcher),
-                    )
-                })
+                        }),
                 )
                 .children(centred.map(|title| {
                     div()
@@ -635,39 +577,8 @@ impl Workspace {
                     cx,
                 ))
                 .child(commands)
-                // The Session column: where it runs, its context, its changes.
-                .when(chat_open, |d| {
-                    d.child(
-                        toggle(
-                            "show-session",
-                            "icons/panel-right.svg",
-                            "Session",
-                            session_on,
-                        )
-                        .on_click(cx.listener(|_, _, window, cx| {
-                            window.dispatch_action(Box::new(ToggleSession), cx)
-                        })),
-                    )
-                })
-                .child(
-                    toggle(
-                        "show-plan",
-                        "icons/list-todo.svg",
-                        "Plan (Ctrl+Shift+E)",
-                        plan_on,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.state
-                            .update(cx, |s, cx| s.toggle_panel_tab(PanelTab::Plan, cx))
-                    })),
-                )
-                .child(
-                    toggle("show-files", "icons/folder.svg", "Files", files_on).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.state.update(cx, |s, cx| s.toggle_files(cx))
-                        }),
-                    ),
-                )
+                // Share, then the one side-panel toggle: the Lens's own tabs
+                // choose what it shows (Session, Plan, Agents, Files, Browser).
                 .when(chat_open, |d| {
                     d.child(
                         toggle("share-chat", "icons/share.svg", "Share", share_on).on_click(
@@ -681,24 +592,15 @@ impl Workspace {
                     )
                 })
                 .child(
-                    toggle("more", "icons/ellipsis-vertical.svg", "More", more_on)
-                        // New output in a closed terminal: a dot, as before.
-                        .when(unseen, |d| {
-                            d.relative().child(
-                                div()
-                                    .absolute()
-                                    .top(px(4.))
-                                    .right(px(4.))
-                                    .size(px(6.))
-                                    .rounded(t.radius.pill)
-                                    .bg(t.colors.primary),
-                            )
-                        })
-                        .on_click(cx.listener(|this, ev: &gpui::ClickEvent, _, cx| {
-                            let at = super::click_down(ev);
-                            this.state
-                                .update(cx, |s, cx| s.toggle_title_menu(TitleMenu::More, at, cx))
-                        })),
+                    toggle(
+                        "toggle-side-panel",
+                        "icons/panel-right.svg",
+                        "Side panel (Ctrl+Shift+E)",
+                        panel_on,
+                    )
+                    .on_click(cx.listener(|_, _, window, cx| {
+                        window.dispatch_action(Box::new(TogglePanel), cx)
+                    })),
                 ),
                 ),
         )
@@ -1674,7 +1576,8 @@ impl Render for Workspace {
                             div()
                                 .w_full()
                                 .max_w(t.size.column)
-                                .child(self.composer.clone()),
+                                .child(self.composer.clone())
+                                .child(composer_hints(&t)),
                         ),
                 )
                 // This turn's tasks (Signal): a raised pill over the
@@ -2692,7 +2595,7 @@ impl Workspace {
         // The title bar's open under their button, right edges level; the
         // sidebar's where they were asked for, your name's rising from it.
         let (at, corner) = match which {
-            TitleMenu::Share | TitleMenu::More => (
+            TitleMenu::Share => (
                 gpui::point(
                     at.x - t.size.menu_width + t.space.lg,
                     t.size.titlebar - px(2.),
@@ -3132,38 +3035,26 @@ mod tests {
     }
 }
 
-/// The title bar's back or forward button: dimmed, and doing nothing, when
-/// there's nowhere to go that way.
-fn nav_button(
-    id: &'static str,
-    path: &'static str,
-    tip: &'static str,
-    can: bool,
-    action: Box<dyn gpui::Action>,
-    t: &crate::theme::Theme,
-) -> gpui::Stateful<gpui::Div> {
-    let hover = t.colors.hover;
+/// The row under a chat's composer: the keys that drive it, as key caps with
+/// their words, quiet and centred.
+fn composer_hints(t: &theme::Theme) -> impl IntoElement {
+    let hint = |key: &'static str, what: &'static str| {
+        div()
+            .flex()
+            .items_center()
+            .gap(t.space.xs + px(1.))
+            .child(super::kbd(t, key))
+            .child(what)
+    };
     div()
-        .id(id)
-        .occlude()
-        .tooltip(move |window, cx| gpui::component::tooltip::Tooltip::new(tip).build(window, cx))
-        .size(t.size.control)
         .flex()
-        .items_center()
         .justify_center()
-        .rounded(t.radius.pill)
-        .child(icon(
-            path,
-            t.size.icon,
-            if can {
-                t.colors.text_muted
-            } else {
-                t.colors.text_muted.opacity(0.35)
-            },
-        ))
-        .when(can, move |d| {
-            d.cursor_pointer()
-                .hover(move |st| st.bg(hover))
-                .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
-        })
+        .gap(t.space.md + px(2.))
+        .pt(t.space.sm)
+        .text_size(t.text.caption)
+        .text_color(t.colors.text_subtle)
+        .child(hint("Enter", "send"))
+        .child(hint("\u{21E7} Tab", "mode"))
+        .child(hint("Esc", "stop"))
+        .child(hint("/btw", "side question"))
 }
