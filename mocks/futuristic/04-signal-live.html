@@ -1,0 +1,809 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KodAct Signal Live</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ============================================================
+   KodAct — Signal, live.
+   One idea runs through the whole window: work is heat. A step that
+   is running glows ember, a blow lands white-hot, finished work cools
+   to ink. Everything else is graphite and hairlines.
+   Every region maps to a component in src/ui (press "Components").
+   Inter stands in for Anthropic Sans (bundled in the app).
+   ============================================================ */
+:root{
+  --win:#09090a; --side:#0e0e0f; --stage:#0b0b0c; --card:#131315; --raised:#19191c; --sunk:#070708;
+  --hover:rgba(255,255,255,.035); --press:rgba(255,255,255,.06);
+  --line:rgba(255,255,255,.065); --line2:rgba(255,255,255,.11); --line3:rgba(255,255,255,.18);
+  --hi:inset 0 1px 0 rgba(255,255,255,.045);
+  --lift:0 1px 0 rgba(0,0,0,.4),0 8px 24px -12px rgba(0,0,0,.7);
+  --t1:#f3f3f4; --t2:#d9d9dc; --t3:#9d9da4; --t4:#6c6c74;
+  --sig:#e0889f; --sigfill:#a8324f; --sigwash:rgba(224,136,159,.10);
+  --ember:#e9a35c; --emberwash:rgba(233,163,92,.10); --white:#fff7ef;
+  --add:#9fd39a; --del:#f0928a; --err:#ff8a7a;
+  --mono:"JetBrains Mono",ui-monospace,monospace;
+  --fast:120ms; --base:200ms; --slow:280ms; --ease:cubic-bezier(.2,.7,.2,1);
+}
+:root[data-theme="light"]{
+  --win:#e9e9e8; --side:#f0f0ef; --stage:#f8f8f7; --card:#fff; --raised:#fff; --sunk:#f1f1f0;
+  --hover:rgba(0,0,0,.035); --press:rgba(0,0,0,.06);
+  --line:rgba(0,0,0,.075); --line2:rgba(0,0,0,.12); --line3:rgba(0,0,0,.2);
+  --hi:inset 0 1px 0 rgba(255,255,255,.9);
+  --lift:0 1px 0 rgba(0,0,0,.04),0 8px 24px -14px rgba(0,0,0,.25);
+  --t1:#121213; --t2:#2a2a2c; --t3:#5e5e64; --t4:#8a8a90;
+  --sig:#7a1f3d; --sigfill:#7a1f3d; --sigwash:#f3dde3;
+  --ember:#a85a12; --emberwash:rgba(168,90,18,.09); --white:#7a1f3d;
+  --add:#2f6b2b; --del:#a8322a; --err:#b82a1a;
+}
+*{box-sizing:border-box;margin:0}
+html,body{background:#050505}
+:root[data-theme="light"] body{background:#dcdcdb}
+body{color:var(--t2);font:13px/1.5 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-feature-settings:"cv11","ss01","tnum"}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+svg.i{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+svg.i.s12{width:12px;height:12px}
+svg.i.s16{width:16px;height:16px}
+kbd{font:500 10.5px var(--mono);color:var(--t4);border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:0 4px;line-height:15px;background:var(--sunk)}
+.mono{font-family:var(--mono)}
+
+/* page chrome (outside the app) */
+.page{max-width:1440px;margin:0 auto;padding:0 16px 56px}
+.mockbar{display:flex;align-items:center;gap:12px;padding:14px 2px;color:var(--t3);font-size:12px}
+.mockbar b{color:var(--t1);font-weight:600}
+.mockbar .sp{flex:1}
+.tg{border:1px solid var(--line2);border-radius:7px;padding:5px 10px;color:var(--t2);background:var(--card)}
+.tg.on{border-color:var(--sig);color:var(--t1)}
+.stagewrap{position:relative}
+
+/* ================= WINDOW ================= */
+.win{position:relative;height:880px;border-radius:10px;overflow:hidden;background:var(--win);border:1px solid var(--line2);
+  display:grid;grid-template-rows:40px 1fr 26px;box-shadow:0 50px 140px -40px rgba(0,0,0,.8)}
+:root[data-theme="light"] .win{box-shadow:0 40px 100px -40px rgba(0,0,0,.35)}
+
+/* title bar — workspace.rs / title_menus.rs */
+.title{display:flex;align-items:center;gap:6px;padding-left:12px;border-bottom:1px solid var(--line);background:var(--win);user-select:none}
+.mark{width:16px;height:16px;flex:none}
+.wm{font-weight:600;color:var(--t1);letter-spacing:-.01em;margin-right:6px}
+.wm em{font-style:normal;color:var(--sig)}
+.tchip{display:flex;align-items:center;gap:6px;height:26px;padding:0 8px;border-radius:7px;color:var(--t3);transition:background var(--fast)}
+.tchip:hover{background:var(--hover);color:var(--t1)}
+.tchip b{color:var(--t1);font-weight:500}
+.tsep{width:1px;height:14px;background:var(--line2);margin:0 2px}
+.tcenter{position:absolute;left:50%;translate:-50% 0;display:flex;align-items:center;gap:6px;color:var(--t1);font-weight:500}
+.tcenter .chev{color:var(--t4)}
+.tright{margin-left:auto;display:flex;align-items:center;gap:4px;height:100%}
+.needs{display:flex;align-items:center;gap:6px;height:24px;padding:0 9px 0 7px;border-radius:999px;background:var(--sigwash);color:var(--sig);font-size:12px;font-weight:500;opacity:0;scale:.9;transition:opacity var(--base),scale var(--base) var(--ease)}
+.needs.on{opacity:1;scale:1}
+.pal{display:flex;align-items:center;gap:8px;height:26px;padding:0 6px 0 9px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--t4);box-shadow:var(--hi);min-width:220px}
+.pal:hover{border-color:var(--line2);color:var(--t3)}
+.pal kbd{margin-left:auto}
+.ib{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;color:var(--t3);transition:background var(--fast),color var(--fast)}
+.ib:hover{background:var(--hover);color:var(--t1)}
+.ib.on{color:var(--t1);background:var(--press)}
+.caps{display:flex;height:100%;margin-left:6px}
+.caps span{width:46px;display:grid;place-items:center;color:var(--t3)}
+.caps span:hover{background:var(--hover)}
+.caps span:last-child:hover{background:#c42b1c;color:#fff}
+
+/* body grid */
+.body{display:grid;grid-template-columns:248px minmax(0,1fr) 372px;min-height:0}
+
+/* ================= SIDEBAR — sidebar.rs ================= */
+.side{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.sbtop{padding:10px 8px 6px;display:grid;gap:2px}
+.srow{display:flex;align-items:center;gap:9px;height:30px;padding:0 8px;border-radius:7px;color:var(--t3);transition:background var(--fast),color var(--fast)}
+.srow:hover{background:var(--hover);color:var(--t1)}
+.srow kbd{margin-left:auto}
+.srow.new{color:var(--t1);font-weight:500}
+.srow.new .plus{width:18px;height:18px;border-radius:6px;display:grid;place-items:center;background:var(--sigfill);color:#fff}
+.grp{padding:14px 16px 4px;font-size:11px;font-weight:500;color:var(--t4);display:flex;align-items:center}
+.grp .n{margin-left:auto;font:10.5px var(--mono)}
+.chats{flex:1;overflow:auto;padding:0 8px 8px;scrollbar-width:none}
+.chat{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border-radius:7px;color:var(--t2);position:relative;transition:background var(--fast)}
+.chat:hover{background:var(--hover)}
+.chat .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat .m{font:10.5px var(--mono);color:var(--t4);flex:none}
+.chat.on{background:var(--raised);color:var(--t1);box-shadow:var(--hi),0 0 0 1px var(--line)}
+.chat .st{width:14px;display:grid;place-items:center;flex:none}
+.dot{width:7px;height:7px;border-radius:50%;flex:none}
+.dot.need{background:var(--sig);animation:ping 1.8s ease-out infinite}
+@keyframes ping{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--sig) 55%,transparent)}100%{box-shadow:0 0 0 6px transparent}}
+.dot.idle{background:var(--line3)}
+.me{border-top:1px solid var(--line);padding:8px;display:flex;align-items:center;gap:8px}
+.av{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--raised);box-shadow:inset 0 0 0 1px var(--line2);font:600 10.5px Inter;color:var(--t2)}
+.me .n{flex:1;color:var(--t2)}
+.me .n small{display:block;color:var(--t4);font-size:11px;margin-top:-2px}
+
+/* The strike mark — activity.rs: four dots as a diamond, a blow lands, they flash white-hot then cool. */
+.strike{width:12px;height:12px;position:relative;flex:none;animation:turn 2.4s steps(1) infinite}
+.strike i{position:absolute;width:3.4px;height:3.4px;border-radius:50%;background:var(--ember);animation:blow 1.2s var(--ease) infinite}
+.strike i:nth-child(1){left:4.3px;top:0}.strike i:nth-child(2){left:0;top:4.3px}.strike i:nth-child(3){right:0;top:4.3px}.strike i:nth-child(4){left:4.3px;bottom:0}
+.strike i:nth-child(2),.strike i:nth-child(3){animation-name:blowc}
+@keyframes blow{0%,100%{transform:none;background:var(--ember)}12%{transform:translateY(var(--sq,2px)) scale(.8);background:var(--white);box-shadow:0 0 6px var(--ember)}30%{transform:none}}
+.strike i:nth-child(4){--sq:-2px}
+@keyframes blowc{0%,100%{background:var(--ember)}12%{background:var(--white);box-shadow:0 0 6px var(--ember)}}
+@keyframes turn{50%{rotate:90deg}}
+.strike.lg{width:14px;height:14px}
+.strike.lg i{width:4px;height:4px}.strike.lg i:nth-child(1),.strike.lg i:nth-child(4){left:5px}.strike.lg i:nth-child(2),.strike.lg i:nth-child(3){top:5px}
+
+/* ================= CHAT — chat_view.rs ================= */
+.main{background:var(--stage);display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
+.feedwrap{flex:1;min-height:0;position:relative}
+.feedwrap::before,.feedwrap::after{content:"";position:absolute;left:0;right:8px;height:28px;z-index:2;pointer-events:none}
+.feedwrap::before{top:0;background:linear-gradient(var(--stage),transparent)}
+.feedwrap::after{bottom:0;background:linear-gradient(transparent,var(--stage))}
+.feed{position:absolute;inset:0;overflow:auto;padding:28px 32px 24px;scrollbar-width:thin;scrollbar-color:var(--line2) transparent;scroll-behavior:smooth}
+.col{max-width:680px;margin:0 auto}
+/* tasks.rs — the pill over the transcript's corner */
+.tasks{position:absolute;top:12px;right:16px;z-index:3;display:flex;align-items:center;gap:7px;height:26px;padding:0 10px;border-radius:999px;background:var(--raised);box-shadow:var(--hi),0 0 0 1px var(--line2),var(--lift);font-size:12px;color:var(--t3)}
+.tasks b{color:var(--t1);font-weight:500}
+
+.p{font-size:15px;line-height:23px;color:var(--t2);margin:0 0 14px}
+.p b{color:var(--t1);font-weight:600}
+code{font:12.5px var(--mono);color:var(--t1);background:var(--card);box-shadow:inset 0 0 0 1px var(--line);border-radius:5px;padding:1px 5px}
+/* message.rs — your message */
+.you{margin:0 0 22px auto;max-width:520px;width:fit-content;background:var(--raised);box-shadow:var(--hi),0 0 0 1px var(--line);border-radius:14px;padding:10px 14px;font-size:15px;line-height:23px;color:var(--t1)}
+.youmeta{display:flex;justify-content:flex-end;gap:10px;margin:-16px 0 18px;color:var(--t4);font-size:11.5px}
+
+/* work_group.rs + heat_rail.rs */
+.wg{margin:4px 0 16px}
+.wgh{display:flex;align-items:center;gap:8px;height:28px;color:var(--t3);font-size:13px;border-radius:7px;padding:0 6px;margin-left:-6px;width:fit-content;transition:background var(--fast)}
+.wgh:hover{background:var(--hover);color:var(--t1)}
+.wgh b{color:var(--t2);font-weight:500}
+.wgh .sz{font:11.5px var(--mono)}
+.wgh .chev{transition:rotate var(--base) var(--ease)}
+.wg.open .wgh .chev{rotate:90deg}
+.rail{position:relative;margin:4px 0 0 4px;padding-left:20px;display:grid}
+.rail::before{content:"";position:absolute;left:3px;top:10px;bottom:10px;width:1px;background:var(--line2);transition:background var(--slow),box-shadow var(--slow)}
+.wg.live .rail::before{background:linear-gradient(var(--line2),var(--ember) 70%,var(--ember));box-shadow:0 0 8px -1px var(--ember)}
+.wg.live .rail::after{content:"";position:absolute;left:2px;width:3px;height:22px;border-radius:2px;background:linear-gradient(transparent,var(--white),transparent);animation:spark 2.2s ease-in infinite;top:0}
+@keyframes spark{from{top:0;opacity:0}20%{opacity:1}to{top:calc(100% - 22px);opacity:0}}
+.step{position:relative;display:flex;align-items:center;gap:8px;min-height:28px;font-size:13px;color:var(--t3);animation:arrive var(--base) var(--ease) both}
+@keyframes arrive{from{opacity:0;translate:0 4px}}
+.step::before{content:"";position:absolute;left:-20px;width:7px;height:7px;border-radius:50%;background:var(--stage);box-shadow:inset 0 0 0 1.5px var(--t4)}
+.step.done::before{background:var(--t3);box-shadow:none}
+.step.live::before{background:var(--ember);box-shadow:0 0 0 3px var(--emberwash),0 0 10px var(--ember)}
+.step.fail::before{background:var(--err)}
+.step b{color:var(--t1);font-weight:500}
+.step .r{margin-left:auto;font:11px var(--mono);color:var(--t4)}
+.step .tag{font:11px var(--mono);color:var(--t3);background:var(--card);box-shadow:inset 0 0 0 1px var(--line);border-radius:5px;padding:0 5px}
+.add{color:var(--add)}.del{color:var(--del)}
+.sub{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--t3);padding:1px 7px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--line2)}
+.check{color:var(--t3)}
+
+/* diff */
+.diff{margin:2px 0 8px;border-radius:9px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--line);background:var(--sunk);font:12px/20px var(--mono)}
+.diff .h{display:flex;gap:8px;align-items:center;padding:5px 10px;border-bottom:1px solid var(--line);color:var(--t3);font-size:11.5px;background:var(--card)}
+.diff .h .r{margin-left:auto}
+.diff .l{padding:0 10px;white-space:pre;overflow:hidden;text-overflow:ellipsis;color:var(--t3)}
+.diff .l .n{display:inline-block;width:28px;color:var(--t4);user-select:none}
+.diff .a{background:color-mix(in srgb,var(--add) 9%,transparent);color:var(--t1)}
+.diff .d{background:color-mix(in srgb,var(--del) 9%,transparent)}
+
+/* terminal.rs — a shell command block */
+.term{margin:2px 0 8px;border-radius:9px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--line);background:var(--sunk)}
+.term .h{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--line);font:12px var(--mono);color:var(--t1);background:var(--card)}
+.term .h .ps{color:var(--t4)}
+.term .h .r{margin-left:auto;color:var(--t4);font-size:11px;display:flex;gap:8px;align-items:center}
+.term pre{font:12px/19px var(--mono);color:var(--t3);padding:8px 10px;max-height:118px;overflow:hidden;white-space:pre-wrap}
+.term pre .ok{color:var(--add)}.term pre .w{color:var(--t1)}
+.cur{display:inline-block;width:7px;height:13px;background:var(--ember);vertical-align:-2px;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+
+/* todo_card.rs */
+.todo{margin:6px 0 16px;border-radius:12px;background:var(--card);box-shadow:var(--hi),0 0 0 1px var(--line)}
+.todo .h{display:flex;align-items:center;gap:8px;padding:10px 14px 4px;font-size:12px;color:var(--t4);font-weight:500}
+.todo .h .r{margin-left:auto;font:11px var(--mono)}
+.todo ul{list-style:none;padding:2px 14px 8px}
+.todo li{display:flex;align-items:center;gap:10px;height:28px;font-size:13.5px;color:var(--t2)}
+.todo li.d{color:var(--t4);text-decoration:line-through;text-decoration-color:var(--line3)}
+.todo li.l{color:var(--t1)}
+.tk{width:14px;height:14px;border-radius:50%;flex:none;display:grid;place-items:center}
+.tk.d{background:var(--t3);color:var(--stage)}
+.tk.w{box-shadow:inset 0 0 0 1.5px var(--t4);border-radius:50%;background:none;outline:1.5px dashed transparent}
+.tk.w{background:radial-gradient(circle,transparent 5px,transparent 0);box-shadow:none;border:1.5px dashed var(--t4)}
+.livebar{display:flex;align-items:center;gap:8px;height:34px;padding:0 14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--t3);border-radius:0 0 12px 12px;transition:background var(--fast)}
+.livebar:hover{background:var(--hover)}
+.livebar b{color:var(--t1);font-weight:500}
+.livebar .r{margin-left:auto;font:11px var(--mono);display:flex;gap:6px;align-items:center}
+.prog{height:3px;border-radius:3px;background:var(--line2);overflow:hidden;width:60px}
+.prog i{display:block;height:100%;background:var(--ember);border-radius:3px;transition:width var(--slow) var(--ease)}
+
+/* permission card (message.rs, counted by approvals.rs) */
+.perm{margin:6px 0 14px;border-radius:12px;background:var(--card);position:relative;box-shadow:var(--hi),0 0 0 1px color-mix(in srgb,var(--sig) 45%,transparent),0 0 0 4px var(--sigwash),var(--lift);overflow:hidden;animation:arrive var(--base) var(--ease) both}
+.perm .h{display:flex;align-items:center;gap:8px;padding:11px 14px 0;font-size:12px;font-weight:500;color:var(--sig)}
+.perm .h .r{margin-left:auto;font:11px var(--mono);color:var(--t4);font-weight:400}
+.perm p{padding:6px 14px 8px;font-size:14px;color:var(--t1)}
+.perm .cmd{margin:0 14px 12px;border-radius:8px;background:var(--sunk);box-shadow:inset 0 0 0 1px var(--line);font:12.5px var(--mono);color:var(--t1);padding:8px 10px}
+.perm .cmd span{color:var(--t4)}
+.perm .why{padding:0 14px 12px;font-size:12.5px;color:var(--t3)}
+.perm .acts{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--card) 60%,var(--sunk))}
+.btn{height:30px;padding:0 12px;border-radius:8px;font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:8px;box-shadow:inset 0 0 0 1px var(--line2);color:var(--t1);background:var(--raised);transition:background var(--fast),box-shadow var(--fast),scale var(--fast)}
+.btn:hover{box-shadow:inset 0 0 0 1px var(--line3)}
+.btn:active,.btn.press{scale:.97}
+.btn.pri{background:var(--sigfill);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.15),0 1px 2px rgba(0,0,0,.3)}
+.btn kbd{background:transparent;border-color:currentColor;opacity:.55;color:inherit}
+.btn.ghost{box-shadow:none;background:none;color:var(--t3)}
+.acts .sp{flex:1}
+.permdone{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--t3);margin:2px 0 8px;min-height:28px;animation:arrive var(--base) var(--ease) both}
+.permdone b{color:var(--t1);font-weight:500}
+
+/* activity.rs — the working line */
+.working{display:flex;align-items:center;gap:10px;height:30px;color:var(--t3);font-size:13px;margin:2px 0 6px}
+.working b{color:var(--t1);font-weight:500}
+.working .r{font:11.5px var(--mono);color:var(--t4)}
+.working.wait b{color:var(--sig)}
+
+/* changed_files.rs */
+.cf{margin:8px 0 16px;border-radius:12px;background:var(--card);box-shadow:var(--hi),0 0 0 1px var(--line);animation:arrive var(--base) var(--ease) both;overflow:hidden}
+.cf .h{display:flex;align-items:center;gap:8px;padding:10px 14px;font-size:13px;color:var(--t1);font-weight:500;border-bottom:1px solid var(--line)}
+.cf .h .r{margin-left:auto;font:11.5px var(--mono);font-weight:400}
+.cf .f{display:flex;align-items:center;gap:10px;height:32px;padding:0 14px;font-size:13px;color:var(--t2);transition:background var(--fast)}
+.cf .f:hover{background:var(--hover)}
+.cf .f small{color:var(--t4);font-size:12px}
+.cf .f .r{margin-left:auto;font:11.5px var(--mono)}
+.fi{width:16px;height:16px;border-radius:4px;display:grid;place-items:center;font:700 8px var(--mono);color:#fff;background:#b7410e;flex:none}
+.fi.t{background:#4a6b8a}
+
+/* goal_bar.rs + queued.rs + composer.rs */
+.dock{padding:0 24px 14px;position:relative}
+.dock .col{display:grid;gap:0}
+.goal{display:flex;align-items:center;gap:10px;height:34px;padding:0 12px;border-radius:12px 12px 0 0;background:var(--card);box-shadow:var(--hi),0 0 0 1px var(--line);font-size:12.5px;color:var(--t3);position:relative;z-index:1;margin:0 10px}
+.goal .gk{font:500 11px var(--mono);color:var(--t4)}
+.goal b{color:var(--t1);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.goal .r{margin-left:auto;display:flex;gap:6px;align-items:center;white-space:nowrap;font-size:12px}
+.queued{display:flex;align-items:center;gap:10px;height:36px;padding:0 8px 0 12px;background:var(--sunk);box-shadow:0 0 0 1px var(--line);font-size:12.5px;color:var(--t3);margin:0 10px;position:relative;z-index:1}
+.queued .q{width:18px;height:18px;border-radius:5px;display:grid;place-items:center;background:var(--raised);font:600 10.5px var(--mono);color:var(--t1);box-shadow:inset 0 0 0 1px var(--line2)}
+.queued .msg{color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.queued .a{display:flex;gap:2px}
+.queued .a button{height:24px;padding:0 8px;border-radius:6px;color:var(--t3);font-size:12px}
+.queued .a button:hover{background:var(--hover);color:var(--t1)}
+.composer{position:relative;z-index:2;border-radius:16px;background:var(--raised);box-shadow:var(--hi),0 0 0 1px var(--line2),0 16px 40px -18px rgba(0,0,0,.7);padding:12px 10px 8px 14px;transition:box-shadow var(--base)}
+:root[data-theme="light"] .composer{box-shadow:var(--hi),0 0 0 1px var(--line2),0 16px 40px -22px rgba(0,0,0,.25)}
+.composer.live{box-shadow:var(--hi),0 0 0 1px color-mix(in srgb,var(--ember) 35%,var(--line2)),0 16px 40px -18px rgba(0,0,0,.7)}
+.composer .ph{font-size:15px;color:var(--t4);padding:0 0 16px;display:flex;gap:4px;align-items:center}
+.composer .ph .cc{width:1.5px;height:18px;background:var(--t1);animation:blink 1s steps(2) infinite}
+.crow{display:flex;align-items:center;gap:4px}
+.cchip{display:flex;align-items:center;gap:6px;height:28px;padding:0 9px;border-radius:8px;font-size:12.5px;color:var(--t3);transition:background var(--fast),color var(--fast)}
+.cchip:hover{background:var(--hover);color:var(--t1)}
+.cchip.sq{width:28px;padding:0;justify-content:center;box-shadow:inset 0 0 0 1px var(--line2)}
+.crow .sp{flex:1}
+.ring{width:18px;height:18px;rotate:-90deg}
+.ring circle{fill:none;stroke-width:2.5}
+.ring .b{stroke:var(--line2)}
+.ring .f{stroke:var(--t2);stroke-dasharray:44;transition:stroke-dashoffset var(--slow) var(--ease)}
+.send{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:var(--sigfill);color:#fff;margin-left:4px;box-shadow:inset 0 1px 0 rgba(255,255,255,.15)}
+.send.stop{background:var(--card);color:var(--t1);box-shadow:inset 0 0 0 1px var(--line3)}
+.send.stop i{width:9px;height:9px;border-radius:2px;background:currentColor}
+.hint{display:flex;justify-content:center;gap:14px;padding-top:8px;font-size:11.5px;color:var(--t4)}
+.hint span{display:flex;gap:5px;align-items:center}
+
+/* ================= SIDE PANEL — panel_chrome.rs / lens.rs ================= */
+.panel{background:var(--side);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.lens{position:relative;display:flex;align-items:center;gap:2px;height:44px;padding:0 8px;border-bottom:1px solid var(--line);flex:none}
+.lt{display:flex;align-items:center;gap:7px;height:30px;padding:0 9px;border-radius:7px;color:var(--t4);transition:color var(--fast),background var(--fast);position:relative}
+.lt:hover{color:var(--t1);background:var(--hover)}
+.lt .nm,.lt .rd{display:none}
+.lt.on{color:var(--t1)}
+.lt.on .nm{display:inline;font-weight:500}
+.lt.on .rd{display:inline;font:11px var(--mono);color:var(--t4)}
+.lt .ad{position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--ember);box-shadow:0 0 6px var(--ember)}
+.lens .ul{position:absolute;bottom:-1px;height:2px;background:var(--t1);border-radius:2px;transition:left var(--slow) var(--ease),width var(--slow) var(--ease)}
+.lens .sp{flex:1}
+.pv{flex:1;overflow:auto;padding:12px;display:none;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+.pv.on{display:block;animation:arrive var(--base) var(--ease)}
+
+/* session_panel.rs — cards that fold */
+.sc{border-radius:12px;background:var(--card);box-shadow:var(--hi),0 0 0 1px var(--line);margin-bottom:10px;overflow:hidden}
+.sc .h{display:flex;align-items:center;gap:8px;height:38px;padding:0 12px;font-size:12.5px;color:var(--t1);font-weight:500}
+.sc .h .g{margin-left:auto;font-weight:400;color:var(--t4);font-size:12px;display:flex;align-items:center;gap:6px}
+.sc .b{padding:0 12px 12px}
+.kv{display:grid;grid-template-columns:62px 1fr;gap:6px 10px;font-size:12.5px}
+.kv dt{color:var(--t4)}.kv dd{color:var(--t2);display:flex;align-items:center;gap:6px;min-width:0}
+.kv dd span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctxbar{display:flex;height:6px;border-radius:3px;overflow:hidden;gap:2px;margin:2px 0 10px;background:var(--line)}
+.ctxbar i{display:block;height:100%;transition:width var(--slow) var(--ease)}
+.ctxl{display:grid;grid-template-columns:10px 1fr auto auto;gap:4px 8px;font-size:12px;align-items:center;color:var(--t3)}
+.ctxl i{width:8px;height:8px;border-radius:2px}
+.ctxl .v{font:11px var(--mono);color:var(--t2);text-align:right}
+.ctxl .pc{font:11px var(--mono);color:var(--t4);text-align:right;width:30px}
+/* Used in this chat — the wiring */
+.wire{position:relative;height:214px;margin:0 -2px}
+.wire svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.wire path.base{fill:none;stroke:var(--line2);stroke-width:1}
+.wire path.run{fill:none;stroke:url(#heat);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:34 600;stroke-dashoffset:634;opacity:0}
+.wire path.run.go{animation:run 1.1s var(--ease) forwards}
+@keyframes run{0%{opacity:1}90%{opacity:1}100%{stroke-dashoffset:0;opacity:0}}
+.wn{position:absolute;display:flex;align-items:center;gap:6px;height:26px;padding:0 9px 0 7px;border-radius:8px;background:var(--raised);box-shadow:var(--hi),0 0 0 1px var(--line);font-size:12px;color:var(--t2);white-space:nowrap;transition:box-shadow var(--base),color var(--base);translate:0 -50%}
+.wn small{color:var(--t4);font-size:11px}
+.wn.lit{color:var(--t1);box-shadow:var(--hi),0 0 0 1px color-mix(in srgb,var(--ember) 60%,transparent),0 0 16px -2px color-mix(in srgb,var(--ember) 55%,transparent)}
+.wn.hub{left:0;top:50%;translate:0 -50%;height:34px;padding:0 12px;font-weight:500;color:var(--t1);border-radius:10px}
+.wn.hub.lit{box-shadow:var(--hi),0 0 0 1px var(--line2),0 0 22px -4px var(--ember)}
+.wn .k{font:10px var(--mono);color:var(--t4);text-transform:uppercase;letter-spacing:.04em}
+.files{font-size:12.5px}
+.files .f{display:flex;align-items:center;gap:8px;height:28px;color:var(--t2)}
+.files .f .r{margin-left:auto;font:11px var(--mono)}
+.pr{margin-top:8px;width:100%;justify-content:center}
+/* plan view */
+.plan li{list-style:none;display:grid;grid-template-columns:14px 1fr auto;gap:10px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--line);font-size:13px;color:var(--t2)}
+.plan ul{padding:0}
+.plan li .r{font:11px var(--mono);color:var(--t4)}
+.plan li.d{color:var(--t4)}
+.plan li.l{color:var(--t1)}
+/* agents view — agent_strip.rs + agents_view.rs */
+.strip{display:flex;gap:6px;overflow:hidden;padding:2px;margin-bottom:12px;-webkit-mask:linear-gradient(90deg,#000 85%,transparent)}
+.pill{display:flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--line2);font-size:12px;color:var(--t3);white-space:nowrap;flex:none}
+.pill.on{background:var(--raised);color:var(--t1);box-shadow:var(--hi),inset 0 0 0 1px var(--line3)}
+.insp .h2{font-size:14px;font-weight:600;color:var(--t1);margin-bottom:2px}
+.insp .meta{font-size:12px;color:var(--t4);margin-bottom:10px}
+.insp .prompt{font-size:12.5px;color:var(--t3);background:var(--sunk);box-shadow:inset 0 0 0 1px var(--line);border-radius:8px;padding:8px 10px;margin-bottom:12px}
+.insp .res{margin-top:10px;font-size:13px;color:var(--t2);border-left:2px solid var(--line3);padding-left:10px}
+/* files view — explorer.rs */
+.tree{font-size:12.5px}
+.tree .n{display:flex;align-items:center;gap:6px;height:26px;padding-left:calc(var(--d,0)*14px + 4px);border-radius:6px;color:var(--t2)}
+.tree .n:hover{background:var(--hover)}
+.tree .n .g{margin-left:auto;margin-right:6px;font:600 10.5px var(--mono)}
+.g.M{color:var(--ember)}.g.A{color:var(--add)}
+.empty{display:grid;place-items:center;text-align:center;height:100%;color:var(--t4);font-size:12.5px;gap:8px;padding:40px 20px}
+.empty b{color:var(--t2);font-weight:500;font-size:13px}
+
+/* ================= STATUS BAR — status_bar.rs ================= */
+.status{display:flex;align-items:center;font-size:11.5px;color:var(--t3);border-top:1px solid var(--line);background:var(--win)}
+.status>*{display:flex;align-items:center;gap:6px;height:100%;padding:0 10px}
+.status>*:hover{background:var(--hover);color:var(--t1)}
+.remote{background:var(--sigfill);color:#fff!important;padding:0 10px 0 9px}
+.remote:hover{background:var(--sigfill)!important;filter:brightness(1.1)}
+.status .sp{flex:1}
+.status .sp:hover{background:none}
+.lat{font-family:var(--mono)}
+.lat i{width:6px;height:6px;border-radius:50%;background:var(--add)}
+
+/* ================= COMMAND PALETTE — command_palette.rs ================= */
+.scrim{position:absolute;inset:0;z-index:40;background:rgba(0,0,0,.45);display:none;border-radius:10px}
+:root[data-theme="light"] .scrim{background:rgba(0,0,0,.18)}
+.scrim.on{display:block;animation:fade var(--fast) both}
+@keyframes fade{from{opacity:0}}
+.palette{position:absolute;left:50%;top:84px;translate:-50% 0;width:560px;border-radius:14px;background:var(--raised);box-shadow:var(--hi),0 0 0 1px var(--line2),0 30px 80px -20px rgba(0,0,0,.8);overflow:hidden;animation:pop var(--fast) var(--ease) both}
+@keyframes pop{from{opacity:0;translate:-50% 6px;scale:.985}}
+.palette .in{display:flex;align-items:center;gap:10px;height:48px;padding:0 14px;border-bottom:1px solid var(--line)}
+.palette input{flex:1;background:none;border:0;outline:0;color:var(--t1);font:15px Inter}
+.palette input::placeholder{color:var(--t4)}
+.palette .ls{max-height:360px;overflow:auto;padding:6px}
+.palette .gh{font-size:11px;font-weight:500;color:var(--t4);padding:8px 10px 4px}
+.palette .it{display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:8px;color:var(--t2);font-size:13px}
+.palette .it.sel{background:var(--press);color:var(--t1)}
+.palette .it kbd{margin-left:auto}
+.palette .it small{color:var(--t4);margin-left:auto;font-size:12px}
+.palette .ft{display:flex;gap:14px;padding:8px 14px;border-top:1px solid var(--line);font-size:11.5px;color:var(--t4)}
+.palette .ft span{display:flex;gap:5px;align-items:center}
+
+/* demo cursor */
+.cursor{position:absolute;left:0;top:0;z-index:50;width:18px;height:22px;pointer-events:none;transition:transform 1.1s var(--ease),opacity var(--base);opacity:0;filter:drop-shadow(0 2px 4px rgba(0,0,0,.5))}
+.cursor.on{opacity:1}
+.cursor .rip{position:absolute;left:-10px;top:-10px;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--t1);opacity:0}
+.cursor.click .rip{animation:rip .45s ease-out}
+@keyframes rip{0%{opacity:.8;scale:.3}100%{opacity:0;scale:1.6}}
+
+/* ================= component labels ================= */
+.annot [data-c]{outline:1px dashed color-mix(in srgb,var(--sig) 70%,transparent);outline-offset:-1px}
+.annot [data-c]::after{content:attr(data-c);position:absolute;z-index:30;top:2px;right:2px;font:500 10px var(--mono);color:#fff;background:var(--sigfill);padding:1px 5px;border-radius:4px;pointer-events:none;white-space:nowrap}
+:where([data-c]){position:relative}
+
+/* ================= notes under the mock ================= */
+.notes{margin-top:28px;display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.note{border-radius:12px;background:var(--card);box-shadow:var(--hi),0 0 0 1px var(--line);padding:16px 18px}
+.note h3{font-size:13px;color:var(--t1);font-weight:600;margin-bottom:10px}
+.note table{width:100%;border-collapse:collapse;font-size:12.5px}
+.note td{padding:6px 8px 6px 0;border-top:1px solid var(--line);vertical-align:top;color:var(--t3)}
+.note td:first-child{color:var(--t1);white-space:nowrap}
+.note td code{font-size:11.5px}
+.note p{font-size:12.5px;color:var(--t3);margin-bottom:8px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;vertical-align:-1px;margin-right:6px;box-shadow:inset 0 0 0 1px var(--line2)}
+
+@media (max-width:1180px){.body{grid-template-columns:minmax(0,1fr)}.side,.panel{display:none}.pal{min-width:0}.pal span{display:none}.notes{grid-template-columns:1fr}.tcenter{display:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="mockbar">
+    <span><b>KodAct · Signal, live</b> &nbsp;Work is heat: running glows ember, a blow lands white-hot, finished work cools to ink.</span>
+    <span class="sp"></span>
+    <button class="tg" id="bAnnot">Components</button>
+    <button class="tg" id="bPal">Palette <kbd>Ctrl K</kbd></button>
+    <button class="tg" id="bReplay">Replay</button>
+    <button class="tg" id="bTheme">Light / Dark</button>
+  </div>
+
+  <div class="stagewrap" id="stagewrap">
+  <div class="win" id="win">
+
+    <!-- TITLE BAR -->
+    <header class="title" data-c="workspace.rs · title bar">
+      <svg class="mark" viewBox="0 0 16 16"><circle cx="2.2" cy="13.2" r="1.5" fill="var(--sig)"/><path d="M5 14.2 8.6 1.8" stroke="var(--t1)" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M14.5 3.5 10 8l4.5 4.5" stroke="var(--sig)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="wm">Kod<em>Act</em></span>
+      <button class="tchip"><svg class="i" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><b>kodact-desktop</b><svg class="i s12" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+      <div class="tcenter"><span id="ttl">Fix Windows scroll jank</span><svg class="i s12 chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></div>
+      <div class="tright">
+        <span class="needs" id="needs" data-c="approvals.rs"><span class="dot need"></span>1 needs you</span>
+        <button class="pal" id="palBtn"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span>Commands, chats, models</span><kbd>Ctrl K</kbd></button>
+        <button class="ib" title="Share"><svg class="i" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"/></svg></button>
+        <button class="ib on" title="Side panel  Ctrl \"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg></button>
+        <div class="caps"><span><svg class="i s12" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></span><span><svg class="i s12" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></svg></span><span><svg class="i s12" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></span></div>
+      </div>
+    </header>
+
+    <div class="body">
+      <!-- SIDEBAR -->
+      <aside class="side" data-c="sidebar.rs">
+        <div class="sbtop">
+          <button class="srow new"><span class="plus"><svg class="i s12" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>New chat<kbd>Ctrl N</kbd></button>
+          <button class="srow"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>Search chats<kbd>Ctrl ⇧ F</kbd></button>
+          <button class="srow"><svg class="i" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>Documents</button>
+          <button class="srow"><svg class="i" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Projects</button>
+        </div>
+        <div class="chats">
+          <div class="grp">Pinned</div>
+          <div class="chat"><span class="st"><svg class="i s12" viewBox="0 0 24 24" style="color:var(--t4)"><path d="M12 17v5M9 10.8V5h6v5.8l2 3.2H7z"/></svg></span><span class="t">Release checklist 0.9</span><span class="m">2d</span></div>
+          <div class="grp">Today<span class="n" id="liveCount">2 live</span></div>
+          <div class="chat on" id="cMain"><span class="st" id="cMainSt"><span class="strike"><i></i><i></i><i></i><i></i></span></span><span class="t">Fix Windows scroll jank</span><span class="m" id="cMainM">6m</span></div>
+          <div class="chat"><span class="st"><span class="strike" style="animation-delay:-.6s"><i style="animation-delay:-.5s"></i><i style="animation-delay:-.5s"></i><i style="animation-delay:-.5s"></i><i style="animation-delay:-.5s"></i></span></span><span class="t">PPTX export keeps fonts</span><span class="m">3m</span></div>
+          <div class="chat"><span class="st"><span class="dot idle"></span></span><span class="t">Theme tokens refactor</span><span class="m">1h</span></div>
+          <div class="chat"><span class="st"><span class="dot idle"></span></span><span class="t">devbox: compose won't start</span><span class="m">2h</span></div>
+          <div class="grp">Yesterday</div>
+          <div class="chat"><span class="st"><span class="dot idle"></span></span><span class="t">Rust lifetimes, part 3</span><span class="m">1d</span></div>
+          <div class="chat"><span class="st"><span class="dot idle"></span></span><span class="t">GPUI list virtualisation</span><span class="m">1d</span></div>
+          <div class="chat"><span class="st"><span class="dot idle"></span></span><span class="t">Endpoint latency on WSL</span><span class="m">1d</span></div>
+          <div class="grp">Earlier</div>
+          <div class="chat"><span class="st"><span class="dot idle"></span></span><span class="t">Q3 roadmap deck</span><span class="m">5d</span></div>
+          <div class="chat"><span class="st"><span class="dot idle"></span></span><span class="t">Installer signing</span><span class="m">6d</span></div>
+        </div>
+        <div class="me"><span class="av">YO</span><span class="n">You<small>local · 3 endpoints</small></span><button class="ib" title="Settings  Ctrl ,"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button></div>
+      </aside>
+
+      <!-- CHAT -->
+      <main class="main" data-c="chat_view.rs">
+        <div class="tasks" id="tasksPill" data-c="tasks.rs"><span class="strike"><i></i><i></i><i></i><i></i></span><b id="tRun">2 running</b><span id="tAll">· 9 steps</span></div>
+        <div class="feedwrap"><div class="feed" id="feed"><div class="col" id="col">
+
+          <div class="you" data-c="message.rs">Scrolling a long chat on Windows stutters once replies have lots of code. Find out why and fix it — keep the change small.</div>
+          <div class="youmeta"><span>9:02</span><span>Edit · Retry · Copy</span></div>
+
+          <p class="p">Scrolling drops to about 38 fps once a reply holds more than 40 code blocks. I'll reproduce it, trace where the frames go, then fix the hot spot.</p>
+
+          <div class="wg open" data-c="work_group.rs + heat_rail.rs">
+            <button class="wgh"><svg class="i s12 chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg><b>Read 4 files, ran 2 commands, 2 agents</b><span class="sz">1m 48s</span></button>
+            <div class="rail">
+              <div class="step done"><svg class="i s12" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>Read <b>chat_view.rs</b>, <b>markdown.rs</b>, <b>highlight.rs</b><span class="r">0.4s</span></div>
+              <div class="step done"><svg class="i s12" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>Searched <span class="tag">fn layout</span> 12 results<span class="r">0.1s</span></div>
+              <div class="step done"><svg class="i s12" viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></svg>Ran <span class="tag">cargo build --release</span><span class="r">41s</span></div>
+              <div class="step done"><svg class="i s12" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg>Agent <span class="sub"><svg class="i s12 check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></svg>trace-frames</span> layout is 71% of each frame<span class="r">58s</span></div>
+              <div class="step done"><svg class="i s12" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg>Agent <span class="sub"><svg class="i s12 check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></svg>repro-test</span> fails today<span class="r">31s</span></div>
+            </div>
+          </div>
+
+          <p class="p">Found it. <code>MdBlock::layout</code> shapes every highlighted code block again on each frame, and nothing keeps the shaped lines. Caching them by <code>(text_hash, width)</code> should bring a 200-block chat back to 120 fps.</p>
+
+          <div class="todo" data-c="todo_card.rs">
+            <div class="h">Plan<span class="r" id="todoR">3 / 5</span></div>
+            <ul id="todoList">
+              <li class="d"><span class="tk d"><svg class="i s12" viewBox="0 0 24 24" style="width:9px;height:9px;stroke-width:3.5"><path d="m5 12 5 5L20 7"/></svg></span>Reproduce in a test</li>
+              <li class="d"><span class="tk d"><svg class="i s12" viewBox="0 0 24 24" style="width:9px;height:9px;stroke-width:3.5"><path d="m5 12 5 5L20 7"/></svg></span>Trace where frame time goes</li>
+              <li class="d"><span class="tk d"><svg class="i s12" viewBox="0 0 24 24" style="width:9px;height:9px;stroke-width:3.5"><path d="m5 12 5 5L20 7"/></svg></span>Cache shaped code lines</li>
+              <li class="l" id="td4"><span class="tk"><span class="strike"><i></i><i></i><i></i><i></i></span></span>Benchmark against the baseline</li>
+              <li id="td5"><span class="tk w"></span>Run the Windows CI job</li>
+            </ul>
+            <button class="livebar" style="width:100%"><span class="strike"><i></i><i></i><i></i><i></i></span><b id="lbT">Benchmark against the baseline</b><span class="r"><span class="prog"><i id="lbP" style="width:60%"></i></span><span id="lbN">3/5</span><svg class="i s12" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span></button>
+          </div>
+
+          <div class="wg open live" id="liveWg" data-c="work_group.rs · live">
+            <button class="wgh"><svg class="i s12 chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg><b id="lwT">Editing, testing</b><span class="sz"><span class="add">+48</span> <span class="del">−9</span></span></button>
+            <div class="rail" id="liveRail">
+              <div class="step done"><svg class="i s12" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Edited <b>ui/markdown.rs</b><span class="r"><span class="add">+48</span> <span class="del">−9</span></span></div>
+              <div class="diff">
+                <div class="h"><span>src/ui/markdown.rs</span><span class="r">@@ 214</span></div>
+                <div class="l d"><span class="n">214</span>- let lines = shape_code(&amp;self.text, width, cx);</div>
+                <div class="l a"><span class="n">214</span>+ let key = (self.text_hash, width.round() as u32);</div>
+                <div class="l a"><span class="n">215</span>+ let lines = self.shaped.get_or_insert(key, || shape_code(&amp;self.text, width, cx));</div>
+              </div>
+              <div class="step live" id="sTest"><svg class="i s12" viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></svg>Running <span class="tag">cargo test --test scroll_repro</span><span class="r" id="sTestR">12s</span></div>
+              <div class="term" data-c="terminal.rs"><div class="h"><span class="ps">$</span>cargo test --test scroll_repro<span class="r" id="termR"><span class="strike"><i></i><i></i><i></i><i></i></span>WSL · Ubuntu</span></div><pre id="termOut"></pre></div>
+            </div>
+          </div>
+
+          <div id="permSlot"></div>
+          <div id="after"></div>
+
+          <div class="working" id="working" data-c="activity.rs"><span class="strike lg"><i></i><i></i><i></i><i></i></span><b id="wkT">Running cargo test</b><span class="r" id="wkR">12s · 1.8k tokens</span></div>
+
+        </div></div></div>
+
+        <!-- DOCK -->
+        <div class="dock"><div class="col">
+          <div class="goal" data-c="goal_bar.rs"><span class="gk">/goal</span><b>200-block chat scrolls at 120 fps on Windows</b><span class="r" id="goalR"><span class="strike"><i></i><i></i><i></i><i></i></span>Working · check 2</span></div>
+          <div class="queued" id="queued" data-c="queued.rs"><span class="q">1</span><span class="msg">Also make sure the Linux build still passes</span><span style="color:var(--t4);font-size:12px;white-space:nowrap">Sends after KodAct finishes</span><span class="a"><button>Send now</button><button>Edit</button><button aria-label="Remove">✕</button></span></div>
+          <div class="composer live" id="composer" data-c="composer.rs">
+            <div class="ph"><span class="cc"></span>Reply to KodAct… &nbsp;@ for files, / for commands</div>
+            <div class="crow">
+              <button class="cchip sq" title="Add (add_menu.rs)"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+              <button class="cchip" title="Mode  Shift Tab (mode_menu.rs)"><svg class="i" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Edit automatically</button>
+              <span class="sp"></span>
+              <button class="cchip" title="Reasoning (reasoning_menu.rs)"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M3 12h3M18 12h3"/></svg>High</button>
+              <button class="cchip" title="Model (model_menu.rs)">opus-5.5<span style="color:var(--t4)">· local</span><svg class="i s12" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+              <button class="cchip" title="Context (context_ring.rs)"><svg class="ring" viewBox="0 0 18 18"><circle class="b" cx="9" cy="9" r="7"/><circle class="f" id="ctxRing" cx="9" cy="9" r="7" style="stroke-dashoffset:17"/></svg><span id="ctxPc" class="mono" style="font-size:11.5px">61%</span></button>
+              <button class="send stop" id="send" title="Stop  Esc"><i></i></button>
+            </div>
+          </div>
+          <div class="hint"><span><kbd>Enter</kbd> send</span><span><kbd>⇧ Tab</kbd> mode</span><span><kbd>Esc</kbd> stop</span><span><kbd>/btw</kbd> side question</span></div>
+        </div></div>
+      </main>
+
+      <!-- SIDE PANEL -->
+      <aside class="panel" data-c="lens.rs + panel_chrome.rs">
+        <div class="lens" id="lens">
+          <button class="lt on" data-v="session" title="Session  Ctrl 1"><svg class="i" viewBox="0 0 24 24"><path d="M3 3h18v4H3zM3 10h18v4H3zM3 17h18v4H3z"/></svg><span class="nm">Session</span><span class="rd" id="rdS">61%</span></button>
+          <button class="lt" data-v="plan" title="Plan  Ctrl 2"><svg class="i" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span class="nm">Plan</span><span class="rd" id="rdP">3/5</span></button>
+          <button class="lt" data-v="agents" title="Agents  Ctrl 3"><svg class="i" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M15 13v2M9 13v2"/></svg><span class="nm">Agents</span><span class="rd">1/3</span><span class="ad" id="agDot"></span></button>
+          <button class="lt" data-v="files" title="Files  Ctrl 4"><svg class="i" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg><span class="nm">Files</span><span class="rd">3 changed</span></button>
+          <button class="lt" data-v="browser" title="Browser  Ctrl 5"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg><span class="nm">Browser</span><span class="rd"></span></button>
+          <span class="sp"></span>
+          <button class="ib" title="Close  Ctrl \"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+          <span class="ul" id="ul"></span>
+        </div>
+
+        <!-- Session -->
+        <div class="pv on" id="v-session" data-c="session_panel.rs">
+          <div class="sc">
+            <div class="h"><svg class="i" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Environment<span class="g">WSL · Ubuntu<svg class="i s12" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span></div>
+            <div class="b"><dl class="kv"><dt>Runs on</dt><dd><span>WSL · Ubuntu-24.04</span></dd><dt>Folder</dt><dd><span class="mono" style="font-size:11.5px">~/src/kodact-desktop</span></dd><dt>Branch</dt><dd><svg class="i s12" viewBox="0 0 24 24" style="color:var(--t4)"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 8v8M18 10a6 6 0 0 1-6 6H8"/></svg><span>fix/scroll-jank</span><span style="color:var(--t4)">↑1</span></dd></dl></div>
+          </div>
+          <div class="sc">
+            <div class="h"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 9 9h-9z"/></svg>Context<span class="g"><span class="mono" id="ctxTok">122k / 200k</span></span></div>
+            <div class="b">
+              <div class="ctxbar" id="ctxBar"><i style="width:4%;background:var(--t4)"></i><i style="width:9%;background:#8ab0d6"></i><i style="width:6%;background:#b8a3d6"></i><i id="ctxMsg" style="width:42%;background:var(--t2)"></i></div>
+              <div class="ctxl">
+                <i style="background:var(--t4)"></i><span>System</span><span class="v">8.1k</span><span class="pc">4%</span>
+                <i style="background:#8ab0d6"></i><span>Tools · 31</span><span class="v">17.6k</span><span class="pc">9%</span>
+                <i style="background:#b8a3d6"></i><span>Memory · KODACT.md</span><span class="v">11.9k</span><span class="pc">6%</span>
+                <i style="background:var(--t2)"></i><span>Messages</span><span class="v" id="ctxMv">84.4k</span><span class="pc" id="ctxMp">42%</span>
+              </div>
+            </div>
+          </div>
+          <div class="sc">
+            <div class="h"><svg class="i" viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2M18 8v4a6 6 0 0 1-12 0V8Z"/></svg>Used in this chat<span class="g">6</span></div>
+            <div class="b"><div class="wire" id="wire">
+              <svg><defs><linearGradient id="heat" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="340" y2="0"><stop offset="0" stop-color="var(--ember)"/><stop offset=".5" stop-color="var(--white)"/><stop offset="1" stop-color="var(--ember)"/></linearGradient></defs></svg>
+              <div class="wn" data-w="endpoint" style="right:0;top:7%"><span class="k">model</span>opus-5.5</div>
+              <div class="wn" data-w="github" style="right:0;top:24%"><span class="k">mcp</span>github</div>
+              <div class="wn" data-w="skill" style="right:0;top:41%"><span class="k">skill</span>rust-perf</div>
+              <div class="wn hub" data-w="hub"><span class="strike"><i></i><i></i><i></i><i></i></span>This chat</div>
+              <div class="wn" data-w="trace" style="right:0;top:59%"><span class="k">agent</span>trace-frames</div>
+              <div class="wn" data-w="repro" style="right:0;top:76%"><span class="k">agent</span>repro-test</div>
+              <div class="wn" data-w="shell" style="right:0;top:93%"><span class="k">shell</span>bash · wsl</div>
+            </div></div>
+          </div>
+          <div class="sc">
+            <div class="h"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg>Changes<span class="g"><span class="add mono">+121</span><span class="del mono">−13</span></span></div>
+            <div class="b files">
+              <div class="f"><span class="fi">RS</span>ui/markdown.rs<span class="r"><span class="add">+48</span> <span class="del">−9</span></span></div>
+              <div class="f"><span class="fi">RS</span>ui/chat_view.rs<span class="r"><span class="add">+12</span> <span class="del">−4</span></span></div>
+              <div class="f"><span class="fi t">RS</span>tests/scroll_repro.rs<span class="r"><span class="add">+61</span></span></div>
+              <button class="btn pr"><svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/><path d="M6 8v8M18 16V9a3 3 0 0 0-3-3h-4"/></svg>Create PR</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Plan -->
+        <div class="pv plan" id="v-plan" data-c="lens.rs · Plan (todo list)">
+          <div class="sc"><div class="h">Plan<span class="g" id="planG">3 of 5 done</span></div><div class="b"><ul id="planList">
+            <li class="d"><span class="tk d"><svg class="i" viewBox="0 0 24 24" style="width:9px;height:9px;stroke-width:3.5"><path d="m5 12 5 5L20 7"/></svg></span>Reproduce in a test<span class="r">9:03</span></li>
+            <li class="d"><span class="tk d"><svg class="i" viewBox="0 0 24 24" style="width:9px;height:9px;stroke-width:3.5"><path d="m5 12 5 5L20 7"/></svg></span>Trace where frame time goes<span class="r">9:04</span></li>
+            <li class="d"><span class="tk d"><svg class="i" viewBox="0 0 24 24" style="width:9px;height:9px;stroke-width:3.5"><path d="m5 12 5 5L20 7"/></svg></span>Cache shaped code lines<span class="r">9:07</span></li>
+            <li class="l"><span class="tk"><span class="strike"><i></i><i></i><i></i><i></i></span></span>Benchmark against the baseline<span class="r">now</span></li>
+            <li><span class="tk w"></span>Run the Windows CI job<span class="r"></span></li>
+          </ul></div></div>
+        </div>
+
+        <!-- Agents -->
+        <div class="pv" id="v-agents" data-c="agent_strip.rs + agents_view.rs">
+          <div class="strip"><span class="pill on"><span class="strike"><i></i><i></i><i></i><i></i></span>bench</span><span class="pill"><svg class="i s12" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></svg>trace-frames</span><span class="pill"><svg class="i s12" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></svg>repro-test</span></div>
+          <div class="sc insp"><div class="b" style="padding-top:12px">
+            <div class="h2">bench</div><div class="meta">general-purpose · started 9:08 · 2 tools</div>
+            <div class="prompt">Run the scroll benchmark against the saved baseline and report the frame time for the 200-block chat.</div>
+            <div class="wg open live"><div class="rail">
+              <div class="step done">Read <b>benches/scroll.rs</b><span class="r">0.2s</span></div>
+              <div class="step live">Waiting for <b>cargo bench</b><span class="r">—</span></div>
+            </div></div>
+            <div class="res" style="color:var(--t4)">No result yet.</div>
+          </div></div>
+        </div>
+
+        <!-- Files -->
+        <div class="pv" id="v-files" data-c="files_pane.rs">
+          <div class="tree">
+            <div class="n"><svg class="i s12" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>kodact-desktop</div>
+            <div class="n" style="--d:1"><svg class="i s12" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>src</div>
+            <div class="n" style="--d:2"><svg class="i s12" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>ui</div>
+            <div class="n" style="--d:3"><span class="fi">RS</span>chat_view.rs<span class="g M">M</span></div>
+            <div class="n" style="--d:3"><span class="fi">RS</span>composer.rs</div>
+            <div class="n" style="--d:3"><span class="fi">RS</span>markdown.rs<span class="g M">M</span></div>
+            <div class="n" style="--d:3"><span class="fi">RS</span>message.rs</div>
+            <div class="n" style="--d:2"><span class="fi">RS</span>state.rs</div>
+            <div class="n" style="--d:1"><svg class="i s12" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>tests</div>
+            <div class="n" style="--d:2"><span class="fi t">RS</span>scroll_repro.rs<span class="g A">A</span></div>
+            <div class="n" style="--d:1"><svg class="i s12" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>benches</div>
+            <div class="n" style="--d:1"><span class="fi" style="background:#6b6b72">MD</span>KODACT.md</div>
+          </div>
+        </div>
+
+        <!-- Browser -->
+        <div class="pv" id="v-browser" data-c="browser_view.rs"><div class="empty"><svg class="i s16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg><b>No page open</b>Pages KodAct opens, and pages it designs, show here.<button class="btn" style="margin-top:6px">Open a URL</button></div></div>
+      </aside>
+    </div>
+
+    <!-- STATUS BAR -->
+    <footer class="status" data-c="status_bar.rs">
+      <span class="remote"><svg class="i s12" viewBox="0 0 24 24"><path d="m7 15-4-3 4-3M17 9l4 3-4 3"/></svg>WSL: Ubuntu-24.04</span>
+      <span><svg class="i s12" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 8v8M18 10a6 6 0 0 1-6 6H8"/></svg>fix/scroll-jank ↑1</span>
+      <span class="sp"></span>
+      <span class="lat"><i></i>local · <span id="lat">41</span> ms</span>
+      <span><svg class="i s12" viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></svg>Terminal <kbd>Ctrl `</kbd></span>
+    </footer>
+  </div>
+
+  <!-- command palette (outside the replay snapshot) -->
+  <div class="scrim" id="scrim" data-c="command_palette.rs">
+    <div class="palette">
+      <div class="in"><svg class="i s16" viewBox="0 0 24 24" style="color:var(--t4)"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input id="pq" placeholder="Run a command, open a chat, switch model…"><kbd>Esc</kbd></div>
+      <div class="ls" id="pl"></div>
+      <div class="ft"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> run</span><span><kbd>Esc</kbd> close</span></div>
+    </div>
+  </div>
+  <div class="cursor" id="cursor"><svg viewBox="0 0 18 22" width="18" height="22"><path d="M1 1v17l4.5-4.2 3 6.7 3-1.4-3-6.5H15Z" fill="#fff" stroke="#000" stroke-width="1.2" stroke-linejoin="round"/></svg><span class="rip"></span></div>
+  </div>
+
+  <!-- NOTES -->
+  <div class="notes">
+    <div class="note">
+      <h3>Where each part lives</h3>
+      <table>
+        <tr><td>Heat on the rail</td><td><code>heat_rail.rs</code>: the hairline glows ember while a run is live, a white-hot spark travels down it, and it cools to a hairline when the run ends.</td></tr>
+        <tr><td>Strike mark</td><td><code>activity.rs</code>: the same four-dot diamond everywhere something works (sidebar row, todo, tasks pill, goal, agent pill, wiring hub).</td></tr>
+        <tr><td>Needs you</td><td><code>approvals.rs</code>: the title-bar badge and the permission card's rose ring, shown only while an answer is waiting.</td></tr>
+        <tr><td>Used in this chat</td><td><code>session_panel.rs</code>: the card becomes a wiring diagram, and a pulse runs along a wire each time the chat calls that model, MCP server, skill, agent or shell.</td></tr>
+        <tr><td>Lens</td><td><code>lens.rs</code>: the open tab shows its name and one readout, the ink underline slides, and a dot marks agents at work.</td></tr>
+        <tr><td>Everything else</td><td>The usual components (<code>work_group</code>, <code>todo_card</code>, <code>terminal</code>, <code>changed_files</code>, <code>goal_bar</code>, <code>queued</code>, <code>composer</code>, <code>status_bar</code>, <code>command_palette</code>) restyled on the same surfaces.</td></tr>
+      </table>
+    </div>
+    <div class="note">
+      <h3>What changes in theme.rs</h3>
+      <p><span class="sw" style="background:#09090a"></span>Five graphite levels, each one step lighter: window, sidebar, stage, card, raised. Depth comes from a 1px top highlight plus a hairline ring, not from colour.</p>
+      <p><span class="sw" style="background:#e9a35c"></span><b style="color:var(--t1)">ember</b> marks work in progress and only that, with <b style="color:var(--t1)">white-hot</b> for the instant a blow lands. <span class="sw" style="background:#e0889f;margin-left:6px"></span>The burgundy stays for the mark, Send, the remote indicator and "needs you". Done is ink, not green.</p>
+      <p>Motion keeps the three existing durations (120 / 200 / 280). Reduced motion turns every pulse, spark and blow off.</p>
+      <p>GPUI: the glows are <code>box_shadow</code> with a spread and a coloured blur, the wires and rings are <code>canvas</code> paths, and the pulses are <code>with_animation</code> on a dash offset. Nothing needs backdrop blur or conic gradients.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const win=$('#win'), snapshot=win.innerHTML;
+let run=0; // generation: a replay cancels the running script
+
+/* ---------- side panel: lens ---------- */
+function placeUl(){const on=$('.lt.on'),l=$('#lens');if(!on)return;const a=on.getBoundingClientRect(),b=l.getBoundingClientRect();const u=$('#ul');u.style.left=(a.left-b.left+8)+'px';u.style.width=(a.width-16)+'px'}
+function show(v){$$('.lt').forEach(t=>t.classList.toggle('on',t.dataset.v===v));$$('.pv').forEach(p=>p.classList.toggle('on',p.id==='v-'+v));placeUl();if(v==='session')requestAnimationFrame(drawWire)}
+document.addEventListener('click',e=>{const t=e.target.closest('.lt');if(t)show(t.dataset.v);const w=e.target.closest('.wgh');if(w)w.parentElement.classList.toggle('open')});
+/* rail toggling: hide the rail when a group is closed */
+const st=document.createElement('style');st.textContent='.wg:not(.open)>.rail{display:none}';document.head.appendChild(st);
+
+/* ---------- Used in this chat: wiring ---------- */
+function drawWire(){const w=$('#wire');if(!w||!w.offsetParent)return;const svg=w.querySelector('svg');svg.querySelectorAll('path').forEach(p=>p.remove());
+  const W=w.getBoundingClientRect(),hub=w.querySelector('.hub').getBoundingClientRect();
+  w.querySelectorAll('.wn:not(.hub)').forEach(n=>{const r=n.getBoundingClientRect();const left=r.left<hub.left;
+    const x1=left?r.right-W.left:r.left-W.left,y1=r.top-W.top+r.height/2,x2=left?hub.left-W.left:hub.right-W.left,y2=hub.top-W.top+hub.height/2;
+    const mx=(x1+x2)/2,d=`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
+    for(const c of['base','run']){const p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',d);p.setAttribute('class',c);p.dataset.w=n.dataset.w;svg.appendChild(p)}})}
+function pulse(k){if(reduce)return;const n=document.querySelector(`.wn[data-w="${k}"]`),p=document.querySelector(`#wire path.run[data-w="${k}"]`),hub=document.querySelector('.wn.hub');if(!n)return;
+  n.classList.add('lit');if(p){p.classList.remove('go');void p.getBoundingClientRect();p.classList.add('go')}
+  setTimeout(()=>hub&&hub.classList.add('lit'),800);setTimeout(()=>{n.classList.remove('lit');hub&&hub.classList.remove('lit')},1300)}
+
+/* ---------- command palette ---------- */
+const CMDS=[["Actions",[["New chat","Ctrl N"],["Toggle side panel","Ctrl \\"],["Open terminal","Ctrl `"],["Switch mode","Shift Tab"],["Find in chat","Ctrl F"],["Ask a side question  /btw",""],["Project map","Ctrl Shift M"],["Keyboard shortcuts","F1"]]],
+ ["Chats",[["Fix Windows scroll jank","now"],["PPTX export keeps fonts","3m"],["Theme tokens refactor","1h"]]],
+ ["Models",[["opus-5.5 · local","current"],["sonnet-5.5 · local",""],["haiku-5.5 · remote",""]]],
+ ["Modes",[["Manual",""],["Edit automatically","current"],["Plan",""],["Bypass",""],["Expert",""]]]];
+let sel=0;
+function renderPal(q=''){const pl=$('#pl');pl.innerHTML='';let i=0;q=q.toLowerCase();
+  CMDS.forEach(([g,items])=>{const f=items.filter(([n])=>n.toLowerCase().includes(q));if(!f.length)return;pl.insertAdjacentHTML('beforeend',`<div class="gh">${g}</div>`);
+    f.forEach(([n,k])=>{pl.insertAdjacentHTML('beforeend',`<div class="it${i===sel?' sel':''}">${n}${k?(/Ctrl|Shift|F1/.test(k)?`<kbd>${k}</kbd>`:`<small>${k}</small>`):''}</div>`);i++})});
+  if(!i)pl.innerHTML='<div class="empty" style="height:auto;padding:24px">No command matches. Try "mode" or "model".</div>'}
+function openPal(){sel=0;$('#scrim').classList.add('on');$('#pq').value='';renderPal();setTimeout(()=>$('#pq').focus(),10)}
+function closePal(){$('#scrim').classList.remove('on')}
+$('#pq').addEventListener('input',e=>{sel=0;renderPal(e.target.value)});
+$('#scrim').addEventListener('click',e=>{if(e.target.id==='scrim')closePal()});
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openPal()}
+  if(!$('#scrim').classList.contains('on'))return;if(e.key==='Escape')closePal();
+  const n=$$('#pl .it').length;if(e.key==='ArrowDown'){sel=(sel+1)%n;renderPal($('#pq').value)}if(e.key==='ArrowUp'){sel=(sel-1+n)%n;renderPal($('#pq').value)}});
+document.addEventListener('click',e=>{if(e.target.closest('#palBtn'))openPal()});
+$('#bPal').onclick=openPal;
+$('#bTheme').onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='light'?'dark':'light'};
+$('#bAnnot').onclick=()=>{document.body.classList.toggle('annot');$('#bAnnot').classList.toggle('on')};
+$('#bReplay').onclick=()=>start();
+
+/* ---------- the scripted turn ---------- */
+function scroll(){const f=$('#feed');f.scrollTop=f.scrollHeight}
+async function type(el,lines,g,gap=260){for(const l of lines){if(g!==run)return;el.insertAdjacentHTML('beforeend',l+'\n');await sleep(reduce?0:gap)}}
+function tick(el,from,g){let s=from;const t=setInterval(()=>{if(g!==run||!el.isConnected)return clearInterval(t);el.textContent=(++s)+'s'},1000);return t}
+async function moveCursor(target,g){const c=$('#cursor'),w=$('#stagewrap').getBoundingClientRect(),r=target.getBoundingClientRect();
+  c.classList.add('on');c.style.transform=`translate(${r.left-w.left+r.width*.4}px,${r.top-w.top+r.height*.55}px)`;await sleep(1150);if(g!==run)return;
+  c.classList.remove('click');void c.offsetWidth;c.classList.add('click');target.classList.add('press');await sleep(160);target.classList.remove('press')}
+
+async function start(){
+  const g=++run;win.innerHTML=snapshot;closePal();
+  const cur=$('#cursor');cur.classList.remove('on');const sw=$('#stagewrap').getBoundingClientRect();cur.style.transition='none';cur.style.transform=`translate(${sw.width*.55}px,${sw.height-40}px)`;void cur.offsetWidth;cur.style.transition='';
+  show('session');scroll();drawWire();
+  const amb=setInterval(()=>{if(g!==run)return clearInterval(amb);pulse('endpoint')},2600);
+  /* 1 — cargo test streams */
+  const out=$('#termOut');pulse('shell');let tt=tick($('#sTestR'),12,g);
+  await type(out,['   Compiling kodact v0.9.0 (/home/dev/src/kodact-desktop)','    Finished test [unoptimized + debuginfo] target(s) in 6.4s','     Running tests/scroll_repro.rs','running 3 tests','test scroll_200_blocks_holds_frame_budget ... <span class="ok">ok</span>','test cache_evicts_on_width_change ... <span class="ok">ok</span>','test cache_hits_on_rescroll ... <span class="ok">ok</span>','','test result: <span class="ok">ok</span>. 3 passed; 0 failed; finished in 1.92s'],g,300);
+  if(g!==run)return;clearInterval(tt);scroll();
+  const s=$('#sTest');s.classList.replace('live','done');s.innerHTML='<svg class="i s12" viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></svg>Ran <span class="tag">cargo test --test scroll_repro</span> 3 passed<span class="r">19s</span>';
+  $('#termR').innerHTML='<svg class="i s12" viewBox="0 0 24 24" style="color:var(--add)"><path d="m5 12 5 5L20 7"/></svg>exit 0 · WSL · Ubuntu';
+  pulse('repro');await sleep(700);if(g!==run)return;
+  /* 2 — permission */
+  $('#permSlot').innerHTML=`<div class="perm" id="perm" data-c="message.rs · permission"><div class="h"><span class="dot need"></span>KodAct wants to run a command<span class="r">waiting · 0:00</span></div>
+    <div class="cmd"><span>$ </span>cargo bench --bench scroll -- --save-baseline before</div>
+    <div class="why">Not covered by your rules. It writes benchmark files to <span class="mono" style="font-size:11.5px">target/criterion</span>.</div>
+    <div class="acts"><button class="btn pri" id="allow">Allow once <kbd>Enter</kbd></button><button class="btn">Always allow <span class="mono" style="font-size:11.5px;color:var(--t3)">cargo bench *</span></button><span class="sp"></span><button class="btn ghost">Deny <kbd>Esc</kbd></button></div></div>`;
+  $('#needs').classList.add('on');$('#cMainSt').innerHTML='<span class="dot need"></span>';$('#cMainM').textContent='now';
+  $('#working').classList.add('wait');$('#wkT').textContent='Waiting for you';$('#wkR').textContent='permission · cargo bench';
+  $('#liveWg').classList.remove('live');$('#composer').classList.remove('live');$('#goalR').innerHTML='<span class="dot need"></span>Waiting for you';
+  $('#tRun').textContent='1 waiting';scroll();
+  await sleep(2600);if(g!==run)return;
+  await moveCursor($('#allow'),g);if(g!==run)return;
+  /* 3 — allowed, bench runs */
+  $('#permSlot').innerHTML='<div class="permdone"><svg class="i s12" viewBox="0 0 24 24" style="color:var(--t3)"><path d="m5 12 5 5L20 7"/></svg>Allowed once · <b>cargo bench --bench scroll</b></div>';
+  $('#needs').classList.remove('on');$('#cMainSt').innerHTML='<span class="strike"><i></i><i></i><i></i><i></i></span>';
+  $('#working').classList.remove('wait');$('#wkT').textContent='Running cargo bench';$('#wkR').textContent='0s · 2.1k tokens';
+  $('#liveWg').classList.add('live');$('#composer').classList.add('live');$('#goalR').innerHTML='<span class="strike"><i></i><i></i><i></i><i></i></span>Working · check 2';$('#tRun').textContent='2 running';
+  setTimeout(()=>$('#cursor').classList.remove('on'),500);
+  $('#liveRail').insertAdjacentHTML('beforeend','<div class="step live" id="sB"><svg class="i s12" viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></svg>Running <span class="tag">cargo bench --bench scroll</span><span class="r" id="sBR">0s</span></div><div class="term"><div class="h"><span class="ps">$</span>cargo bench --bench scroll<span class="r" id="termB"><span class="strike"><i></i><i></i><i></i><i></i></span>WSL · Ubuntu</span></div><pre id="outB"></pre></div>');
+  scroll();pulse('shell');tt=tick($('#sBR'),0,g);const wt=tick({set textContent(v){const e=$('#wkR');if(e)e.textContent=v+' · 2.4k tokens'},isConnected:true},0,g);
+  await type($('#outB'),['    Finished bench [optimized] target(s) in 38.1s','     Running benches/scroll.rs','scroll/200_blocks      time:   [8.21 ms <span class="w">8.33 ms</span> 8.47 ms]','                       change: [<span class="ok">−69.8%</span> −69.1% −68.3%] (p = 0.00 &lt; 0.05)','                       <span class="ok">Performance has improved.</span>','scroll/40_blocks       time:   [2.02 ms <span class="w">2.05 ms</span> 2.09 ms]'],g,520);
+  if(g!==run)return;clearInterval(tt);clearInterval(wt);
+  /* advance plan */
+  const ctx=$('#ctxRing');ctx.style.strokeDashoffset=14;$('#ctxPc').textContent='68%';$('#rdS').textContent='68%';$('#ctxTok').textContent='136k / 200k';$('#ctxMsg').style.width='49%';$('#ctxMv').textContent='98.6k';$('#ctxMp').textContent='49%';
+  pulse('skill');await sleep(500);if(g!==run)return;
+  /* 4 — turn ends: cool down */
+  const sb=$('#sB');sb.classList.replace('live','done');sb.innerHTML='<svg class="i s12" viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></svg>Ran <span class="tag">cargo bench --bench scroll</span> 8.33 ms / frame<span class="r">41s</span>';
+  $('#termB').innerHTML='<svg class="i s12" viewBox="0 0 24 24" style="color:var(--add)"><path d="m5 12 5 5L20 7"/></svg>exit 0 · WSL · Ubuntu';
+  $('#liveWg').classList.remove('live');$('#lwT').textContent='Edited 1 file, ran 2 commands';
+  const done='<span class="tk d"><svg class="i" viewBox="0 0 24 24" style="width:9px;height:9px;stroke-width:3.5"><path d="m5 12 5 5L20 7"/></svg></span>';
+  $('#td4').className='d';$('#td4').innerHTML=done+'Benchmark against the baseline';$('#td5').className='l';$('#td5').innerHTML='<span class="tk"><span class="strike"><i></i><i></i><i></i><i></i></span></span>Run the Windows CI job';
+  $('#todoR').textContent='4 / 5';$('#lbT').textContent='Run the Windows CI job';$('#lbP').style.width='80%';$('#lbN').textContent='4/5';$('#rdP').textContent='4/5';$('#planG').textContent='4 of 5 done';
+  pulse('github');
+  $('#working').remove();
+  $('#after').innerHTML=`<p class="p" style="animation:arrive .2s both">Frame time for the 200-block chat went from 27.0 ms to <b>8.3 ms</b>, about 120 fps, with the cache holding at most 2,000 shaped blocks. I pushed <code>fix/scroll-jank</code>, and the Windows CI job is running now.</p>
+    <div class="cf" data-c="changed_files.rs"><div class="h"><svg class="i" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Edited 3 files<span class="r"><span class="add">+121</span> <span class="del">−13</span></span></div>
+      <div class="f"><span class="fi">RS</span>markdown.rs <small>src/ui</small><span class="r"><span class="add">+48</span> <span class="del">−9</span></span></div>
+      <div class="f"><span class="fi">RS</span>chat_view.rs <small>src/ui</small><span class="r"><span class="add">+12</span> <span class="del">−4</span></span></div>
+      <div class="f"><span class="fi t">RS</span>scroll_repro.rs <small>tests</small><span class="r"><span class="add">+61</span></span></div></div>
+    <div class="working" style="animation:arrive .2s both"><span class="strike lg"><i></i><i></i><i></i><i></i></span><b>Watching Windows CI</b><span class="r">github · run 4812</span></div>`;
+  scroll();await sleep(2600);if(g!==run)return;
+  /* 5 — queued message is sent; loop */
+  $('#queued').style.transition='opacity .2s';$('#queued').style.opacity='0';await sleep(220);if(g!==run)return;$('#queued').remove();
+  $('#after').insertAdjacentHTML('beforeend','<div class="you" style="animation:arrive .2s both">Also make sure the Linux build still passes</div>');scroll();
+  await sleep(4200);if(g===run)start();
+}
+addEventListener('resize',()=>{placeUl();drawWire()});
+document.fonts.ready.then(()=>{start();placeUl()});
+</script>
+</body>
+</html>
