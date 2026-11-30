@@ -437,6 +437,50 @@ pub fn name(height: f32, t: &Theme) -> AnyElement {
         .into_any_element()
 }
 
+/// TEMPORARY (mock review): the title bar's name in three treatments.
+pub fn title_variant(v: u8, t: &Theme) -> AnyElement {
+    match v {
+        // A caret after the name, as at a prompt.
+        1 => div()
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .child(name(15., t))
+            .child(div().w(px(2.)).h(px(14.)).rounded(px(1.)).bg(t.extra.mark_top))
+            .into_any_element(),
+        // A monogram tile, then the name.
+        2 => div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                div()
+                    .size(px(20.))
+                    .rounded(px(5.))
+                    .bg(t.extra.accent_fill)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .font_family(t.font_sans.clone())
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_size(px(12.))
+                    .text_color(t.extra.accent_fg)
+                    .child("K"),
+            )
+            .child(name(15., t))
+            .into_any_element(),
+        // The name over a short burgundy rule, as a reply's sections open.
+        3 => div()
+            .flex()
+            .flex_col()
+            .gap(px(3.))
+            .child(name(15., t))
+            .child(div().w(px(18.)).h(px(2.)).rounded(px(1.)).bg(t.extra.mark_top))
+            .into_any_element(),
+        _ => name(15., t),
+    }
+}
+
 /// The capitals' height, and how far their middle sits above the line's,
 /// as fractions of the type size.
 pub(crate) const WORD_CAP: f32 = 0.72;

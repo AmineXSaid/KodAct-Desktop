@@ -127,6 +127,18 @@ pub struct OpenFileChip {
     pub name: SharedString,
 }
 
+/// TEMPORARY (mock review, not to commit): which look to show, from
+/// `KODACT_VARIANT` (0 = today's).
+pub fn variant() -> u8 {
+    static V: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        std::env::var("KODACT_VARIANT")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    })
+}
+
 /// The Agents panel's jumper is open (a `ui_toggles` key).
 pub const AGENT_JUMPER: &str = "agent-list-open";
 

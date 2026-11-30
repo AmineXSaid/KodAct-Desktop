@@ -466,7 +466,7 @@ impl Workspace {
                                 .gap(t.space.sm)
                                 .pr(t.space.sm)
                                 .child(toggle)
-                                .child(super::kodact_mark::name(15., &t)),
+                                .child(super::kodact_mark::title_variant(super::variant(), &t)),
                         )
                     } else {
                         d.child(toggle)

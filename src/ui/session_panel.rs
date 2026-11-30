@@ -184,8 +184,16 @@ fn card(
     let st = state.clone();
     // The shared card (`theme::card`): its fill, hairline and radius; the
     // header row and the body carry the padding.
-    crate::theme::card(t)
-        .p(px(0.))
+    let v = super::variant();
+    let shell = if v == 3 {
+        // One sheet holds every section: a hairline between them.
+        div().border_t_1().border_color(t.colors.border)
+    } else {
+        crate::theme::card(t).p(px(0.))
+    };
+    shell
+        .when(v == 1 || v == 2, |d| d.shadow(t.elevation_grain()))
+        .overflow_hidden()
         .flex()
         .flex_col()
         .child(
@@ -197,7 +205,12 @@ fn card(
                 .h(t.size.row)
                 .px(t.space.md)
                 .cursor_pointer()
-                .rounded(t.radius.card)
+                .when(v == 2, |d| d.bg(t.extra.table_head))
+                .when(v == 1 && !folded, |d| {
+                    d.border_b_1().border_color(t.colors.border).mb(t.space.sm)
+                })
+                .when(v != 2, |d| d.rounded(t.radius.card))
+                .when(v == 2, |d| d.mb(t.space.sm))
                 .hover(move |d| d.bg(hover))
                 .text_size(t.text.body_sm)
                 .font_weight(FontWeight::SEMIBOLD)
@@ -427,13 +440,34 @@ fn used_card(
             .into_any_element();
     }
     let mut col = div().flex().flex_col();
-    if !u.skills.is_empty() {
+    let chip = |words: String, fg: Hsla, bg: Hsla| {
+        div()
+            .px(t.space.sm)
+            .py(px(2.))
+            .rounded(t.radius.pill)
+            .bg(bg)
+            .text_size(t.text.caption)
+            .text_color(fg)
+            .child(words)
+    };
+    if super::variant() == 3 && (!u.skills.is_empty() || !u.mcp.is_empty()) {
+        let mut chips = div().flex().flex_wrap().gap(t.space.xs).pt(t.space.xs);
+        for (name, n) in &u.skills {
+            let w = if *n > 1 { format!("{name} ×{n}") } else { name.clone() };
+            chips = chips.child(chip(w, t.colors.text, t.colors.hover));
+        }
+        for (server, n, _) in &u.mcp {
+            let w = if *n > 1 { format!("{server} ×{n}") } else { server.clone() };
+            chips = chips.child(chip(w, t.extra.code_inline_fg, t.extra.code_inline_bg));
+        }
+        col = col.child(chips);
+    } else if !u.skills.is_empty() {
         col = col.child(group_head(t, "Skills"));
         for (name, n) in &u.skills {
             col = col.child(row(t, "icons/scroll-text.svg", name.clone(), times(t, *n)));
         }
     }
-    if !u.mcp.is_empty() {
+    if !u.mcp.is_empty() && super::variant() != 3 {
         col = col.child(group_head(t, "MCP servers"));
         for (server, n, tools) in &u.mcp {
             let words = if tools.is_empty() {
@@ -888,15 +922,11 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) ->
         .iter()
         .find(|(b, _)| *b == s.thinking_budget)
         .map(|(_, l)| l.to_string());
-    let body = div()
-        .id("session-body")
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scroll()
+    let v = super::variant();
+    let cards = div()
         .flex()
         .flex_col()
-        .gap(t.space.md)
-        .p(t.space.md)
+        .gap(if v == 3 { px(0.) } else { t.space.md })
         .child(card(
             t,
             state,
@@ -954,6 +984,24 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) ->
             folded("Changes"),
             changed(t, state, &files, in_folder && !s.busy()),
         ));
+    let body = div()
+        .id("session-body")
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .p(t.space.md)
+        .child(if v == 3 {
+            // TEMPORARY variant 3: one lifted sheet.
+            crate::theme::card(t)
+                .p(px(0.))
+                .pt(px(0.))
+                .overflow_hidden()
+                .shadow(t.elevation_grain())
+                .child(cards)
+                .into_any_element()
+        } else {
+            cards.into_any_element()
+        });
     let closer = state.clone();
     div()
         .id("session-column")
