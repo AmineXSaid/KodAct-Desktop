@@ -342,6 +342,26 @@ fn environment(
             .into_any_element()
     };
     let runs_on = s.chat_remote(chat).map_or("This computer".to_string(), |r| r.target.label());
+    let folder_tip: SharedString = match folder {
+        Some(p) => format!("{} · move the chat to another project", p.name).into(),
+        None => "Move the chat to another project".into(),
+    };
+    // How far the branch is from its upstream, when the repository has been
+    // read for this project (`git_status.rs`): "↑2 ↓1", nothing when level.
+    let drift = s
+        .repo
+        .as_ref()
+        .filter(|(id, _)| *id == project)
+        .and_then(|(_, r)| r.as_ref().as_ref())
+        .map(|r| {
+            [(r.ahead, "↑"), (r.behind, "↓")]
+                .iter()
+                .filter(|(n, _)| *n > 0)
+                .map(|(n, sign)| format!("{sign}{n}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .filter(|d| !d.is_empty());
     let st = state.clone();
     div()
         .flex()
@@ -374,12 +394,11 @@ fn environment(
                 .font_family(t.font_mono.clone())
                 .text_size(t.text.caption)
                 .hover(move |d| d.text_color(hover))
-                .tooltip(|w, cx| {
-                    gpui::component::tooltip::Tooltip::new("Move the chat to another project")
-                        .build(w, cx)
+                .tooltip(move |w, cx| {
+                    gpui::component::tooltip::Tooltip::new(folder_tip.clone()).build(w, cx)
                 })
                 .child(text(folder.map_or("No folder: a plain chat".to_string(), |p| {
-                    p.name.to_string()
+                    home_short(&p.path)
                 })
                 .into()))
                 .on_click(move |ev, _, cx| {
@@ -401,10 +420,28 @@ fn environment(
                     .min_w_0()
                     .child(icon("icons/git-branch.svg", t.size.icon_xs, t.colors.text_subtle))
                     .child(text(s.branch.clone().into()))
+                    .children(drift.map(|d| {
+                        div()
+                            .flex_none()
+                            .text_color(t.colors.text_subtle)
+                            .child(d)
+                    }))
                     .into_any_element(),
             ))
         })
         .into_any_element()
+}
+
+/// A folder as the Environment card shows it: under your home as `~/…`.
+fn home_short(path: &std::path::Path) -> String {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    match home.map(std::path::PathBuf::from) {
+        Some(h) if path.starts_with(&h) && path != h => {
+            let rest = path.strip_prefix(&h).unwrap_or(path);
+            format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display())
+        }
+        _ => path.display().to_string(),
+    }
 }
 
 /// The thinking budgets offered: the model's default, none, then a few
@@ -1148,6 +1185,20 @@ pub fn context_readout(s: &AppState, chat: usize) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_folder_under_home_reads_from_the_tilde() {
+        let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else {
+            return;
+        };
+        let inside = home.join("src").join("kodact");
+        let sep = std::path::MAIN_SEPARATOR;
+        assert_eq!(super::home_short(&inside), format!("~{sep}src{sep}kodact"));
+        assert_eq!(super::home_short(&home), home.display().to_string());
+        let outside = std::path::Path::new("/opt/elsewhere");
+        assert_eq!(super::home_short(outside), "/opt/elsewhere");
+    }
+
     use super::*;
     use crate::state::ToolStatus;
 

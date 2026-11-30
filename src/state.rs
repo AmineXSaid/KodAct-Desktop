@@ -8905,6 +8905,13 @@ fix everything under 8, render it again to check, then tell me the scores before
             if let Some(chat) = self.current {
                 self.ask_context_usage(chat);
                 self.ask_mcp_status(chat);
+                // The Environment card says how far the branch is from its
+                // upstream: read the chat's repository once, off the UI
+                // thread, unless it is already read for that project.
+                let project = self.chats.iter().find(|c| c.id == chat).map(|c| c.project);
+                if let Some(id) = project.filter(|id| self.repo.as_ref().is_none_or(|(r, _)| r != id)) {
+                    self.load_repo(id, cx);
+                }
             }
         }
         cx.notify();
