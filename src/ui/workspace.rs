@@ -278,8 +278,7 @@ impl Workspace {
         }
     }
 
-    /// The open chat's name, heading the conversation under the title bar
-    /// (the bar keeps only the app and the window's controls); a click
+    /// The open chat's name, centred in the title bar (Signal); a click
     /// opens its menu under it.
     fn chat_header(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let t = cx.theme().clone();
@@ -293,14 +292,17 @@ impl Workspace {
         let state = self.state.clone();
         let title = div()
             .id("chat-title")
+            // Occludes the title bar's drag area (on Windows a click there
+            // would start a window move).
+            .occlude()
             .flex()
             .items_center()
             .gap(t.space.xs)
             .min_w_0()
             .h(t.size.control)
+            .max_w(t.size.column * 0.45)
             .pl(t.space.sm)
             .pr(t.space.xs)
-            .ml(-t.space.sm)
             .rounded(t.radius.button)
             .cursor_pointer()
             .text_size(t.text.body)
@@ -330,20 +332,7 @@ impl Workspace {
                 );
                 state.update(cx, |s, cx| s.chat_menu_from(id, at, cx));
             });
-        Some(
-            // From the chat's left edge, one control tall: the title, not
-            // a band of empty room.
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .h(t.size.control + t.space.sm)
-                .px(t.space.lg)
-                .border_b_1()
-                .border_color(t.colors.border)
-                .child(title)
-                .into_any_element(),
-        )
+        Some(title.into_any_element())
     }
 
     fn title_bar(
@@ -433,6 +422,53 @@ impl Workspace {
         };
         // A flat chrome: the component's own background is a gradient.
         let sidebar_open = s.sidebar_open;
+        // Everything you can do, a field to type in (Signal): the one way to
+        // the command palette from the bar, its key shown.
+        let commands = div()
+            .id("title-commands")
+            .occlude()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(t.space.sm)
+            .h(t.size.control)
+            .w(t.size.title_commands)
+            .pl(t.space.sm)
+            .pr(t.space.xs)
+            .rounded(t.radius.button)
+            .bg(t.colors.surface)
+            .border_1()
+            .border_color(t.colors.border)
+            .shadow(vec![t.top_light()])
+            .cursor_pointer()
+            .text_size(t.text.body_sm)
+            .text_color(t.colors.text_subtle)
+            .hover(move |st| st.border_color(t.extra.border_strong))
+            .child(icon("icons/search.svg", t.size.icon_sm, t.colors.text_subtle))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child("Commands, chats, models"),
+            )
+            .child(super::kbd(&t, super::shortcut("K")))
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleCommandPalette), cx));
+        let centred = self.chat_header(cx).map(|title| {
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left_0()
+                .right_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(title)
+        });
+        let s = self.state.read(cx);
         TitleBar::new().h(t.size.titlebar).bg(t.extra.chrome).child(
             div()
                 .relative()
@@ -442,6 +478,7 @@ impl Workspace {
                 .w_full()
                 .h_full()
                 .pr(t.space.sm)
+                .children(centred)
                 .map(|d| {
                     let toggle = button(
                         "toggle-sidebar",
@@ -565,13 +602,6 @@ impl Workspace {
                     )
                 })
                 .child(div().flex_1())
-                .children(super::tasks::render(
-                    &t,
-                    &self.state,
-                    window,
-                    frames.tasks,
-                    cx,
-                ))
                 .children(super::approvals::render(
                     &t,
                     &self.state,
@@ -579,6 +609,7 @@ impl Workspace {
                     frames.approvals,
                     cx,
                 ))
+                .child(commands)
                 // The Session column: where it runs, its context, its changes.
                 .when(chat_open, |d| {
                     d.child(
@@ -1537,7 +1568,6 @@ impl Render for Workspace {
                 .relative()
                 // Behind a chat the stage is plain, as the text wants it;
                 // the home screen's field follows only if you asked for it.
-                .children(self.chat_header(cx))
                 // Always there: the bar draws itself while open and as it leaves.
                 .child(self.find.clone())
                 .child(
@@ -1576,6 +1606,17 @@ impl Render for Workspace {
                                 .max_w(t.size.column)
                                 .child(self.composer.clone()),
                         ),
+                )
+                // This turn's tasks (Signal): a raised pill over the
+                // transcript's top-right corner, its list dropping from it.
+                .children(
+                    super::tasks::render(&t, &self.state, window, bar.tasks, cx).map(|pill| {
+                        div()
+                            .absolute()
+                            .top(t.space.md)
+                            .right(t.space.lg)
+                            .child(pill)
+                    }),
                 );
             // The Session column, between the chat and any pane, as Claude
             // Code's: environment, context and changes at a glance.

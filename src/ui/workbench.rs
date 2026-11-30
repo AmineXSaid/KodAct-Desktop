@@ -356,6 +356,8 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
         .unwrap_or(all_plans.len().saturating_sub(1));
     let plan = all_plans.get(plan_at).cloned();
     let todos = todos(v.messages);
+    // Heat only while the chat works: a task left in progress cools.
+    let hot = v.working;
     let closer = state.clone();
     // Live only while the chat is working: a task list or a sub-agent an
     // earlier turn left unfinished is history, not work going on.
@@ -501,6 +503,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                                         ToolStatus::Running => super::todo_card::TodoState::Active,
                                         _ => super::todo_card::TodoState::Pending,
                                     },
+                                    hot,
                                     format!("todo-{i}").into(),
                                     t,
                                 )))

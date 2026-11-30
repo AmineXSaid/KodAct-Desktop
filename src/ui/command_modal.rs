@@ -158,7 +158,7 @@ pub fn render(
             .py(t.space.md)
             .text_size(t.text.body_sm)
             .text_color(t.colors.text_muted)
-            .child(super::turning_logo(14., "command-modal-working"))
+            .child(super::activity::heat(t, 14., "command-modal-working"))
             .child(SharedString::from(format!("Running {}…", modal.command)))
             .into_any_element()
     } else if modal.is_error {
@@ -201,7 +201,7 @@ pub fn render(
                         .gap(t.space.xs)
                         .text_size(t.text.caption)
                         .text_color(t.colors.text_muted)
-                        .child(super::turning_logo(12., "command-modal-streaming"))
+                        .child(super::activity::heat(t, 12., "command-modal-streaming"))
                         .child("Receiving output…"),
                 )
             })

@@ -771,8 +771,9 @@ impl Render for ChatView {
                 next_msg,
                 Some(Message::TurnEnd { .. } | Message::Notice { .. })
             );
+            // The first item clears the tasks pill over the corner.
             let top_pad = if ix == 0 {
-                t.space.xl
+                t.space.xl + t.size.control
             } else if is_user {
                 t.space.lg
             } else {
@@ -978,12 +979,12 @@ fn working_line(
         .min_h(px(24.))
         .mt(px(4.))
         .text_size(t.text.body_sm)
-        // KodAct's cube turning in the theme's live colour, as on agent rows;
-        // the words say what kind of step it is.
-        .child(super::turning_logo_in(
+        // The strike mark in ember, as everywhere work is going on; the
+        // words say what kind of step it is.
+        .child(super::activity::heat(
+            t,
             f32::from(t.size.icon_sm),
             SharedString::from(format!("working-mark-{activity:?}")),
-            t.extra.live,
         ))
         .child(
             div()

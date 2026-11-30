@@ -3,12 +3,9 @@
 //! top-right corner: how many are running, and how many in all; open, it
 //! lists each with its status, and a click shows that row in the transcript.
 
-use std::time::Duration;
-
 use gpui::{
-    div, percentage, prelude::*, px, Animation, AnimationExt, AnyElement, Entity, SharedString,
-    Transformation,
-};
+    div, prelude::*, px, AnyElement, Entity, SharedString,
+    };
 
 use super::icon;
 use crate::state::{AppState, Block, Message, ToolKind, ToolStatus};
@@ -64,13 +61,7 @@ pub fn tasks(messages: &[Message]) -> Vec<Task> {
 
 pub(super) fn status_icon(status: ToolStatus, t: &Theme, key: SharedString) -> AnyElement {
     match status {
-        ToolStatus::Running => icon("icons/loader-circle.svg", t.size.icon_sm, t.extra.live)
-            .with_animation(
-                key,
-                Animation::new(Duration::from_millis(900)).repeat(),
-                |svg, d| svg.with_transformation(Transformation::rotate(percentage(d))),
-            )
-            .into_any_element(),
+        ToolStatus::Running => super::activity::heat(t, f32::from(t.size.icon_sm), key),
         ToolStatus::Done => {
             icon("icons/check.svg", t.size.icon_sm, t.colors.text_muted).into_any_element()
         }
@@ -172,18 +163,27 @@ pub fn render(
         return None;
     }
     let summary = summary(list.len(), running, failed, denied, stopped);
-    // A quiet title-bar button, never floating over the conversation.
+    // A raised pill over the transcript's corner (Signal): the strike mark
+    // while work runs, what the turn's tasks came to, and its list below.
+    let raised = t.extra.selected;
+    let lift = vec![t.top_light(), t.hairline_ring()]
+        .into_iter()
+        .chain(t.elevation_popover())
+        .collect::<Vec<_>>();
     let pill = div()
         .id("tasks-pill")
         .occlude()
         .flex()
         .items_center()
-        .gap(t.space.xs)
+        .gap(t.space.xs + px(2.))
         .h(t.size.control)
-        .px(t.space.sm)
-        .rounded(t.radius.button)
+        .pl(t.space.snug)
+        .pr(t.space.sm)
+        .rounded(t.radius.pill)
+        .bg(t.colors.surface)
+        .shadow(lift)
         .cursor_pointer()
-        .hover(move |d| d.bg(hover))
+        .hover(move |d| d.bg(raised))
         .text_size(t.text.caption)
         .text_color(if failed > 0 {
             t.extra.danger
@@ -259,7 +259,7 @@ pub fn render(
                 theme::popover(t).id("tasks-popover"),
                 window,
                 t,
-                t.size.titlebar + t.size.control,
+                t.size.titlebar + t.space.md + t.size.control,
                 None,
             )
             .occlude()

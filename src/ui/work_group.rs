@@ -476,10 +476,10 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
     };
     let header_icon: AnyElement = if let Some(c) = live_step {
         if crate::state::is_agent_tool(&c.target) {
-            super::turning_logo_in(
+            super::activity::heat(
+                t,
                 f32::from(t.size.icon_xs),
                 format!("work-turn-{chat}-{msg}-{start}"),
-                t.extra.live,
             )
         } else {
             super::tasks::status_icon(

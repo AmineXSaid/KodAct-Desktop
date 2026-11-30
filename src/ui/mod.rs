@@ -112,6 +112,7 @@ pub mod todo_card;
 pub mod versions;
 pub mod work_group;
 pub mod workbench;
+pub mod wiring;
 pub mod workspace;
 
 use gpui::{div, prelude::*, svg, App, Div, Hsla, Pixels, SharedString, Svg};
@@ -296,17 +297,6 @@ pub fn logo(size: f32) -> kodact_mark::Mark {
 #[allow(dead_code)]
 pub fn turning_logo(size: f32, id: impl Into<gpui::ElementId>) -> gpui::AnyElement {
     kodact_mark::working(size, id, None)
-}
-
-/// The working mark for work in progress in the conversation, retaining the
-/// high-contrast `./<` sprite palette with its 3D wave.
-pub fn turning_logo_in(
-    size: f32,
-    id: impl Into<gpui::ElementId>,
-    _color: gpui::Hsla,
-) -> gpui::AnyElement {
-    // Drawn a little larger than an icon so its three strokes read.
-    kodact_mark::working(size * 1.25, id, None)
 }
 
 /// Your avatar, drawn `size` px square at this screen's density.

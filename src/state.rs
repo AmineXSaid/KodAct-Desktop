@@ -12961,6 +12961,21 @@ fix everything under 8, render it again to check, then tell me the scores before
     /// `KODACT_DEMO=1`: replies are the scripted demo, no KodAct CLI needed.
     fn play_script(&mut self, id: usize, text: String, cx: &mut Context<Self>) {
         self.snapshot_memory(id);
+        // "goal: <condition>" sets a goal KodAct is working toward, so the
+        // goal's strip shows in screenshots (KodAct CLI sets real ones).
+        if let Some(i) = text.to_lowercase().find("goal:") {
+            let condition = text[i + "goal:".len()..].trim().to_string();
+            if !condition.is_empty() {
+                self.goals.insert(
+                    id,
+                    Goal {
+                        condition,
+                        status: GoalStatus::Working,
+                        reason: Some("Not met yet: the change isn't tested.".into()),
+                    },
+                );
+            }
+        }
         // A demo chat is named for what its reply does, as a model would
         // name it, not by the word that started the script.
         if let (Some(title), Some(c)) = (demo_title(&text), self.chat_mut(id)) {

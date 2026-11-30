@@ -75,10 +75,10 @@ pub fn render(
     let mark: AnyElement = if stalled {
         icon("icons/triangle-alert.svg", t.size.icon_xs, t.extra.warning).into_any_element()
     } else if running {
-        super::turning_logo_in(
+        super::activity::heat(
+            t,
             f32::from(t.size.icon_xs),
             SharedString::from(format!("agent-turn-{key}")),
-            t.extra.live,
         )
     } else if stopped {
         icon("icons/square.svg", t.size.icon_xs, t.colors.text_subtle).into_any_element()

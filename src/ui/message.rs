@@ -10,9 +10,8 @@
 use std::time::{Duration, SystemTime};
 
 use gpui::{
-    div, img, percentage, prelude::*, px, relative, Animation, AnimationExt, AnyElement,
-    ClipboardItem, Entity, FontWeight, ObjectFit, SharedString, Transformation,
-};
+    div, img, prelude::*, px, relative, Animation, AnimationExt, AnyElement,
+    ClipboardItem, Entity, FontWeight, ObjectFit, SharedString, };
 
 use super::icon;
 use super::markdown::{self, CopyContext};
@@ -1193,8 +1192,9 @@ fn thinking(
         .text_color(t.colors.text_muted)
         .hover(move |s| s.text_color(strong))
         .when(streaming, |d| {
-            d.child(super::turning_logo(
-                f32::from(t.size.icon_sm) * 1.15,
+            d.child(super::activity::heat(
+                t,
+                f32::from(t.size.icon_sm),
                 SharedString::from(format!("think-strike-{key}")),
             ))
         })
@@ -1294,13 +1294,7 @@ fn diff_lines(diff: &[crate::state::DiffLine], lang: &str, t: &Theme) -> gpui::D
 
 fn status_icon(status: ToolStatus, t: &Theme) -> AnyElement {
     match status {
-        ToolStatus::Running => icon("icons/loader-circle.svg", t.size.icon_sm, t.extra.live)
-            .with_animation(
-                "tool-running",
-                Animation::new(Duration::from_millis(900)).repeat(),
-                |svg, d| svg.with_transformation(Transformation::rotate(percentage(d))),
-            )
-            .into_any_element(),
+        ToolStatus::Running => super::activity::heat(t, f32::from(t.size.icon_sm), "tool-running"),
         ToolStatus::Done => {
             icon("icons/check.svg", t.size.icon_sm, t.colors.text_muted).into_any_element()
         }
@@ -2195,7 +2189,7 @@ fn tool(call: &ToolCall, b: usize, blocks: &[Block], cx: &ItemContext, t: &Theme
                 };
                 let key = format!("{}-{}", cx.chat, cx.index);
                 flash(
-                    div().child(super::todo_card::render(&list, &key, &cx.state, t)),
+                    div().child(super::todo_card::render(&list, cx.busy && cx.last, &key, &cx.state, t)),
                     b,
                     cx,
                     t,
@@ -2892,12 +2886,18 @@ fn permission(
         .py(t.space.md)
         .border_b_1()
         .border_color(t.colors.border)
-        .child(icon(glyph, t.size.icon_sm, t.colors.primary))
+        // It waits on you (Signal): the accent's breathing dot, then what
+        // it would do, in the accent.
+        .child(needs_dot(
+            SharedString::from(format!("perm-breathe-{}-{}-{b}", cx.chat, cx.index)),
+            t,
+        ))
+        .child(icon(glyph, t.size.icon_sm, t.extra.accent))
         .child(
             div()
                 .flex_none()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(t.colors.text_strong)
+                .text_color(t.extra.accent)
                 .child(verb),
         )
         .children(target.map(|path| {
@@ -3050,7 +3050,7 @@ fn permission(
         .gap(t.space.md)
         .px(t.space.lg)
         .pt(t.space.md)
-        .pb(t.space.lg)
+        .pb(t.space.md)
         // The question is the heading of what you answer.
         .child(
             div()
@@ -3082,12 +3082,20 @@ fn permission(
                 )
             },
         )
+        ;
+    // The answers on a tray of their own along the card's foot (Signal).
+    let actions = div()
         .child(
             div()
                 .flex()
                 .items_center()
                 .flex_wrap()
                 .gap(t.space.sm)
+                .px(t.space.lg)
+                .py(t.space.md)
+                .border_t_1()
+                .border_color(t.colors.border)
+                .bg(t.extra.inset)
                 // A plan: start on it (edits automatically, or each one
                 // asked), or keep planning; as KodAct for VS Code has it.
                 .when(is_plan, |d| {
@@ -3131,22 +3139,51 @@ fn permission(
                     )
                 }),
         );
-    // A lifted card: its lift and its one accent button say it waits on
-    // you; no coloured edge.
+    // A lifted card that waits on you (Signal): a rose edge and a soft halo
+    // of the accent's wash round it, its one accent button.
+    let mut lift = t.elevation_grain();
+    lift.push(gpui::BoxShadow {
+        color: t.extra.accent_soft,
+        offset: gpui::point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(4.),
+        inset: false,
+    });
     div()
         .flex()
         .flex_col()
         .overflow_hidden()
         .bg(t.colors.surface)
         .border_1()
-        .border_color(t.colors.border)
+        .border_color(t.extra.accent.opacity(0.5))
         .rounded(t.radius.card)
-        .shadow(t.elevation_grain())
+        .shadow(lift)
         .child(header)
         .children(subject)
         .children(more)
         .child(footer)
+        .child(actions)
         .into_any_element()
+}
+
+/// The accent's breathing dot: something waits on your answer.
+fn needs_dot(id: SharedString, t: &Theme) -> AnyElement {
+    let dot = div()
+        .flex_none()
+        .size(px(7.))
+        .rounded_full()
+        .bg(t.extra.accent);
+    if super::motion::reduced_motion() {
+        return dot.into_any_element();
+    }
+    dot.with_animation(
+        id,
+        Animation::new(Duration::from_millis(1600))
+            .repeat()
+            .with_easing(gpui::ease_in_out),
+        |d, k| d.opacity(0.45 + 0.55 * (1. - (k * 2. - 1.).abs())),
+    )
+    .into_any_element()
 }
 
 /// A path as the card's header shows it: its last three parts (the file

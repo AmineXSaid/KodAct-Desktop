@@ -44,30 +44,34 @@ pub fn render(t: &Theme, state: &Entity<AppState>, goal: &Goal, busy: bool) -> A
             .line_clamp(2)
             .child(format!("{lead}{r}"))
     });
+    // A tab on the box's top edge (Signal): a step in from its sides, open
+    // at its foot, so the goal reads as part of what you write.
     div()
         .flex()
         .flex_col()
         .gap(t.space.xs)
-        .mb(t.space.sm)
+        .mx(t.space.md)
         .px(t.space.md)
         .py(t.space.sm)
-        .bg(t.extra.inset)
+        .bg(t.colors.surface)
+        .shadow(vec![t.top_light()])
         .border_1()
+        .border_b_0()
         .border_color(t.colors.border)
-        .rounded(t.radius.card)
+        .rounded_t(t.radius.card)
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap(t.space.sm)
-                .child(icon("icons/target.svg", t.size.icon_sm, fg))
+                .child(icon("icons/target.svg", t.size.icon_sm, t.colors.text_subtle))
                 .child(
                     div()
                         .flex_none()
                         .text_size(t.text.caption)
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(t.colors.text_muted)
-                        .child("Goal"),
+                        .font_family(t.font_mono.clone())
+                        .text_color(t.colors.text_subtle)
+                        .child("/goal"),
                 )
                 .child(
                     div()
@@ -78,7 +82,22 @@ pub fn render(t: &Theme, state: &Entity<AppState>, goal: &Goal, busy: bool) -> A
                         .text_color(t.colors.text_strong)
                         .child(goal.condition.clone()),
                 )
-                .child(theme::pill(t, bg, fg, label).flex_none())
+                // Working, while the chat works: the strike mark and the
+                // words, as every live thing; otherwise its state's pill.
+                .child(if goal.status == GoalStatus::Working && busy {
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(t.space.xs + gpui::px(2.))
+                        .text_size(t.text.caption)
+                        .text_color(t.colors.text_muted)
+                        .child(super::activity::heat(t, f32::from(t.size.icon_xs), "goal-heat"))
+                        .child(label)
+                        .into_any_element()
+                } else {
+                    theme::pill(t, bg, fg, label).flex_none().into_any_element()
+                })
                 .child(action),
         )
         .children(check)

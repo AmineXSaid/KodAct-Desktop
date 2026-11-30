@@ -144,8 +144,13 @@ pub fn render(files: &[Changed], open: bool, cx: &ItemContext, t: &Theme) -> Any
         .border_1()
         .border_color(t.colors.border)
         .rounded(t.radius.card)
+        .shadow(vec![t.top_light()])
+        // What the turn did, and the whole change's size (Signal).
         .child(
             div()
+                .flex()
+                .items_center()
+                .gap(t.space.sm)
                 .px(t.space.md)
                 .py(t.space.sm + gpui::px(2.))
                 .border_b_1()
@@ -153,7 +158,9 @@ pub fn render(files: &[Changed], open: bool, cx: &ItemContext, t: &Theme) -> Any
                 .text_size(t.text.body_sm)
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(t.colors.text_strong)
-                .child(header),
+                .child(super::icon("icons/pencil.svg", t.size.icon_sm, t.colors.text_muted))
+                .child(div().flex_1().min_w_0().child(header))
+                .child(counts(adds, dels, t)),
         )
         .child(div().flex().flex_col().py(t.space.xs).children(rows))
         .when(n > FIRST, |d| {

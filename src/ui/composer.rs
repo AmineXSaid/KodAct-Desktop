@@ -799,6 +799,8 @@ impl Render for Composer {
                 .frame(self.state.read(cx).picker_open.then_some(()), out, window);
         let s = self.state.read(cx);
         let (busy, mode, picker_open) = (s.busy(), s.mode, s.picker_open);
+        // While the chat works its box carries the heat along its edge.
+        let working = busy;
         let model_menu = model_frame.map(|(_, leaving)| {
             super::model_menu::render(
                 &t,
@@ -836,12 +838,22 @@ impl Render for Composer {
         });
 
         let pending = super::attachments::pending(&t, &state, cx);
+        let has_goal = {
+            let s = self.state.read(cx);
+            s.current.is_some_and(|c| {
+                s.goals
+                    .get(&c)
+                    .is_some_and(|g| g.status != crate::state::GoalStatus::Cleared)
+            })
+        };
         let queued_dock = {
             let s = self.state.read(cx);
             s.chat().and_then(|c| {
                 let list = s.queued.get(&c.id).filter(|q| !q.is_empty())?;
                 let collapsed = s.ui_toggles.contains("queued-collapsed");
-                Some(super::queued::render(&t, &state, c.id, list, collapsed))
+                Some(super::queued::render(
+                    &t, &state, c.id, list, collapsed, has_goal,
+                ))
             })
         };
         let goal = {
@@ -1264,18 +1276,22 @@ impl Render for Composer {
                     .flex()
                     .flex_col()
                     .children(goal)
-                    .children(queued_dock.map(|q| div().mb(px(6.)).child(q)))
+                    .children(queued_dock)
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .bg(t.extra.composer_bg)
                             .border_1()
-                            .border_color(tint.map(|c| c.opacity(0.55)).unwrap_or(if focused {
-                                t.extra.border_strong
+                            .border_color(if working {
+                                t.extra.live.opacity(0.45)
                             } else {
-                                t.extra.composer_edge
-                            }))
+                                tint.map(|c| c.opacity(0.55)).unwrap_or(if focused {
+                                    t.extra.border_strong
+                                } else {
+                                    t.extra.composer_edge
+                                })
+                            })
                             .rounded(t.size.composer_radius)
                             .shadow(t.elevation_grain())
                             // Files dropped anywhere on the box are attached.

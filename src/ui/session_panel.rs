@@ -6,9 +6,10 @@
 //! - **Context**: how full the window is, a bar in a colour per part, and
 //!   each part in tokens and per cent (KodAct CLI's own count,
 //!   `get_context_usage`); the tools, memory files and skills behind them.
-//! - **Used in this chat**: the skills it called, the MCP servers it used
-//!   (and which of their tools), and its sub-agents, each a click from its
-//!   run in the Agents view.
+//! - **Used in this chat**: what the chat is wired to (`wiring.rs`): the
+//!   model, the shell, the skills it called, the MCP servers it used (their
+//!   tools in the tooltip) and its sub-agents, each a click from its run in
+//!   the Agents view; whatever is in use right now glows, a pulse on its wire.
 //! - **Changes**: what the chat changed, file by file, with Create PR.
 //!
 //! Each card's header names it with an icon and, folded, says its gist at
@@ -87,12 +88,6 @@ struct Used {
     skills: Vec<(String, usize)>,
     mcp: Vec<(String, usize, Vec<String>)>,
     agents: Vec<(String, usize)>,
-}
-
-impl Used {
-    fn is_empty(&self) -> bool {
-        self.skills.is_empty() && self.mcp.is_empty() && self.agents.is_empty()
-    }
 }
 
 /// Count `name` in `list`, adding it on first sight (order of first use).
@@ -193,6 +188,8 @@ fn card(
     };
     shell
         .when(v == 1 || v == 2, |d| d.shadow(t.elevation_grain()))
+        // Signal's depth: light along the card's top edge.
+        .when(v == 0, |d| d.shadow(vec![t.top_light()]))
         .overflow_hidden()
         .flex()
         .flex_col()
@@ -397,133 +394,180 @@ fn thinking(t: &Theme, state: &Entity<AppState>, s: &AppState) -> AnyElement {
         .into_any_element()
 }
 
-/// A small heading inside a card, over a group of rows.
-fn group_head(t: &Theme, words: &'static str) -> gpui::Div {
-    div()
-        .pt(t.space.sm)
-        .pb(px(2.))
-        .text_size(t.text.caption)
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(t.colors.text_muted)
-        .child(words)
-}
+/// The most nodes the wiring draws before it sums up the rest.
+const WIRED: usize = 8;
 
-/// "×3" at a row's end, when something was used more than once.
-fn times(t: &Theme, n: usize) -> Option<AnyElement> {
-    (n > 1).then(|| {
-        div()
-            .flex_none()
-            .px(px(6.))
-            .rounded(t.radius.pill)
-            .bg(t.colors.hover)
-            .text_size(t.text.caption)
-            .text_color(t.colors.text_muted)
-            .child(format!("×{n}"))
-            .into_any_element()
-    })
-}
-
-/// What the chat used: its skills, MCP servers (and their tools), and
-/// sub-agents. A sub-agent's row opens its run in the Agents view.
+/// What the chat is wired to (`wiring.rs`): the model, the shell, each MCP
+/// server and skill it called, and its sub-agents, each glowing while it is
+/// in use; an agent's node opens its run in the Agents view.
 fn used_card(
     t: &Theme,
     state: &Entity<AppState>,
+    s: &AppState,
+    c: &crate::state::Chat,
     u: &Used,
     runs: Option<&Vec<crate::state::AgentRun>>,
 ) -> AnyElement {
+    use super::wiring::{Kind, Node};
     let runs = runs.filter(|r| !r.is_empty());
-    if u.is_empty() && runs.is_none() {
+    let busy = matches!(
+        s.status(c),
+        crate::state::ChatStatus::Working | crate::state::ChatStatus::NeedsYou
+    );
+    // What runs right now: the newest reply's calls still running.
+    let running: Vec<&crate::state::ToolCall> = if busy {
+        c.messages
+            .iter()
+            .rev()
+            .find_map(|m| match m {
+                Message::Assistant { blocks } => Some(blocks),
+                _ => None,
+            })
+            .map(|blocks| {
+                blocks
+                    .iter()
+                    .filter_map(|b| match b {
+                        Block::Tool(call) if call.status == ToolStatus::Running => Some(call),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        vec![]
+    };
+    let shell_runs = c
+        .messages
+        .iter()
+        .filter_map(|m| match m {
+            Message::Assistant { blocks } => Some(blocks),
+            _ => None,
+        })
+        .flatten()
+        .filter(|b| matches!(b, Block::Tool(call) if call.kind == ToolKind::Bash))
+        .count();
+    let mut nodes: Vec<Node> = vec![];
+    if let Some(p) = s.active_profile() {
+        nodes.push(Node {
+            kind: Kind::Model,
+            name: p.display().to_string().into(),
+            count: 0,
+            // The model works whenever the chat does.
+            hot: busy,
+            tip: None,
+            on_click: None,
+        });
+    }
+    if shell_runs > 0 {
+        // Where its commands run: the remote's name, or this computer.
+        let place = s.chat_remote(c.id).map(|r| r.target.label());
+        nodes.push(Node {
+            kind: Kind::Shell,
+            name: match &place {
+                Some(p) => format!("bash · {p}").into(),
+                None => "bash".into(),
+            },
+            count: shell_runs,
+            hot: running.iter().any(|call| call.kind == ToolKind::Bash),
+            tip: Some(
+                format!("Runs on {}", place.unwrap_or_else(|| "this computer".into())).into(),
+            ),
+            on_click: None,
+        });
+    }
+    for (server, n, tools) in &u.mcp {
+        let hot = running.iter().any(|call| {
+            call.target
+                .strip_prefix("mcp__")
+                .and_then(|rest| rest.split("__").next())
+                .is_some_and(|raw| server_name(raw) == *server)
+        });
+        nodes.push(Node {
+            kind: Kind::Mcp,
+            name: server.clone().into(),
+            count: *n,
+            hot,
+            tip: (!tools.is_empty()).then(|| SharedString::from(tools.join(", "))),
+            on_click: None,
+        });
+    }
+    for (name, n) in &u.skills {
+        let hot = running
+            .iter()
+            .any(|call| call.target.strip_prefix("skill ") == Some(name.as_str()));
+        nodes.push(Node {
+            kind: Kind::Skill,
+            name: name.clone().into(),
+            count: *n,
+            hot,
+            tip: None,
+            on_click: None,
+        });
+    }
+    match runs {
+        Some(runs) => {
+            for r in runs {
+                let (st, id) = (state.clone(), r.id.clone());
+                let words = if r.task.is_empty() {
+                    r.kind.clone()
+                } else {
+                    r.task.clone()
+                };
+                nodes.push(Node {
+                    kind: Kind::Agent,
+                    name: words.into(),
+                    count: 0,
+                    hot: r.ended.is_none(),
+                    tip: Some("Open its run in Agents".into()),
+                    on_click: Some(Box::new(move |cx: &mut gpui::App| {
+                        st.update(cx, |s, cx| s.select_agent(&id, cx))
+                    })),
+                });
+            }
+        }
+        None => {
+            for (task, n) in &u.agents {
+                nodes.push(Node {
+                    kind: Kind::Agent,
+                    name: task.clone().into(),
+                    count: *n,
+                    hot: false,
+                    tip: None,
+                    on_click: None,
+                });
+            }
+        }
+    }
+    if nodes.is_empty() {
         return div()
             .text_size(t.text.body_sm)
             .text_color(t.colors.text_muted)
             .child("Skills, MCP tools and sub-agents this chat calls show here.")
             .into_any_element();
     }
-    let mut col = div().flex().flex_col();
-    let chip = |words: String, fg: Hsla, bg: Hsla| {
-        div()
-            .px(t.space.sm)
-            .py(px(2.))
-            .rounded(t.radius.pill)
-            .bg(bg)
-            .text_size(t.text.caption)
-            .text_color(fg)
-            .child(words)
-    };
-    if super::variant() == 3 && (!u.skills.is_empty() || !u.mcp.is_empty()) {
-        let mut chips = div().flex().flex_wrap().gap(t.space.xs).pt(t.space.xs);
-        for (name, n) in &u.skills {
-            let w = if *n > 1 { format!("{name} ×{n}") } else { name.clone() };
-            chips = chips.child(chip(w, t.colors.text, t.colors.hover));
-        }
-        for (server, n, _) in &u.mcp {
-            let w = if *n > 1 { format!("{server} ×{n}") } else { server.clone() };
-            chips = chips.child(chip(w, t.extra.code_inline_fg, t.extra.code_inline_bg));
-        }
-        col = col.child(chips);
-    } else if !u.skills.is_empty() {
-        col = col.child(group_head(t, "Skills"));
-        for (name, n) in &u.skills {
-            col = col.child(row(t, "icons/scroll-text.svg", name.clone(), times(t, *n)));
-        }
+    // Past what fits, the rest summed up as one node (the hot ones kept).
+    if nodes.len() > WIRED {
+        nodes.sort_by_key(|n| !n.hot);
+        let rest = nodes.split_off(WIRED - 1);
+        nodes.push(Node {
+            kind: Kind::More,
+            name: format!("{} more", rest.len()).into(),
+            count: 0,
+            hot: false,
+            tip: Some(
+                rest.iter()
+                    .map(|n| n.name.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+                    .into(),
+            ),
+            on_click: None,
+        });
     }
-    if !u.mcp.is_empty() && super::variant() != 3 {
-        col = col.child(group_head(t, "MCP servers"));
-        for (server, n, tools) in &u.mcp {
-            let words = if tools.is_empty() {
-                server.clone()
-            } else {
-                format!("{server} · {}", tools.join(", "))
-            };
-            col = col.child(row(t, "icons/plug.svg", words, times(t, *n)));
-        }
-    }
-    match runs {
-        // Each run as the Agents view knows it: its kind, its task, how it went.
-        Some(runs) => {
-            col = col.child(group_head(t, "Agents"));
-            for (i, r) in runs.iter().enumerate() {
-                let (glyph, tint) = if r.ended.is_none() {
-                    ("icons/loader-circle.svg", t.extra.thought)
-                } else if r.failed {
-                    ("icons/circle-x.svg", t.extra.danger)
-                } else if r.stopped {
-                    ("icons/circle-slash.svg", t.colors.text_muted)
-                } else {
-                    ("icons/circle-check.svg", t.extra.success)
-                };
-                let (st, id) = (state.clone(), r.id.clone());
-                let hover = t.colors.hover;
-                let words = if r.task.is_empty() {
-                    r.kind.clone()
-                } else {
-                    format!("{} · {}", r.kind, r.task)
-                };
-                col = col.child(
-                    row(t, "icons/boxes.svg", words, Some(icon(glyph, t.size.icon_xs, tint).into_any_element()))
-                        .id(SharedString::from(format!("session-agent-{i}")))
-                        .px(px(4.))
-                        .mx(px(-4.))
-                        .rounded(t.radius.button)
-                        .cursor_pointer()
-                        .hover(move |d| d.bg(hover))
-                        .tooltip(|w, cx| {
-                            gpui::component::tooltip::Tooltip::new("Open its run in Agents").build(w, cx)
-                        })
-                        .on_click(move |_, _, cx| st.update(cx, |s, cx| s.select_agent(&id, cx))),
-                );
-            }
-        }
-        // A chat from before this run: the transcript's sub-agent calls.
-        None if !u.agents.is_empty() => {
-            col = col.child(group_head(t, "Agents"));
-            for (task, n) in &u.agents {
-                col = col.child(row(t, "icons/boxes.svg", task.clone(), times(t, *n)));
-            }
-        }
-        None => {}
-    }
-    col.into_any_element()
+    div()
+        .pt(t.space.xs)
+        .child(super::wiring::render(t, nodes, busy, &c.id.to_string()))
+        .into_any_element()
 }
 
 /// The gist of what a chat used: "2 skills · 1 server · 3 agents".
@@ -972,7 +1016,7 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) ->
             ("icons/layers.svg", "Used in this chat"),
             used_gist(&did, agents),
             folded("Used in this chat"),
-            used_card(t, state, &did, runs),
+            used_card(t, state, s, c, &did, runs),
         ))
         .child(card(
             t,

@@ -1,7 +1,8 @@
 //! The status bar at the foot of the window, as in VS Code: the remote
 //! indicator leftmost (`remote_menu.rs`; its quick pick opens above it),
-//! then the project's branch, and the terminal's button on the right (the
-//! model is in the composer).
+//! then the project's branch; on the right the endpoint in use and how fast
+//! it last answered, and the terminal's button with its key (the model is
+//! chosen in the composer).
 
 use gpui::{div, prelude::*, px, AnyElement, Entity};
 
@@ -16,6 +17,36 @@ pub fn render(
     t: &Theme,
 ) -> AnyElement {
     let (hover, open) = (t.colors.hover, s.terminal_open);
+    // The endpoint in use, and its last check's round trip, toned as the
+    // model window tones it (never red: a failed one says so in words).
+    let endpoint = s.active_profile().map(|p| {
+        let (check, _) = crate::health::pair_check(&p.model, s.health.get(&p.name));
+        let (dot, ping): (gpui::Hsla, Option<String>) = match check {
+            crate::health::Check::Answered { ms, .. } => (
+                match crate::health::ping_tone(ms) {
+                    crate::health::Tone::Fast => t.extra.success,
+                    crate::health::Tone::Fair => t.colors.text_subtle,
+                    crate::health::Tone::Slow => t.extra.warning,
+                },
+                Some(crate::health::ping_text(ms)),
+            ),
+            crate::health::Check::Failed { .. } | crate::health::Check::Unreachable { .. } => {
+                (t.extra.danger, Some("not answering".into()))
+            }
+            _ => (t.colors.text_subtle, None),
+        };
+        let words = match ping {
+            Some(p_) => format!("{} · {p_}", p.display()),
+            None => p.display().to_string(),
+        };
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(t.space.xs + px(2.))
+            .child(div().size(px(6.)).rounded_full().bg(dot))
+            .child(words)
+    });
     div()
         .relative()
         .flex_none()
@@ -42,27 +73,32 @@ pub fn render(
             )
         })
         .child(div().flex_1())
+        .children(endpoint)
         .child(
             div()
                 .id("status-terminal")
                 .mr(t.space.sm)
-                .size(t.size.statusbar - px(4.))
+                .h(t.size.statusbar - px(4.))
+                .px(t.space.sm)
                 .flex()
                 .items_center()
-                .justify_center()
+                .gap(t.space.xs + px(2.))
                 .rounded(t.radius.small)
                 .cursor_pointer()
                 .when(open, |d| d.bg(hover))
                 .hover(move |d| d.bg(hover))
+                .when(open, |d| d.text_color(t.colors.text))
                 .child(icon(
                     "icons/terminal.svg",
-                    t.size.icon_sm,
+                    t.size.icon_xs,
                     if open {
                         t.colors.text
                     } else {
                         t.colors.text_muted
                     },
                 ))
+                .child("Terminal")
+                .child(super::kbd(t, super::shortcut("`")))
                 .tooltip(move |w, cx| {
                     gpui::component::tooltip::Tooltip::new(if open {
                         "Hide the terminal (Ctrl+`)"

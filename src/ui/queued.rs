@@ -18,6 +18,8 @@ pub fn render(
     chat: usize,
     queued: &[Queued],
     collapsed: bool,
+    // Under the goal's tab: square at the top, so the two stack as one.
+    under_tab: bool,
 ) -> AnyElement {
     if queued.is_empty() {
         return div().into_any_element();
@@ -98,14 +100,16 @@ pub fn render(
             t.colors.text_subtle,
         ));
 
+    // A tray on the box's top edge (Signal), a step in from its sides and a
+    // shade under the box, open at its foot.
     div()
-        .w_full()
         .flex_none()
-        .bg(t.colors.surface)
+        .mx(t.space.md)
+        .bg(t.extra.sunk)
         .border_1()
+        .border_b_0()
         .border_color(t.colors.border)
-        .rounded(t.radius.card)
-        .shadow(t.elevation_grain())
+        .when(!under_tab, |d| d.rounded_t(t.radius.card))
         .overflow_hidden()
         .child(header)
         .when(!collapsed, |d| {

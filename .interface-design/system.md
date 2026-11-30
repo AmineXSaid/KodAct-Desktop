@@ -8,7 +8,7 @@
 
 **Personality:** calmly smooth: a warm editorial workspace, confident and unhurried, closer to a printed quarterly than a dashboard (after the Anchor style reference).
 
-**Foundation:** KodAct burgundy on neutral greys (after Postman's, for easy reading). By day: the window and sidebar #efefef, the session #f7f7f7, cards white; type #212121, secondary #616161. At night, near black and lit where you read: the sidebar, title bar and side panel #121212, the session #1a1a1a, cards #232323, the selected row #2c2c2c; type white, body #e6e4e1, secondary #b0b0b0. One colour, burgundy: #7a1f3d (#e0889f at night, where it is a line, a dot, the mark or text) for the mark and a waiting dot; as a fill (Send, Save, Allow) it is #7a1f3d, deeper at night (#a8324f) under a white label, and the Act of the wordmark; its wash is #f3dde3 (#3a1a24 at night). Links (underlined), focus, selection, switches that are on, all other buttons and work in progress are ink: #1a1816 (#edeae6 at night). Errors are a brick red, #b82a1a (#ff8a7a at night), held apart from the burgundy. Everything else is neutral; colour otherwise only for meaning (modes, status).
+**Foundation:** KodAct burgundy on neutral greys (after Postman's, for easy reading). By day: the window and sidebar #efefef, the session #f7f7f7, cards white; type #212121, secondary #616161. At night, near black and lit where you read: the sidebar, title bar and side panel #121212, the session #1a1a1a, cards #232323, the selected row #2c2c2c; type white, body #e6e4e1, secondary #b0b0b0. One colour, burgundy: #7a1f3d (#e0889f at night, where it is a line, a dot, the mark or text) for the mark and a waiting dot; as a fill (Send, Save, Allow) it is #7a1f3d, deeper at night (#a8324f) under a white label, and the Act of the wordmark; its wash is #f3dde3 (#3a1a24 at night). Links (underlined), focus, selection, switches that are on and all other buttons are ink: #1a1816 (#edeae6 at night). Work in progress is heat, and only it: ember #9a520f (#e9a35c at night), the strike mark flashing toward white-hot as a blow lands; finished work cools to ink. Errors are a brick red, #b82a1a (#ff8a7a at night), held apart from the burgundy. Everything else is neutral; colour otherwise only for meaning (modes, status).
 
 **Depth:** nearly flat. Hairlines inside cards; the session and the user's message lift on paper grain (three 1px shadows at 6/4/1% ink); popovers and the permission card a touch more.
 
@@ -81,19 +81,19 @@ The cream stack: the title bar and the sidebar share the canvas, the session ste
 
 | Token | Light | L | Dark | L | Role |
 |---|---|---|---|---|---|
-| `chrome` | `#efefef` | 0.952 | `#121212` | 0.182 | the title bar |
-| `pane` | `#efefef` | 0.952 | `#121212` | 0.182 | the sidebar |
-| `stage` | `#f7f7f7` | 0.976 | `#1a1a1a` | 0.218 | the session: chat, welcome, Rules, Projects |
-| `surface` | `#ffffff` | 1.000 | `#232323` | 0.256 | cards, the composer, popovers |
-| `panel` | `#ffffff` | 1.000 | `#121212` | 0.182 | every right-side surface: side bar, Session column, file view |
-| `selected` | `#f7f7f7` | 0.976 | `#2c2c2c` | 0.293 | the selected sidebar row |
+| `chrome` | `#efefef` | 0.952 | `#0c0c0d` | 0.155 | the title bar |
+| `pane` | `#efefef` | 0.952 | `#0c0c0d` | 0.155 | the sidebar |
+| `stage` | `#f7f7f7` | 0.976 | `#121214` | 0.183 | the session: chat, welcome, Rules, Projects |
+| `surface` | `#ffffff` | 1.000 | `#1a1a1d` | 0.219 | cards, the composer, popovers |
+| `panel` | `#ffffff` | 1.000 | `#0c0c0d` | 0.155 | every right-side surface: side bar, Session column, file view |
+| `selected` | `#f7f7f7` | 0.976 | `#202024` | 0.245 | the selected sidebar row |
 
 ### Theme
 One look, Calmly smooth, in light and dark (`window.json` keeps the mode). Every face is Anthropic Sans: Text for every word (interface, replies, code, the terminal, diagrams), Display for the large lines (`fonts.rs`). It passes `palette_check.rs` in both modes.
 
 | | Light | Dark |
 |---|---|---|
-| Canvas / session / accent | `#efefef` / `#f7f7f7` / `#7a1f3d` | `#121212` / `#1a1a1a` / `#e0889f` |
+| Canvas / session / accent | `#efefef` / `#f7f7f7` / `#7a1f3d` | `#0c0c0d` / `#121214` / `#e0889f` |
 
 Faces (UI / display / code / replies): Anthropic Sans Text / Anthropic Sans Display / Anthropic Sans Text / Anthropic Sans Text. Corners button · card · field · composer · pressed: 8 · 12 · 12 · 16 · pill. Row · title bar · chat: 30 · 36 · 14.
 
@@ -124,33 +124,33 @@ Contrast is the WCAG ratio of text on `stage`, of a colour on `surface`, or of w
 
 | Token | Light | Contrast | Dark | Contrast | Role |
 |---|---|---|---|---|---|
-| `text_strong` | `#212121` | 15.0:1 | `#ffffff` | 17.4:1 | headings, names |
-| `text` | `#262626` | 14.1:1 | `#f0f0f0` | 15.3:1 | body text |
-| `text_body` | `#333333` | 11.8:1 | `#e6e4e1` | 13.7:1 | secondary prose |
-| `text_muted` | `#616161` | 5.8:1 | `#b0b0b0` | 8.0:1 | labels, captions, icons |
-| `text_subtle` | `#8f8f8f` | 3.0:1 | `#858585` | 4.7:1 | placeholders and disabled only |
+| `text_strong` | `#212121` | 15.0:1 | `#ffffff` | 18.7:1 | headings, names |
+| `text` | `#262626` | 14.1:1 | `#f0f0f0` | 16.4:1 | body text |
+| `text_body` | `#333333` | 11.8:1 | `#e6e4e1` | 14.7:1 | secondary prose |
+| `text_muted` | `#616161` | 5.8:1 | `#b0b0b0` | 8.6:1 | labels, captions, icons |
+| `text_subtle` | `#8f8f8f` | 3.0:1 | `#858585` | 5.1:1 | placeholders and disabled only |
 | `border` | `#000000 @ 12.0%` | 1.3:1 | `#ffffff @ 10.0%` | 1.3:1 | hairlines |
-| `border_strong` | `#d4d4d4` | 1.5:1 | `#4d4d4d` | 1.9:1 | outlined buttons, a switch at rest |
-| `primary` | `#1a1816` | 17.7:1 | `#edeae6` | 13.1:1 | links, selected text, the focus edge |
-| `accent` | `#7a1f3d` | 10.0:1 | `#e0889f` | 6.1:1 | the mark, accent dots and lines (lifted at night) |
+| `border_strong` | `#d4d4d4` | 1.5:1 | `#4d4d4d` | 2.1:1 | outlined buttons, a switch at rest |
+| `primary` | `#1a1816` | 17.7:1 | `#edeae6` | 14.5:1 | links, selected text, the focus edge |
+| `accent` | `#7a1f3d` | 10.0:1 | `#e0889f` | 6.8:1 | the mark, accent dots and lines (lifted at night) |
 | `accent_fill` | `#7a1f3d` | 10.0:1 | `#a8324f` | 6.5:1 | send, Save, the new-chat mark: the burgundy as a fill (deeper at night, white label) |
 | `fill` | `#7a1f3d` | 10.0:1 | `#a8324f` | 6.5:1 | filled buttons: ink on paper, paper on charcoal |
-| `toggle_on` | `#1a1816` | 17.7:1 | `#edeae6` | 13.1:1 | a switch that is on |
-| `mark_top` | `#7a1f3d` | 9.4:1 | `#e0889f` | 6.8:1 | KodAct's mark, both strokes (`ui/kodact_mark.rs`) |
+| `toggle_on` | `#1a1816` | 17.7:1 | `#edeae6` | 14.5:1 | a switch that is on |
+| `mark_top` | `#7a1f3d` | 9.4:1 | `#e0889f` | 7.3:1 | KodAct's mark, both strokes (`ui/kodact_mark.rs`) |
 | `page_ink` | `#7a1f3d` | 10.0:1 | `#7a1f3d` | 10.0:1 | marks drawn on a design page, on their halo (`ui/design_marks.rs`) |
-| `mark_heat_white` | `#fff6f8` | 1.0:1 | `#fff6f8` | 16.4:1 | the mark at its brightest as it arrives (onboarding); never at rest |
-| `mark_heat` | `#e0889f` | 2.4:1 | `#e0889f` | 6.8:1 | the mark's bright signal as it settles, and a push's flare |
-| `mark_heat_ember` | `#7a1f3d` | 9.4:1 | `#7a1f3d` | 1.7:1 | the mark's deep burgundy as it settles |
+| `mark_heat_white` | `#fff6f8` | 1.0:1 | `#fff6f8` | 17.6:1 | the mark at its brightest as it arrives (onboarding); never at rest |
+| `mark_heat` | `#e0889f` | 2.4:1 | `#e0889f` | 7.3:1 | the mark's bright signal as it settles, and a push's flare |
+| `mark_heat_ember` | `#7a1f3d` | 9.4:1 | `#7a1f3d` | 1.9:1 | the mark's deep burgundy as it settles |
 | `mark_heat_iron` | `#2a0d17` | 16.8:1 | `#2a0d17` | 1.0:1 | the mark near dark, last before its own colour |
 | `fill_danger` | `#b82a1a` | 6.2:1 | `#ff8a7a` | 8.6:1 | destructive confirms |
-| `success` | `#3f6b4b` | 6.1:1 | `#8fbf9b` | 7.6:1 | done, passed |
-| `danger` | `#b82a1a` | 6.2:1 | `#ff8a7a` | 6.9:1 | failed, errors |
-| `warning` | `#8a5600` | 6.2:1 | `#ffc85a` | 10.2:1 | needs you |
+| `success` | `#3f6b4b` | 6.1:1 | `#8fbf9b` | 8.3:1 | done, passed |
+| `danger` | `#b82a1a` | 6.2:1 | `#ff8a7a` | 7.6:1 | failed, errors |
+| `warning` | `#8a5600` | 6.2:1 | `#ffc85a` | 11.3:1 | needs you |
 | `memory` | `#75591a` | 5.6:1 | `#e5c77a` | 8.5:1 | memory and rules, on its tint |
-| `skill` | `#5a44c0` | 6.9:1 | `#b4a2ff` | 7.1:1 | a skill named in the composer, bold |
-| `mode_auto` | `#6247c7` | 6.5:1 | `#a08cf2` | 5.6:1 | Auto mode |
-| `mode_plan` | `#1f75cb` | 4.7:1 | `#428fdc` | 4.6:1 | Plan mode |
-| `mode_bypass` | `#a32c12` | 7.2:1 | `#ec5941` | 4.5:1 | Bypass permissions |
+| `skill` | `#5a44c0` | 6.9:1 | `#b4a2ff` | 7.9:1 | a skill named in the composer, bold |
+| `mode_auto` | `#6247c7` | 6.5:1 | `#a08cf2` | 6.2:1 | Auto mode |
+| `mode_plan` | `#1f75cb` | 4.7:1 | `#428fdc` | 5.1:1 | Plan mode |
+| `mode_bypass` | `#a32c12` | 7.2:1 | `#ec5941` | 5.0:1 | Bypass permissions |
 
 ### Contrast floors
 - Meaningful text: 4.5:1 on every surface and hover wash.
@@ -229,6 +229,7 @@ One family; every control takes keyboard focus (a `primary` edge shows for the k
 | A black night | Dark mode goes from charcoal to black, as a reading surface beside the new accents: the session #0e0e0e, the sidebar and title bar #161616, cards #1f1f1f, wells #0a0a0a, the selected row #262626, the terminal #121212, your message #261d21. Each step stays at least 0.036 apart in OKLab lightness; type, muted type and every accent keep AA on every ground. | 2026-11-28 |
 | Postman's greys | The warm paper and the blue-black obsidian give way to plain neutral greys, after Postman's, so everything reads easily: by day #efefef / #f7f7f7 / white, at night #212121 / #282828 / #303030 with white type and #b0b0b0 secondary (a touch brighter than Postman's #a6a6a6, to keep AA on hovered and selected rows). Burgundy stays the one colour. | 2026-11-20 |
 | KodAct burgundy | One colour replaces turquoise and peach: burgundy for the mark (`./<`), Send, filled buttons and the decision in front of you, and a lighter burgundy for links, focus, selection and switches. The Windows icon and the brand SVG carry the same burgundy; the startup film and the onboarding orbit are gone, and the working mark types, runs and clears `./<` like a line at a prompt. | 2026-11-20 |
+| Signal: work is heat | Work in progress takes one colour of its own, the ember (`extra.ember`, `live`), held at least 25 degrees of hue from the burgundy and readable as text on every surface. The strike mark (`activity.rs`) replaces every spinner and the turning `./<` wherever something runs: the working line, a chat in the sidebar, a task, a todo, an agent, a running step, a slash command. The heat rail's working node breathes in an ember halo and flashes white-hot at the top of each breath; done work cools to ink. The `./<` mark stays the brand at rest. | 2026-11-30 |
 | Burgundy, and ink for the rest | The accent is `#7a1f3d` (`#e0889f` at night) and keeps only the main action, the mark and a waiting dot. Links (underlined), focus, selection and switches become ink, so burgundy is the only colour on screen; errors move to a brick red held at least 25 degrees of hue away from it. Every right-side panel shares one header (44px), one background (`panel`) and one chrome (`ui/panel_chrome.rs`). | 2026-11-23 |
 | One panel choreography | Opening, the side panel's width slides in (slow, 280ms) and its content rises 8px and fades in 40ms behind it; closing, the content fades first (fast, 120ms) and then the width closes (base, 200ms). A file opened from the Files tab is pushed in 24px from the right over the list, which dims back; going back reverses it. A tab switch cross-fades with a 6px shift toward the tab, under an ink underline that slides between tabs. Moving the panel below the chat slides it up into its share. Full screen has no shimmer bar. Reduced motion keeps every end state with no movement. | 2026-11-23 |
 | A neutral wash for the open row | The accent stays for the action; the open chat and the open screen lift by a grey wash. | 2026-10-23 |

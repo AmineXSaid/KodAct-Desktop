@@ -138,7 +138,7 @@ fn surfaces_stack_like_paper_on_paper() {
 }
 
 /// One colour: the accent and the mark are KodAct's burgundy; links, focus
-/// and switches are ink, and so is live work.
+/// and switches are ink. Live work alone is heat: the ember.
 #[test]
 fn each_theme_has_one_colour() {
     let hue = |c: Hsla| {
@@ -187,8 +187,29 @@ fn each_theme_has_one_colour() {
                 let chroma = oklab(rgba(c)).1;
                 assert!(chroma <= 0.02, "{mode}: {name} has colour ({chroma:.3})");
             }
-            let chroma = oklab(rgba(x.live)).1;
-            assert!(chroma <= 0.02, "{mode}: live work has colour ({chroma:.3})");
+            // Work is heat: live work is the ember, a warm orange held well
+            // apart from the burgundy, and it reads as text where it runs.
+            assert_eq!(
+                x.live.to_rgb(),
+                x.ember.to_rgb(),
+                "{mode}: live work is not the ember"
+            );
+            let h = (hue(x.ember) + 360.) % 360.;
+            assert!(
+                (40. ..=80.).contains(&h),
+                "{mode}: the ember's hue is {h:.0}°, not ember"
+            );
+            let d = (hue(x.ember) - hue(x.accent) + 540.) % 360. - 180.;
+            assert!(
+                d.abs() >= 25.,
+                "{mode}: the ember is only {d:.0}° from the accent"
+            );
+            for g in [x.stage, x.pane, t.colors.surface] {
+                assert!(
+                    contrast(x.ember, g) >= AA_TEXT,
+                    "{mode}: the ember on a surface"
+                );
+            }
         }
         // The accent holds a UI part's 3:1 on the session and on a card,
         // and its label reads on it.

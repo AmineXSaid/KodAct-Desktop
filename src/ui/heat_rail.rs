@@ -3,7 +3,9 @@
 //! shares (the working line, the endpoint badges): ember while it works,
 //! ink once done, danger when it failed, warning when it was stopped.
 //! While the run is live the line itself glows ember, as metal still hot
-//! from the strike; when the run ends it cools to a hairline.
+//! from the strike, and the working node breathes in a halo of its heat,
+//! flashing white-hot at the top of each breath; when the run ends it
+//! cools to a hairline.
 
 use gpui::{div, prelude::*, px, Animation, AnimationExt, AnyElement, ElementId, Hsla};
 
@@ -62,6 +64,18 @@ pub fn gutter(
     let x = (WIDE - 1.) / 2.;
     let stroke = || div().absolute().left(px(x)).w(px(1.)).bg(line);
     let color = node.color(t);
+    let white = t.extra.white_hot;
+    // A working node sits in a halo of its own heat.
+    const HALO: f32 = 14.;
+    let halo = (node == Node::Working).then(|| {
+        div()
+            .absolute()
+            .top(px(centre - HALO / 2.))
+            .left(px((WIDE - HALO) / 2.))
+            .size(px(HALO))
+            .rounded_full()
+            .bg(t.extra.ember_wash)
+    });
     let dot = div()
         .absolute()
         .top(px(centre - DOT / 2.))
@@ -79,9 +93,12 @@ pub fn gutter(
                 .repeat()
                 .with_easing(gpui::ease_in_out),
             move |d, k| {
-                // Glows and settles, as an ember breathing.
-                let glow = 0.55 + 0.45 * (1. - (2. * k - 1.).abs());
-                d.bg(color.opacity(glow))
+                // Glows and settles, as an ember breathing; at the top of
+                // the breath it flashes toward white heat.
+                let peak = 1. - (2. * k - 1.).abs();
+                let glow = 0.55 + 0.45 * peak;
+                let hot = ((peak - 0.7) / 0.3).clamp(0., 1.) * 0.6;
+                d.bg(super::activity::blend(color, white, hot).opacity(glow))
             },
         )
         .into_any_element()
@@ -95,6 +112,7 @@ pub fn gutter(
         .self_stretch()
         .when(!first, |d| d.child(stroke().top_0().h(px(centre))))
         .when(!last, |d| d.child(stroke().top(px(centre)).bottom_0()))
+        .children(halo)
         .child(dot)
         .into_any_element()
 }

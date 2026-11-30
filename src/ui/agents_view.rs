@@ -9,9 +9,8 @@
 use std::time::{Duration, Instant};
 
 use gpui::{
-    div, percentage, prelude::*, px, relative, Animation, AnimationExt, AnyElement, Entity,
-    FontWeight, Hsla, SharedString, Transformation,
-};
+    div, prelude::*, px, relative, AnyElement, Entity,
+    FontWeight, SharedString, };
 
 use super::icon;
 use super::markdown::{self, CopyContext, Look};
@@ -69,16 +68,6 @@ fn stop_button(
         .child(label.to_string())
 }
 
-fn spinner(size: gpui::Pixels, color: Hsla, key: String) -> AnyElement {
-    icon("icons/loader-circle.svg", size, color)
-        .with_animation(
-            SharedString::from(key),
-            Animation::new(Duration::from_millis(900)).repeat(),
-            |svg, d| svg.with_transformation(Transformation::rotate(percentage(d))),
-        )
-        .into_any_element()
-}
-
 /// An agent's status as an icon (the strip, the jumper, the footer).
 pub fn status_icon(status: ToolStatus, t: &Theme, size: gpui::Pixels, key: String) -> AnyElement {
     run_status_icon(status, t, size, key)
@@ -86,7 +75,7 @@ pub fn status_icon(status: ToolStatus, t: &Theme, size: gpui::Pixels, key: Strin
 
 fn run_status_icon(status: ToolStatus, t: &Theme, size: gpui::Pixels, key: String) -> AnyElement {
     match status {
-        ToolStatus::Running => spinner(size, t.extra.live, key),
+        ToolStatus::Running => super::activity::heat(t, f32::from(size), key),
         ToolStatus::Failed => div()
             .size(size)
             .flex_none()
@@ -1302,9 +1291,9 @@ fn render_step(
     };
 
     let left_icon = if running {
-        spinner(
-            t.size.icon_sm,
-            t.colors.primary,
+        super::activity::heat(
+            t,
+            f32::from(t.size.icon_sm),
             format!("agent-{}-step-spin-{step_idx}", run.id),
         )
     } else if failed {

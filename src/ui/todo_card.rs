@@ -134,20 +134,33 @@ pub fn slot(blocks: &[Block], b: usize) -> Option<usize> {
 
 /// A task's mark, the same in the reply's card and the side panel's Plan:
 /// done, a small solid disc with a check reversed out of it (quiet ink, not
-/// a colour); in progress, KodAct's working mark; to do, a thin ring.
-pub fn mark(state: TodoState, key: SharedString, t: &Theme) -> AnyElement {
+/// a colour); in progress, the strike mark in ember while the chat works
+/// (cooled to ink once it stops); to do, a thin ring.
+pub fn mark(state: TodoState, hot: bool, key: SharedString, t: &Theme) -> AnyElement {
     let size = t.size.icon_sm;
     match state {
         TodoState::Done => icon("icons/circle-check.svg", size, t.colors.text_muted).into_any_element(),
-        TodoState::Active => super::turning_logo(f32::from(size), key),
+        TodoState::Active if hot => super::activity::heat(t, f32::from(size), key),
+        TodoState::Active => super::activity::cooled(t, f32::from(size)),
         TodoState::Pending => icon("icons/circle.svg", size, t.colors.text_subtle).into_any_element(),
     }
 }
 
 /// The card and its live bar for `list`; `key` names its animations.
-pub fn render(list: &TodoList, key: &str, state: &Entity<AppState>, t: &Theme) -> AnyElement {
+pub fn render(
+    list: &TodoList,
+    hot: bool,
+    key: &str,
+    state: &Entity<AppState>,
+    t: &Theme,
+) -> AnyElement {
     let rows = list.items.iter().enumerate().map(|(i, todo)| {
-        let mark = mark(todo.state, SharedString::from(format!("todo-run-{key}-{i}")), t);
+        let mark = mark(
+            todo.state,
+            hot,
+            SharedString::from(format!("todo-run-{key}-{i}")),
+            t,
+        );
         let (fg, weight) = match todo.state {
             TodoState::Done => (t.colors.text_muted, FontWeight::NORMAL),
             TodoState::Active => (t.colors.text_strong, FontWeight::MEDIUM),
@@ -169,16 +182,23 @@ pub fn render(list: &TodoList, key: &str, state: &Entity<AppState>, t: &Theme) -
                     .child(todo.text.clone()),
             )
     });
-    let card = div()
-        .rounded(t.radius.card)
-        .border_1()
-        .border_color(t.colors.border)
-        .bg(t.colors.surface)
+    // Its name and how far it has come, over the list (Signal).
+    let head = div()
+        .flex()
+        .items_center()
+        .text_size(t.text.caption)
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(t.colors.text_subtle)
+        .child(div().flex_1().child("Plan"))
+        .child(format!("{} / {}", list.done(), list.total()));
+    let list_rows = div()
         .px(t.space.md)
-        .py(t.space.snug)
+        .pt(t.space.snug)
+        .pb(t.space.sm)
         .flex()
         .flex_col()
         .gap(t.space.xs)
+        .child(head)
         .when(list.items.is_empty(), |d| {
             d.child(
                 div()
@@ -188,10 +208,35 @@ pub fn render(list: &TodoList, key: &str, state: &Entity<AppState>, t: &Theme) -
             )
         })
         .children(rows);
+    let card = list_rows;
 
     let all_done = list.total() > 0 && list.done() == list.total();
     let hover = t.colors.hover;
     let opener = state.clone();
+    // How far along, as a short bar in the heat (ink once all done).
+    const TRACK: f32 = 60.;
+    let part = if list.total() == 0 {
+        0.
+    } else {
+        list.done() as f32 / list.total() as f32
+    };
+    let progress = div()
+        .flex_none()
+        .w(px(TRACK))
+        .h(px(3.))
+        .rounded(t.radius.pill)
+        .bg(t.colors.border)
+        .child(
+            div()
+                .h_full()
+                .w(px(TRACK * part))
+                .rounded(t.radius.pill)
+                .bg(if all_done || !hot {
+                    t.colors.text_muted
+                } else {
+                    t.extra.live
+                }),
+        );
     let bar = div()
         .id(SharedString::from(format!("todo-bar-{key}")))
         .role(gpui::accesskit::Role::Button)
@@ -201,10 +246,10 @@ pub fn render(list: &TodoList, key: &str, state: &Entity<AppState>, t: &Theme) -
             list.count()
         )))
         .tab_index(0)
-        .mt(t.space.xs)
-        .px(t.space.xs)
-        .py(t.space.xs)
-        .rounded(t.radius.button)
+        .px(t.space.md)
+        .py(t.space.sm)
+        .border_t_1()
+        .border_color(t.colors.border)
         .flex()
         .items_center()
         .gap(t.space.sm)
@@ -213,15 +258,17 @@ pub fn render(list: &TodoList, key: &str, state: &Entity<AppState>, t: &Theme) -
         .on_click(move |_, _, cx| {
             opener.update(cx, |s, cx| s.show_panel(crate::state::PanelTab::Plan, cx));
         })
-        .child(icon(
-            "icons/ellipsis.svg",
-            t.size.icon_sm,
-            if all_done {
-                t.extra.success
-            } else {
-                t.colors.primary
-            },
-        ))
+        .child(if all_done {
+            icon("icons/circle-check.svg", t.size.icon_sm, t.colors.text_muted).into_any_element()
+        } else if !hot {
+            super::activity::cooled(t, f32::from(t.size.icon_sm))
+        } else {
+            super::activity::heat(
+                t,
+                f32::from(t.size.icon_sm),
+                SharedString::from(format!("todo-bar-heat-{key}")),
+            )
+        })
         .child(
             div()
                 .flex_1()
@@ -230,9 +277,15 @@ pub fn render(list: &TodoList, key: &str, state: &Entity<AppState>, t: &Theme) -
                 .whitespace_nowrap()
                 .text_ellipsis()
                 .text_size(t.text.body_sm)
-                .text_color(t.colors.text_muted)
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(if all_done {
+                    t.colors.text_muted
+                } else {
+                    t.colors.text_strong
+                })
                 .child(list.summary()),
         )
+        .child(progress)
         .child(
             div()
                 .flex_none()
@@ -245,7 +298,14 @@ pub fn render(list: &TodoList, key: &str, state: &Entity<AppState>, t: &Theme) -
             t.size.icon_xs,
             t.colors.text_subtle,
         ));
+    // One card: the list, and its live bar along the foot (Signal).
     div()
+        .rounded(t.radius.card)
+        .border_1()
+        .border_color(t.colors.border)
+        .bg(t.colors.surface)
+        .shadow(vec![t.top_light()])
+        .overflow_hidden()
         .flex()
         .flex_col()
         .child(card)

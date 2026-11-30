@@ -150,7 +150,7 @@ impl Look {
         // `#edeae6` at night), as are all other buttons and work in progress.
         if dark {
             t(
-                0x121212, 0x1a1a1a, 0x232323, 0x0f0f0f, 0xe0889f, 0xffffff, 0x3a1a24, 0xedeae6,
+                0x0c0c0d, 0x121214, 0x1a1a1d, 0x08080a, 0xe0889f, 0xffffff, 0x3a1a24, 0xedeae6,
                 0xffffff, 0xe0889f,
             )
         } else {
@@ -288,7 +288,7 @@ impl Theme {
         (self.extra.chrome, self.extra.pane, self.colors.sidebar) =
             (c(k.canvas), c(k.canvas), c(k.canvas));
         (self.extra.stage, self.colors.canvas) = (c(k.stage), c(k.stage));
-        self.extra.selected = c(if self.is_dark { 0x2c2c2c } else { k.stage });
+        self.extra.selected = c(if self.is_dark { 0x202024 } else { k.stage });
         self.colors.surface = c(k.card);
         self.extra.panel = if self.is_dark { c(k.canvas) } else { c(k.card) };
         self.extra.sunk = c(k.sunk);
@@ -296,9 +296,9 @@ impl Theme {
         self.extra.accent_fg = c(k.accent_fg);
         self.extra.accent_soft = c(k.accent_soft);
         self.extra.toggle_on = c(k.link);
-        // Live activity is quiet ink: colour stays for the action and
-        // for links. Agents carry no colour of their own.
-        (self.extra.live, self.extra.agent) = (self.colors.text_muted, None);
+        // Work is heat (Signal): what runs right now glows ember; done work
+        // cools to ink. Agents carry no colour of their own.
+        (self.extra.live, self.extra.agent) = (self.extra.ember, None);
         self.extra.mark_top = c(k.mark_top);
         self.extra.page_ink = c(look.tint(false).accent);
         self.colors.primary = c(k.link);
@@ -361,9 +361,9 @@ impl Theme {
         Self::base(
             true,
             Colors {
-                canvas: rgb(0x1a1a1a).into(),
-                surface: rgb(0x232323).into(),
-                sidebar: rgb(0x121212).into(),
+                canvas: rgb(0x121214).into(),
+                surface: rgb(0x1a1a1d).into(),
+                sidebar: rgb(0x0c0c0d).into(),
                 text: rgb(0xf0f0f0).into(),
                 text_strong: rgb(0xffffff).into(),
                 // A breath under white, so long replies don't glow on the
@@ -468,10 +468,11 @@ impl Theme {
     }
 
     /// What lifts a card or the session off the canvas: paper grain (three
-    /// hairline shadows under 4px of blur and 6% ink).
+    /// hairline shadows under 4px of blur and 6% ink), and along its top a
+    /// 1px highlight, as light catching an edge (Signal's depth).
     pub fn elevation_grain(&self) -> Vec<BoxShadow> {
         let d = self.is_dark;
-        [(1., 0.06, 0.35), (2., 0.04, 0.2), (4., 0.01, 0.1)]
+        let mut out: Vec<BoxShadow> = [(1., 0.06, 0.35), (2., 0.04, 0.2), (4., 0.01, 0.1)]
             .into_iter()
             .map(|(y, light, dark)| BoxShadow {
                 color: ink(if d { dark } else { light }),
@@ -480,7 +481,33 @@ impl Theme {
                 spread_radius: px(0.),
                 inset: false,
             })
-            .collect()
+            .collect();
+        out.push(self.top_light());
+        out
+    }
+
+    /// A hairline drawn round a raised surface as a shadow, so it takes no
+    /// layout and sits under its corners.
+    pub fn hairline_ring(&self) -> BoxShadow {
+        BoxShadow {
+            color: self.colors.border,
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(0.),
+            spread_radius: px(1.),
+            inset: false,
+        }
+    }
+
+    /// The 1px highlight along a raised surface's top edge: light catching
+    /// it. Faint white at night; on white paper by day it is the paper.
+    pub fn top_light(&self) -> BoxShadow {
+        BoxShadow {
+            color: hsla(0., 0., 1., if self.is_dark { 0.05 } else { 0.9 }),
+            offset: point(px(0.), px(1.)),
+            blur_radius: px(0.),
+            spread_radius: px(0.),
+            inset: true,
+        }
     }
 }
 
@@ -553,6 +580,12 @@ pub struct ExtraColors {
     // mark, an agent at work): the accent, except where a theme gives
     // live activity its own colour (Premium: the link's blue).
     pub live: Hsla,
+    // Heat (Signal): work in progress is ember, and only that; a blow
+    // landing flashes toward `white_hot`; `ember_wash` is the halo round a
+    // working node. Finished work cools to ink. `live` is the ember.
+    pub ember: Hsla,
+    pub ember_wash: Hsla,
+    pub white_hot: Hsla,
     // Sub-agents' own mark (their kind in the Agents panel): the theme's
     // spread of colours, except where a theme gives agents one (Premium:
     // quiet grey, no colour of their own).
@@ -623,15 +656,15 @@ impl ExtraColors {
                 diff_add: hsla(135. / 360., 0.27, 0.65, 0.12),
                 diff_del: hsla(12. / 360., 0.73, 0.68, 0.12),
                 scrim: ink(0.60),
-                selected: rgb(0x2c2c2c).into(),
-                // Black night, lit where you read: the sidebar, title bar
-                // and side panel the deepest (#121212), the session a step
-                // up (#1a1a1a), cards a step above that (#232323), as paper
-                // stacks by day.
-                chrome: rgb(0x121212).into(),
-                pane: rgb(0x121212).into(),
-                stage: rgb(0x1a1a1a).into(),
-                panel: rgb(0x121212).into(),
+                selected: rgb(0x202024).into(),
+                // Graphite night (Signal), lit where you read: the sidebar,
+                // title bar and side panel the deepest (#0c0c0d), the session
+                // a step up (#121214), cards a step above that (#1a1a1d), each
+                // a breath cool, as paper stacks by day.
+                chrome: rgb(0x0c0c0d).into(),
+                pane: rgb(0x0c0c0d).into(),
+                stage: rgb(0x121214).into(),
+                panel: rgb(0x0c0c0d).into(),
                 // The filled action is paper on ink, as ink on paper in light.
                 // The filled action is the burgundy, lifted for the night,
                 // under a dark label.
@@ -652,9 +685,12 @@ impl ExtraColors {
                 mark_heat_ember: rgb(0x7a1f3d).into(),
                 mark_heat_iron: rgb(0x2a0d17).into(),
                 border_strong: rgb(0x4d4d4d).into(),
-                sunk: rgb(0x0f0f0f).into(),
+                sunk: rgb(0x08080a).into(),
                 toggle_on: rgb(0xedeae6).into(),
                 live: rgb(0xb0b0b0).into(),
+                ember: rgb(0xe9a35c).into(),
+                ember_wash: hsla(31. / 360., 0.77, 0.64, 0.16),
+                white_hot: rgb(0xfff3e6).into(),
                 agent: None,
                 memory: rgb(0xe5c77a).into(),
                 memory_tint: rgb(0x332b19).into(),
@@ -663,11 +699,11 @@ impl ExtraColors {
                 // session, a card or a callout, never mixed with its ground.
                 code_inline_bg: rgb(0x26303a).into(),
                 wash: 0.09,
-                table_head: rgb(0x2c2c2c).into(),
-                composer_bg: rgb(0x1a1a1a).into(),
-                composer_edge: rgb(0x3a3a3a).into(),
+                table_head: rgb(0x202024).into(),
+                composer_bg: rgb(0x1a1a1d).into(),
+                composer_edge: rgb(0x303036).into(),
                 reply_link: rgb(0xeb9cb0).into(),
-                user_bubble: rgb(0x2e2327).into(),
+                user_bubble: rgb(0x261d21).into(),
                 thought: rgb(0x7cc0f5).into(),
                 nudge: rgb(0xffc85a).into(),
                 mode_edit: rgb(0x2da160).into(),
@@ -740,6 +776,9 @@ impl ExtraColors {
                 sunk: rgb(0xf2f2f2).into(),
                 toggle_on: rgb(0x1a1816).into(),
                 live: rgb(0x616161).into(),
+                ember: rgb(0x9a520f).into(),
+                ember_wash: hsla(29. / 360., 0.82, 0.33, 0.12),
+                white_hot: rgb(0xf0a04a).into(),
                 agent: None,
                 memory: rgb(0x75591a).into(),
                 memory_tint: rgb(0xf6ecd2).into(),
@@ -813,7 +852,7 @@ impl TerminalColors {
     fn for_mode(is_dark: bool) -> Self {
         if is_dark {
             Self {
-                background: rgb(0x121212).into(),
+                background: rgb(0x0c0c0d).into(),
                 foreground: rgb(0xebebeb).into(),
                 muted: rgb(0x999999).into(),
                 divider: hsla(0., 0., 1., 0.09),
@@ -1000,6 +1039,7 @@ pub struct Sizes {
     pub mark_home: Pixels, // 44: the mark beside the home screen's greeting
     // The right side's shared chrome (`ui/panel_chrome.rs`). Type: a panel's
     // title 14 semibold, toolbar labels 12 medium, body 13.
+    pub title_commands: Pixels, // 240: the title bar's commands field
     pub panel_header: Pixels,  // 44: every right-side panel's title row
     pub panel_toolbar: Pixels, // 36: the file view's second row
     pub panel_footer: Pixels,  // 32: the file view's status line
@@ -1089,6 +1129,7 @@ impl Default for Sizes {
             edge_fade: px(40.),
             home_heading: px(36.),
             mark_home: px(44.),
+            title_commands: px(240.),
             panel_header: px(44.),
             panel_toolbar: px(36.),
             panel_footer: px(32.),
@@ -1127,10 +1168,12 @@ pub fn app_root(t: &Theme) -> Div {
 /// White card on canvas: hairline border, 12px radius, no shadow.
 /// A selected row (a chat, a section, a project).
 pub fn selected<E: Styled>(t: &Theme, e: E) -> E {
-    // A neutral wash, as Claude Code marks the open row: the accent stays
+    // Raised a step (Signal): the selected ground, light along its top edge
+    // and a hairline round it, as a card lifts. Neutral: the accent stays
     // for the action.
     e.font_weight(FontWeight::MEDIUM)
-        .bg(t.colors.border.opacity(0.7))
+        .bg(t.extra.selected)
+        .shadow(vec![t.top_light(), t.hairline_ring()])
 }
 
 pub fn card(t: &Theme) -> Div {

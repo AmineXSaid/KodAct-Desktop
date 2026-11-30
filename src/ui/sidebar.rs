@@ -527,7 +527,11 @@ impl Render for Sidebar {
                                     ),
                             )
                         } else {
-                            d.child(
+                            // First, its state (Signal): the strike mark while
+                            // it works, a breathing dot when it needs you, a
+                            // faint ring at rest, so a glance down the list
+                            // reads what is live.
+                            d.child(status_mark(status, id, &t)).child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
@@ -538,43 +542,7 @@ impl Render for Sidebar {
                                         d.font_weight(FontWeight::SEMIBOLD)
                                             .text_color(t.colors.text_strong)
                                     })
-                                    // Working, as Claude marks it: a band of
-                                    // light runs along the title.
-                                    .map(|d| {
-                                        if status == ChatStatus::Working {
-                                            let (title, theme) = (c.title.to_string(), t.clone());
-                                            d.with_animation(
-                                                ("chat-shine", id),
-                                                Animation::new(Duration::from_millis(2200))
-                                                    .repeat(),
-                                                move |d, k| {
-                                                    d.child(super::chat_view::shimmer(
-                                                        &title,
-                                                        -0.3 + k * 1.6,
-                                                        &theme,
-                                                    ))
-                                                },
-                                            )
-                                            .into_any_element()
-                                        } else {
-                                            d.child(c.title.clone()).into_any_element()
-                                        }
-                                    }),
-                            )
-                            // At the row's end, only when there is something to
-                            // say: working, waiting on you,
-                            // unread, or an error. Hover shows the actions there.
-                            .when(
-                                !matches!(status, ChatStatus::Idle | ChatStatus::Working),
-                                |d| {
-                                    d.child(
-                                        div()
-                                            .flex_none()
-                                            .group_hover("row", |st| st.invisible())
-                                            .when(menu_open, |d| d.invisible())
-                                            .child(status_mark(status, id, &t)),
-                                    )
-                                },
+                                    .child(c.title.clone()),
                             )
                             // At rest, a chat that works in a project shows a
                             // quiet folder (its project in the tooltip), so the
@@ -602,9 +570,10 @@ impl Render for Sidebar {
                                     )
                                 },
                             )
-                            // At rest, how long ago it last moved ("2m", "9h",
-                            // "3d"), quiet at the row's end.
-                            .when(status == ChatStatus::Idle && !pinned, |d| {
+                            // How long ago it last moved ("now", "2m", "9h",
+                            // "3d"), quiet at the row's end; hover shows the
+                            // actions there.
+                            .when(!pinned, |d| {
                                 d.child(
                                     div()
                                         .flex_none()
@@ -867,47 +836,8 @@ impl Render for Sidebar {
                     .px(t.space.sm)
                     .pt(t.space.xs)
                     .pb(t.space.sm)
-                    // Search, as Claude Code's sidebar opens with it: a
-                    // field that opens the palette over the window.
-                    .child(
-                        div()
-                            .id("sidebar-search")
-                            .role(gpui::accesskit::Role::Button)
-                            .aria_label("Search files, chats and commands")
-                            .flex()
-                            .items_center()
-                            .gap(t.space.sm)
-                            .h(t.size.row + px(2.))
-                            .px(t.space.sm)
-                            .mb(t.space.sm)
-                            .rounded(t.radius.field)
-                            .border_1()
-                            .border_color(t.colors.border)
-                            .bg(t.extra.sunk)
-                            .cursor_pointer()
-                            .text_size(t.text.body)
-                            .text_color(t.colors.text_muted)
-                            .hover(move |d| d.border_color(t.extra.border_strong))
-                            .child(
-                                div()
-                                    .w(t.size.icon_lg)
-                                    .flex_none()
-                                    .flex()
-                                    .justify_center()
-                                    .child(icon(
-                                        "icons/search.svg",
-                                        t.size.icon,
-                                        t.colors.text_muted,
-                                    )),
-                            )
-                            .child(div().flex_1().min_w_0().child("Search"))
-                            .child(super::kbd(&t, super::shortcut("K")))
-                            .on_click(|_, window, cx| {
-                                window.dispatch_action(Box::new(ToggleCommandPalette), cx)
-                            }),
-                    )
-                    // New: the first thing to reach for, boxed as Search is
-                    // (an outline on the card, never a fill), its key shown.
+                    // New: the first thing to reach for (Signal): a plain row
+                    // led by a small burgundy tile with its plus, its key shown.
                     .child(
                         div()
                             .id("new-chat")
@@ -920,27 +850,32 @@ impl Render for Sidebar {
                             .h(t.size.row + px(2.))
                             .px(t.space.sm)
                             .mb(t.space.xs)
-                            .rounded(t.radius.field)
-                            .border_1()
-                            .border_color(t.colors.border)
-                            .bg(t.colors.surface)
+                            .rounded(t.radius.button)
                             .cursor_pointer()
                             .text_size(t.text.body)
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(t.colors.text_strong)
-                            .hover(move |st| st.border_color(t.extra.border_strong))
+                            .hover(move |st| st.bg(hover))
                             .child(
                                 div()
                                     .w(t.size.icon_lg)
                                     .flex_none()
                                     .flex()
                                     .justify_center()
-                                    // A plain line icon, as every row here.
-                                    .child(icon(
-                                        "icons/plus.svg",
-                                        t.size.icon_sm,
-                                        t.colors.text_body,
-                                    )),
+                                    .child(
+                                        div()
+                                            .size(t.size.icon_lg)
+                                            .rounded(t.radius.small + px(2.))
+                                            .bg(t.button_face(t.extra.accent_fill))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .child(icon(
+                                                "icons/plus.svg",
+                                                t.size.icon_xs,
+                                                t.extra.accent_fg,
+                                            )),
+                                    ),
                             )
                             .child(div().flex_1().min_w_0().child("New chat"))
                             .child(kbd(&t, shortcut("N")))
@@ -1226,7 +1161,7 @@ pub fn rail(
 pub fn status_mark(status: ChatStatus, id: usize, t: &crate::theme::Theme) -> gpui::AnyElement {
     let dot = || div().size(px(7.)).rounded(t.radius.pill);
     let inner: gpui::AnyElement = match status {
-        ChatStatus::Working => super::turning_logo(14., ("chat-working", id)),
+        ChatStatus::Working => super::activity::heat(t, 14., ("chat-working", id)),
         ChatStatus::NeedsYou => dot()
             .bg(t.extra.accent)
             .with_animation(
