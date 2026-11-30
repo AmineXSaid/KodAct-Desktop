@@ -486,6 +486,26 @@ impl Theme {
         out
     }
 
+    /// What lifts a card that waits on your answer (a permission, a
+    /// question): the grain, and a soft halo of the accent's wash round it.
+    /// Its edge is the accent at half strength (`waiting_edge`).
+    pub fn waiting_lift(&self) -> Vec<BoxShadow> {
+        let mut lift = self.elevation_grain();
+        lift.push(BoxShadow {
+            color: self.extra.accent_soft,
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(0.),
+            spread_radius: px(4.),
+            inset: false,
+        });
+        lift
+    }
+
+    /// The edge of a card that waits on your answer.
+    pub fn waiting_edge(&self) -> Hsla {
+        self.extra.accent.opacity(0.5)
+    }
+
     /// A hairline drawn round a raised surface as a shadow, so it takes no
     /// layout and sits under its corners.
     pub fn hairline_ring(&self) -> BoxShadow {

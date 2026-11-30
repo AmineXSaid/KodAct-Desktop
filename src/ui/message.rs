@@ -3210,23 +3210,15 @@ fn permission(
         );
     // A lifted card that waits on you (Signal): a rose edge and a soft halo
     // of the accent's wash round it, its one accent button.
-    let mut lift = t.elevation_grain();
-    lift.push(gpui::BoxShadow {
-        color: t.extra.accent_soft,
-        offset: gpui::point(px(0.), px(0.)),
-        blur_radius: px(0.),
-        spread_radius: px(4.),
-        inset: false,
-    });
     div()
         .flex()
         .flex_col()
         .overflow_hidden()
         .bg(t.colors.surface)
         .border_1()
-        .border_color(t.extra.accent.opacity(0.5))
+        .border_color(t.waiting_edge())
         .rounded(t.radius.card)
-        .shadow(lift)
+        .shadow(t.waiting_lift())
         .child(header)
         .children(subject)
         .children(more)

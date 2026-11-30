@@ -346,14 +346,16 @@ fn pending(info: &PermInfo, b: usize, cx: &ItemContext, t: &Theme) -> AnyElement
         )
         .child(options)
         .child(footer);
+    // It waits on you, as a permission does (Signal): a rose edge and the
+    // accent's soft halo round it.
     div()
         .flex()
         .overflow_hidden()
         .bg(t.colors.surface)
         .border_1()
-        .border_color(t.colors.border)
+        .border_color(t.waiting_edge())
         .rounded(t.radius.card)
-        .shadow(t.elevation_grain())
+        .shadow(t.waiting_lift())
         .child(body)
         .into_any_element()
 }

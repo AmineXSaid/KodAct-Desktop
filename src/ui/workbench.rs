@@ -369,7 +369,9 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
         && (v.agents.iter().any(|r| r.ended.is_none())
             || todos.iter().any(|(s, _)| *s == ToolStatus::Running));
     let mut trailing: Vec<AnyElement> = Vec::new();
-    if running_now {
+    // In the narrow Session tab the Lens's own dot on Agents says it; the
+    // chip would crowd the tabs.
+    if running_now && v.tab != PanelTab::Session {
         // Work is going on: neutral ink with a live dot, never a colour.
         trailing.push(
             div()
