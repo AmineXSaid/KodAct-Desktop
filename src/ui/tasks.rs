@@ -87,10 +87,19 @@ pub(super) fn status_icon(status: ToolStatus, t: &Theme, key: SharedString) -> A
 }
 
 /// The pill's words: what is running, else what each task came to.
-fn summary(all: usize, running: usize, failed: usize, denied: usize, stopped: usize) -> String {
+fn summary(
+    all: usize,
+    running: usize,
+    waiting: bool,
+    failed: usize,
+    denied: usize,
+    stopped: usize,
+) -> String {
     let noun = if all == 1 { "task" } else { "tasks" };
     if running > 0 {
-        return format!("{running} running · {all} {noun}");
+        // Held for your answer, it is not running.
+        let word = if waiting { "waiting" } else { "running" };
+        return format!("{running} {word} · {all} {noun}");
     }
     let done = all - failed - denied - stopped;
     let mut parts = vec![];
@@ -162,7 +171,8 @@ pub fn render(
     if running + failed + stopped == 0 && !open {
         return None;
     }
-    let summary = summary(list.len(), running, failed, denied, stopped);
+    let waiting = working && s.current.is_some_and(|c| s.waiting_on_you(c));
+    let summary = summary(list.len(), running, waiting, failed, denied, stopped);
     // A raised pill over the transcript's corner (Signal): the strike mark
     // while work runs, what the turn's tasks came to, and its list below.
     let raised = t.extra.selected;
@@ -190,7 +200,10 @@ pub fn render(
         } else {
             t.colors.text_muted
         })
-        .child(if running > 0 {
+        .child(if waiting && running > 0 {
+            // Held on you: the accent's hand, not the heat.
+            icon("icons/hand.svg", t.size.icon_sm, t.extra.accent).into_any_element()
+        } else if running > 0 {
             status_icon(ToolStatus::Running, t, "tasks-pill-spin".into())
         } else {
             icon("icons/list-todo.svg", t.size.icon_sm, t.colors.text_muted).into_any_element()
@@ -305,11 +318,12 @@ mod tests {
 
     #[test]
     fn the_pill_says_what_each_task_came_to() {
-        assert_eq!(summary(3, 2, 0, 0, 0), "2 running · 3 tasks");
-        assert_eq!(summary(1, 0, 0, 0, 0), "1 task done");
-        assert_eq!(summary(2, 0, 0, 1, 0), "1 done · 1 denied");
-        assert_eq!(summary(3, 0, 0, 0, 3), "3 stopped");
-        assert_eq!(summary(4, 0, 1, 0, 1), "2 done · 1 failed · 1 stopped");
+        assert_eq!(summary(3, 2, false, 0, 0, 0), "2 running · 3 tasks");
+        assert_eq!(summary(2, 1, true, 0, 0, 0), "1 waiting · 2 tasks");
+        assert_eq!(summary(1, 0, false, 0, 0, 0), "1 task done");
+        assert_eq!(summary(2, 0, false, 0, 1, 0), "1 done · 1 denied");
+        assert_eq!(summary(3, 0, false, 0, 0, 3), "3 stopped");
+        assert_eq!(summary(4, 0, false, 1, 0, 1), "2 done · 1 failed · 1 stopped");
     }
 
     fn tool(kind: ToolKind, target: &str, status: ToolStatus) -> Block {

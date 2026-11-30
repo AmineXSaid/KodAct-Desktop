@@ -937,11 +937,12 @@ pub fn indicator(s: &AppState, state: Entity<AppState>, t: &Theme) -> AnyElement
         &str,
         SharedString,
     ) = match &look {
-        // Where it runs, always shown as VS Code does (Signal): the
-        // burgundy block, this computer's plug when nothing is remote.
+        // Where it runs, always shown as VS Code does: this computer's plug
+        // when nothing is remote, quiet; the burgundy block is for a live
+        // remote connection.
         Look::Local => (
-            t.extra.fill,
-            t.extra.fill_fg,
+            gpui::transparent_black(),
+            t.colors.text_muted,
             Some("This computer".into()),
             "icons/plug.svg",
             "Open a remote window: WSL, SSH host or container (Ctrl+Alt+O)".into(),
@@ -989,6 +990,7 @@ pub fn indicator(s: &AppState, state: Entity<AppState>, t: &Theme) -> AnyElement
         icon(glyph, t.size.icon_xs, fg).into_any_element()
     };
     let local = matches!(look, Look::Local);
+    let wash = t.colors.hover;
     div()
         .id("remote-indicator")
         .flex()
@@ -1003,8 +1005,10 @@ pub fn indicator(s: &AppState, state: Entity<AppState>, t: &Theme) -> AnyElement
         .text_size(t.text.caption)
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
-        .hover(|st| st.opacity(0.88))
-        .when(open && local, |d| d.opacity(0.88))
+        .when(!local, |d| d.hover(|st| st.opacity(0.88)))
+        .when(local, |d| d.hover(move |st| st.bg(wash)))
+        .when(open && local, |d| d.bg(wash))
+        .when(open && !local, |d| d.opacity(0.88))
         .child(glyph_el)
         .children(label.map(|l| {
             div()

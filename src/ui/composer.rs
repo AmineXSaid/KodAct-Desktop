@@ -799,8 +799,10 @@ impl Render for Composer {
                 .frame(self.state.read(cx).picker_open.then_some(()), out, window);
         let s = self.state.read(cx);
         let (busy, mode, picker_open) = (s.busy(), s.mode, s.picker_open);
-        // While the chat works its box carries the heat along its edge.
-        let working = busy;
+        // While the chat works its box carries the heat along its edge; while
+        // it waits on you nothing runs, so the edge is the accent's.
+        let waiting = s.current.is_some_and(|c| s.waiting_on_you(c));
+        let working = busy && !waiting;
         let model_menu = model_frame.map(|(_, leaving)| {
             super::model_menu::render(
                 &t,
@@ -1285,6 +1287,8 @@ impl Render for Composer {
                             .border_1()
                             .border_color(if working {
                                 t.extra.live.opacity(0.45)
+                            } else if busy && waiting {
+                                t.extra.accent.opacity(0.45)
                             } else {
                                 tint.map(|c| c.opacity(0.55)).unwrap_or(if focused {
                                     t.extra.border_strong

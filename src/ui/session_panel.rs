@@ -410,10 +410,8 @@ fn used_card(
 ) -> AnyElement {
     use super::wiring::{Kind, Node};
     let runs = runs.filter(|r| !r.is_empty());
-    let busy = matches!(
-        s.status(c),
-        crate::state::ChatStatus::Working | crate::state::ChatStatus::NeedsYou
-    );
+    // Heat only while it truly works: waiting on you, nothing runs.
+    let busy = s.status(c) == crate::state::ChatStatus::Working;
     // What runs right now: the newest reply's calls still running.
     let running: Vec<&crate::state::ToolCall> = if busy {
         c.messages

@@ -15646,6 +15646,12 @@ impl AppState {
         cx.notify();
     }
 
+    /// The chat stands still on you: a permission to answer, or a question.
+    /// Nothing runs then, so nothing shows heat.
+    pub fn waiting_on_you(&self, chat: usize) -> bool {
+        self.waiting_on_permission(chat) || self.pending_question(chat).is_some()
+    }
+
     fn waiting_on_permission(&self, chat: usize) -> bool {
         self.chats.iter().find(|c| c.id == chat).is_some_and(|c| {
             matches!(c.messages.last(), Some(Message::Assistant { blocks }) if blocks.iter().any(|b| matches!(b, Block::Permission { verdict: Verdict::Pending, .. })))
