@@ -522,7 +522,68 @@ impl Theme {
 
     /// The edge of a card that waits on your answer.
     pub fn waiting_edge(&self) -> Hsla {
-        self.extra.accent.opacity(0.5)
+        self.extra.accent.opacity(0.45)
+    }
+
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    /// The composer's drop (spec section 1, "Other shadows").
+    pub fn composer_shadow(&self) -> BoxShadow {
+        let (spread, a) = if self.is_dark { (-18., 0.7) } else { (-22., 0.25) };
+        BoxShadow {
+            color: ink(a),
+            offset: point(px(0.), px(16.)),
+            blur_radius: px(40.),
+            spread_radius: px(spread),
+            inset: false,
+        }
+    }
+
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    /// The command palette's drop: 0 30 80 -20 black 80%.
+    pub fn palette_shadow(&self) -> BoxShadow {
+        BoxShadow {
+            color: ink(0.8),
+            offset: point(px(0.), px(30.)),
+            blur_radius: px(80.),
+            spread_radius: px(-20.),
+            inset: false,
+        }
+    }
+
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    /// The primary (burgundy) button: a white 15% light inside its top edge
+    /// and 0 1 2 black 30% under it.
+    pub fn primary_button_shadow(&self) -> Vec<BoxShadow> {
+        vec![
+            BoxShadow {
+                color: gpui::hsla(0., 0., 1., 0.15),
+                offset: point(px(0.), px(1.)),
+                blur_radius: px(0.),
+                spread_radius: px(0.),
+                inset: true,
+            },
+            BoxShadow {
+                color: ink(0.3),
+                offset: point(px(0.), px(1.)),
+                blur_radius: px(2.),
+                spread_radius: px(0.),
+                inset: false,
+            },
+        ]
+    }
+
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    /// A glow of the heat: `blur` and `spread` round it, in ember at `alpha`
+    /// (a live step node 0 0 10, the rail 0 0 8 -1, a lit wire node 0 0 16 -2
+    /// at .55, the lit hub 0 0 22 -4, a strike dot's flash 0 0 6).
+    pub fn ember_glow(&self, blur: f32, spread: f32, alpha: f32) -> BoxShadow {
+        BoxShadow {
+            color: self.extra.ember.opacity(alpha),
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(blur),
+            spread_radius: px(spread),
+            inset: false,
+        }
     }
 
     /// A hairline drawn round a raised surface as a shadow, so it takes no
@@ -551,6 +612,41 @@ impl Theme {
 }
 
 // ---------- KodAct additions ----------
+
+/// A colour given as the spec writes it, rgba() in 0–255 and an alpha, kept
+/// exact (an HSL literal drifts a unit when it comes back).
+fn exact(r: u8, g: u8, b: u8, a: f32) -> Hsla {
+    gpui::Rgba {
+        r: r as f32 / 255.,
+        g: g as f32 / 255.,
+        b: b as f32 / 255.,
+        a,
+    }
+    .into()
+}
+
+#[allow(dead_code)] // spec token, taken up by the component steps
+/// The Signal ease, cubic-bezier(.2, .7, .2, 1): quick to start, long to
+/// settle. `k` is time (0–1); the result is progress.
+pub fn ease_signal(k: f32) -> f32 {
+    let (x1, y1, x2, y2) = (0.2_f32, 0.7_f32, 0.2_f32, 1.0_f32);
+    let bez = |a: f32, b: f32, t: f32| {
+        let u = 1. - t;
+        3. * u * u * t * a + 3. * u * t * t * b + t * t * t
+    };
+    let k = k.clamp(0., 1.);
+    // Solve x(t) = k by bisection, then read y(t).
+    let (mut lo, mut hi) = (0_f32, 1_f32);
+    for _ in 0..24 {
+        let mid = (lo + hi) / 2.;
+        if bez(x1, x2, mid) < k {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    bez(y1, y2, (lo + hi) / 2.)
+}
 // Tokens the app shell needs that DESIGN.md implies but the base set above
 // does not name: status, diffs, the code well, the hero highlight, and the
 // app's fixed sizes. Components read these, never literals.
@@ -661,6 +757,27 @@ pub struct ExtraColors {
     /// blue and violet); system takes the quiet ink, messages the body ink.
     pub ctx_tools: Hsla,
     pub ctx_memory: Hsla,
+    /// Signal spec additions (section 1), both themes.
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub press: Hsla,            // a pressed row or the palette's selected item
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub line3: Hsla,            // a control's hover edge, the stop button's ring
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub perm_bar: Hsla,         // the permission card's action bar (card mixed into sunk)
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub ping_start: Hsla,       // a needs-you dot's ring as it starts to grow
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub composer_running: Hsla, // the composer's ring while work runs
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub on_fill: Hsla,          // text and icons on the burgundy fill
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub badge_source: Hsla,     // a source file's badge (RS)
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub badge_tests: Hsla,      // a test file's badge
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub badge_markdown: Hsla,   // a Markdown file's badge (MD)
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub close_hover: Hsla,      // the window's close button under the pointer
     // A model's ping chip: answered fast, fair, slow (never red).
     pub ping_fast_bg: Hsla,
     pub ping_fast_fg: Hsla,
@@ -689,8 +806,8 @@ impl ExtraColors {
                 danger_tint: hsla(5. / 360., 1., 0.74, 0.12),
                 warning: rgb(0xffc85a).into(),
                 warning_tint: hsla(40. / 360., 1., 0.53, 0.18),
-                diff_add: hsla(115. / 360., 0.43, 0.72, 0.09),
-                diff_del: hsla(5. / 360., 0.77, 0.75, 0.09),
+                diff_add: exact(159, 211, 154, 0.09),
+                diff_del: exact(240, 146, 138, 0.09),
                 scrim: ink(0.60),
                 selected: rgb(0x202024).into(),
                 // Graphite night (Signal), the reading ground the darkest:
@@ -725,7 +842,7 @@ impl ExtraColors {
                 toggle_on: rgb(0xedeae6).into(),
                 live: rgb(0xb0b0b0).into(),
                 ember: rgb(0xe9a35c).into(),
-                ember_wash: hsla(31. / 360., 0.77, 0.64, 0.10),
+                ember_wash: exact(233, 163, 92, 0.10),
                 white_hot: rgb(0xfff7ef).into(),
                 key_line: hsla(0., 0., 1., 0.11),
                 agent: None,
@@ -750,6 +867,16 @@ impl ExtraColors {
                 skill: rgb(0xb4a2ff).into(),
                 ctx_tools: rgb(0x8ab0d6).into(),
                 ctx_memory: rgb(0xb8a3d6).into(),
+                press: exact(255, 255, 255, 0.06),
+                line3: exact(255, 255, 255, 0.18),
+                perm_bar: rgb(0x0e0e10).into(),
+                ping_start: exact(224, 136, 159, 0.55),
+                composer_running: exact(237, 179, 120, 0.421),
+                on_fill: rgb(0xffffff).into(),
+                badge_source: rgb(0xb7410e).into(),
+                badge_tests: rgb(0x4a6b8a).into(),
+                badge_markdown: rgb(0x6b6b72).into(),
+                close_hover: rgb(0xc42b1c).into(),
                 ping_fast_bg: hsla(148. / 360., 0.78, 0.29, 0.22),
                 ping_fast_fg: rgb(0x91d4a8).into(),
                 ping_fair_bg: hsla(30. / 360., 0.04, 0.92, 0.1),
@@ -784,8 +911,8 @@ impl ExtraColors {
                 danger_tint: hsla(4. / 360., 0.71, 0.4, 0.1),
                 warning: rgb(0x8a5600).into(),
                 warning_tint: hsla(40. / 360., 1., 0.53, 0.2),
-                diff_add: hsla(116. / 360., 0.42, 0.29, 0.09),
-                diff_del: hsla(4. / 360., 0.60, 0.41, 0.09),
+                diff_add: exact(47, 107, 43, 0.09),
+                diff_del: exact(168, 50, 42, 0.09),
                 scrim: ink(0.38), // the dialog stands clear of the chat
                 selected: rgb(0xffffff).into(),
                 // Paper (Signal): the title bar the deepest grey, the sidebar
@@ -816,7 +943,7 @@ impl ExtraColors {
                 toggle_on: rgb(0x1a1816).into(),
                 live: rgb(0x616161).into(),
                 ember: rgb(0x9a520f).into(),
-                ember_wash: hsla(29. / 360., 0.82, 0.33, 0.09),
+                ember_wash: exact(168, 90, 18, 0.09),
                 // By day a blow lands burgundy: white would vanish on paper.
                 white_hot: rgb(0x7a1f3d).into(),
                 key_line: hsla(0., 0., 0., 0.12),
@@ -840,6 +967,16 @@ impl ExtraColors {
                 skill: rgb(0x5a44c0).into(),
                 ctx_tools: rgb(0x8ab0d6).into(),
                 ctx_memory: rgb(0xb8a3d6).into(),
+                press: exact(0, 0, 0, 0.06),
+                line3: exact(0, 0, 0, 0.20),
+                perm_bar: rgb(0xf9f9f9).into(),
+                ping_start: exact(122, 31, 61, 0.55),
+                composer_running: exact(137, 74, 15, 0.428),
+                on_fill: rgb(0xffffff).into(),
+                badge_source: rgb(0xb7410e).into(),
+                badge_tests: rgb(0x4a6b8a).into(),
+                badge_markdown: rgb(0x6b6b72).into(),
+                close_hover: rgb(0xc42b1c).into(),
                 ping_fast_bg: rgb(0xc3e6cd).into(),
                 ping_fast_fg: rgb(0x306440).into(),
                 ping_fair_bg: rgb(0xdcdbd9).into(),
@@ -1083,6 +1220,35 @@ pub struct Sizes {
     // title 14 semibold, toolbar labels 12 medium, body 13.
     pub title_commands: Pixels, // 272: the title bar's commands field
     pub key_text: Pixels,       // 10.5: a key cap's label
+    // Signal spec additions (sections 1 and 2): radii and type, exact.
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub radius_row: Pixels,     // 7: rows, nav items, icon buttons, title chips
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub radius_well: Pixels,    // 9: diff and terminal blocks, the send button
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub radius_bubble: Pixels,  // 14: your message, the palette
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub radius_tag: Pixels,     // 5: inline code, tags, the queued badge
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub text_micro: Pixels,     // 10: kind labels in the wiring
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub text_tiny: Pixels,      // 11: group heads, readouts, mono meta
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub text_small: Pixels,     // 12.5: card bodies, chips, the goal, inline code
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub text_meta: Pixels,      // 11.5: status bar, hints, mono sizes and counts
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub text_ui_plus: Pixels,   // 13.5: the todo list
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub text_lead: Pixels,      // 14: the permission's message
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub code_text: Pixels,      // 12: diffs and terminal output
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub code_line: Pixels,      // 20: a diff's line height
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub term_line: Pixels,      // 19: terminal output's line height
+    #[allow(dead_code)] // spec token, taken up by the component steps
+    pub arrive_rise: Pixels,    // 4: how far a step rises as it arrives
     pub kv_label: Pixels,       // 62: a key-value grid's label column (the Session card)
     pub panel_header: Pixels,  // 44: every right-side panel's title row
     pub panel_toolbar: Pixels, // 36: the file view's second row
@@ -1177,6 +1343,20 @@ impl Default for Sizes {
             mark_home: px(44.),
             title_commands: px(272.),
             key_text: px(10.5),
+            radius_row: px(7.),
+            radius_well: px(9.),
+            radius_bubble: px(14.),
+            radius_tag: px(5.),
+            text_micro: px(10.),
+            text_tiny: px(11.),
+            text_small: px(12.5),
+            text_meta: px(11.5),
+            text_ui_plus: px(13.5),
+            text_lead: px(14.),
+            code_text: px(12.),
+            code_line: px(20.),
+            term_line: px(19.),
+            arrive_rise: px(4.),
             kv_label: px(62.),
             panel_header: px(44.),
             panel_toolbar: px(36.),
@@ -1440,5 +1620,91 @@ mod look_tests {
                 assert_eq!(x.to_rgb(), y.to_rgb());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod signal_spec {
+    //! The Signal spec's section 1 and 2 values (DESIGN spec v2), held
+    //! exactly, in both themes. Where the app departs from the spec, the
+    //! departure is named in `departs_from_the_spec_only_where_reported`.
+    use super::*;
+
+    fn rgba8(c: Hsla) -> (u8, u8, u8, u16) {
+        let r = c.to_rgb();
+        let b = |v: f32| (v * 255.).round() as u8;
+        (b(r.r), b(r.g), b(r.b), (r.a * 1000.).round() as u16)
+    }
+    fn solid(c: Hsla) -> u32 {
+        let (r, g, b, _) = rgba8(c);
+        ((r as u32) << 16) | ((g as u32) << 8) | b as u32
+    }
+    fn alpha(c: Hsla) -> f32 {
+        (c.to_rgb().a * 1000.).round() / 1000.
+    }
+
+    #[test]
+    fn surfaces_inks_and_signal_are_the_specs() {
+        for (dark, want) in [
+            (true, [0x09090a, 0x0e0e0f, 0x0b0b0c, 0x131315, 0x19191c, 0x070708, 0xf3f3f4, 0xd9d9dc, 0x9d9da4, 0x6c6c74, 0xe0889f, 0xa8324f, 0xfff7ef, 0x9fd39a, 0xff8a7a]),
+            (false, [0xe9e9e8, 0xf0f0ef, 0xf8f8f7, 0xffffff, 0xffffff, 0xf1f1f0, 0x121213, 0x2a2a2c, 0x5e5e64, 0x8a8a90, 0x7a1f3d, 0x7a1f3d, 0x7a1f3d, 0x2f6b2b, 0xb82a1a]),
+        ] {
+            let t = Theme::of(Look::Calm, dark);
+            let (c, e) = (&t.colors, &t.extra);
+            let got = [e.chrome, e.pane, e.stage, c.surface, e.selected, e.sunk, c.text_strong, c.text, c.text_muted, c.text_subtle, e.accent, e.accent_fill, e.white_hot, e.success, e.danger];
+            for (i, (g, w)) in got.iter().zip(want).enumerate() {
+                assert_eq!(solid(*g), w, "token {i}, dark {dark}");
+            }
+            assert_eq!(solid(t.code.removed), if dark { 0xf0928a } else { 0xa8322a });
+        }
+    }
+
+    #[test]
+    fn washes_lines_and_derived_colours_are_the_specs() {
+        for dark in [true, false] {
+            let t = Theme::of(Look::Calm, dark);
+            let (c, e) = (&t.colors, &t.extra);
+            assert_eq!(alpha(c.hover), 0.035);
+            assert_eq!(alpha(e.press), 0.06);
+            assert_eq!(alpha(e.key_line), if dark { 0.11 } else { 0.12 });
+            assert_eq!(alpha(e.line3), if dark { 0.18 } else { 0.2 });
+            assert_eq!(alpha(t.top_light().color), if dark { 0.045 } else { 0.9 });
+            assert_eq!(rgba8(e.ember_wash), if dark { (233, 163, 92, 100) } else { (168, 90, 18, 90) });
+            assert_eq!(rgba8(e.diff_add), if dark { (159, 211, 154, 90) } else { (47, 107, 43, 90) });
+            assert_eq!(rgba8(e.diff_del), if dark { (240, 146, 138, 90) } else { (168, 50, 42, 90) });
+            assert_eq!(solid(e.perm_bar), if dark { 0x0e0e10 } else { 0xf9f9f9 });
+            assert_eq!(rgba8(t.waiting_edge()), if dark { (224, 136, 159, 450) } else { (122, 31, 61, 450) });
+            assert_eq!(rgba8(e.composer_running), if dark { (237, 179, 120, 421) } else { (137, 74, 15, 428) });
+            assert_eq!((solid(e.ctx_tools), solid(e.ctx_memory)), (0x8ab0d6, 0xb8a3d6));
+            assert_eq!((solid(e.badge_source), solid(e.badge_tests), solid(e.badge_markdown)), (0xb7410e, 0x4a6b8a, 0x6b6b72));
+            assert_eq!((solid(e.close_hover), solid(e.on_fill)), (0xc42b1c, 0xffffff));
+        }
+    }
+
+    #[test]
+    fn radii_type_and_motion_are_the_specs() {
+        let t = Theme::of(Look::Calm, true);
+        let (r, z) = (&t.radius, &t.size);
+        let f = |p: Pixels| f32::from(p);
+        assert_eq!([f(r.card), f(z.composer_radius), f(z.radius_bubble), f(z.radius_well), f(r.button), f(z.radius_row), f(z.radius_tag), f(r.small)], [12., 16., 14., 9., 8., 7., 5., 4.]);
+        assert!(f(r.pill) >= 999.);
+        assert_eq!([f(t.text.body_sm), f(z.chat_text), f(z.text_small), f(z.code_text), f(z.text_meta), f(z.key_text), f(z.text_tiny), f(z.text_micro), f(z.text_ui_plus), f(z.text_lead)], [13., 15., 12.5, 12., 11.5, 10.5, 11., 10., 13.5, 14.]);
+        assert_eq!(f(z.chat_text) * z.line_height_chat, 23.);
+        assert_eq!([f(z.code_line), f(z.term_line), f(z.arrive_rise)], [20., 19., 4.]);
+        assert_eq!((z.pop_in_ms, t.motion_ms, z.panel_in_ms), (120, 200, 280));
+        // cubic-bezier(.2,.7,.2,1): pinned ends, well past halfway at a quarter.
+        assert!(ease_signal(0.) < 1e-4 && (ease_signal(1.) - 1.).abs() < 1e-4);
+        assert!(ease_signal(0.25) > 0.6);
+    }
+
+    #[test]
+    fn departs_from_the_spec_only_where_reported() {
+        // Held by palette_check's floors, reported to the user for a decision:
+        // the hairline (dark), the ember (light) and the needs-you wash (dark).
+        let d = Theme::of(Look::Calm, true);
+        let l = Theme::of(Look::Calm, false);
+        assert_eq!(alpha(d.colors.border), 0.075); // spec .065
+        assert_eq!(solid(l.extra.ember), 0x9a520f); // spec #a85a12
+        assert_eq!(solid(d.extra.accent_soft), 0x3a1a24); // spec rgba(224,136,159,.10)
     }
 }

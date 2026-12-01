@@ -2993,7 +2993,7 @@ pub fn switcher_menu(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::share_out;
 
     #[test]
     fn the_chat_keeps_its_minimum_width_when_the_panel_opens() {
@@ -3012,8 +3012,6 @@ mod tests {
         let (panel, dock) = share_out(avail, Some((560., 320.)), Some((400., 260.)), chat_min);
         assert!(avail - panel - dock >= chat_min - 0.5, "{panel} + {dock}");
     }
-
-    use super::share_out;
 
     #[test]
     fn the_chat_keeps_its_narrowest_and_the_panel_gives_way_first() {
