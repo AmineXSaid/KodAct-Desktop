@@ -726,13 +726,13 @@ impl CommandPalette {
                 ),
             );
         }
-        if !s.pending_approvals().is_empty() {
+        if !s.waiting_asks().is_empty() {
             out.insert(
                 0,
                 act(
-                    "Chats that need you",
-                    "icons/hand.svg",
-                    Some(shortcut("Shift A")),
+                    "Open what needs you",
+                    "icons/inbox.svg",
+                    Some(shortcut("J")),
                     Box::new(ShowApprovals),
                 ),
             );
@@ -926,7 +926,7 @@ impl CommandPalette {
                 act(
                     "Jump to the latest message",
                     "icons/arrow-down.svg",
-                    Some(shortcut("J")),
+                    Some(shortcut("End")),
                     Box::new(JumpToLatest),
                 ),
                 act(

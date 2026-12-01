@@ -1,167 +1,351 @@
-//! "Needs you": every chat waiting on a permission answer, in one place.
-//! While any is waiting, the title bar shows a badge with the count; it
-//! opens the list (the chat, what it asks), and Reveal opens that chat at
-//! its question.
+//! "Needs you": every ask waiting on you, from every chat, answered in
+//! place. While any waits, the title bar shows a rose badge with the count
+//! and Ctrl J; it opens the inbox under it, one row per ask, oldest first.
+//! A permission answers here as on its card (Allow once, Deny), a question
+//! with one button per choice; answering one answers the other. An answered
+//! row slides out; with nothing left the inbox says so, then closes.
+
+use std::time::Duration;
 
 use gpui::{div, prelude::*, px, AnimationExt, AnyElement, Entity, FontWeight, SharedString};
 
+use super::button::Button;
 use super::icon;
-use crate::state::AppState;
+use crate::state::{AppState, AskAnswer, AskKind, InboxAsk};
 use crate::theme::{self, Theme};
 
-/// The title bar's badge and its list; None while nothing waits.
+/// The title bar's badge and the inbox under it; None while nothing waits
+/// and the inbox is shut.
 pub fn render(
     t: &Theme,
     state: &Entity<AppState>,
     window: &gpui::Window,
-    // The list: Some(leaving) while it shows or leaves.
+    // The inbox: Some(leaving) while it shows or leaves.
     shown: Option<bool>,
     cx: &gpui::App,
 ) -> Option<AnyElement> {
     let s = state.read(cx);
-    let pending = s.pending_approvals();
-    if pending.is_empty() {
+    let asks = s.waiting_asks();
+    if asks.is_empty() && shown.is_none() {
         return None;
     }
-    let n = pending.len();
-    let toggle = state.clone();
-    let fill_hover = t.extra.accent.opacity(0.22);
-    let badge = div()
-        .id("approvals")
-        // Occludes the title bar's drag area (see workspace.rs).
-        .occlude()
-        .flex()
-        .items_center()
-        .gap(t.space.xs)
-        .h(t.size.control)
-        .px(t.space.sm)
-        .rounded(t.radius.pill)
-        // The rose wash (Signal): the accent's soft ground, its words and
-        // a breathing dot in the accent; only here while something waits.
-        .bg(t.extra.accent_soft)
-        .text_color(t.extra.accent)
-        .text_size(t.text.body_sm)
-        .font_weight(FontWeight::MEDIUM)
-        .cursor_pointer()
-        .hover(move |d| d.bg(fill_hover))
-        .child(div().size(px(7.)).rounded_full().bg(t.extra.accent))
-        .child(format!("{n} {} you", if n == 1 { "needs" } else { "need" }))
-        .tooltip(|window, cx| {
-            gpui::component::tooltip::Tooltip::new("Chats waiting on your answer").build(window, cx)
-        })
-        .on_click(move |ev, _, cx| {
-            let at = super::click_down(ev);
-            toggle.update(cx, |s, cx| s.toggle_approvals_at(Some(at), cx));
-        })
-        .with_animation(
-            "approvals-in",
-            gpui::Animation::new(std::time::Duration::from_millis(t.motion_ms)),
-            |d, delta| d.opacity(delta),
-        );
-    let hover = t.colors.hover;
-    let list = shown.map(|leaving| {
-        let mut rows = div().flex().flex_col();
-        for (i, (chat, title, asks, msg)) in pending.iter().cloned().enumerate() {
-            let st = state.clone();
-            rows = rows.child(
-                div()
-                    .id(("approval", i))
-                    .flex()
-                    .items_center()
-                    .gap(t.space.sm)
-                    .px(t.space.md)
-                    .py(t.space.sm)
-                    .rounded(t.radius.button)
-                    .cursor_pointer()
-                    .hover(move |d| d.bg(hover))
-                    .child(
-                        div()
-                            .size(px(7.))
-                            .flex_none()
-                            .rounded(t.radius.pill)
-                            .bg(t.colors.marigold),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(t.colors.text_strong)
-                                    .child(title),
-                            )
-                            .child(
-                                div()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .text_size(t.text.caption)
-                                    .text_color(t.colors.text_muted)
-                                    .child(asks),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(3.))
-                            .text_size(t.text.caption)
-                            .text_color(t.colors.primary)
-                            .child(icon("icons/eye.svg", t.size.icon_xs, t.colors.primary))
-                            .child("Reveal"),
-                    )
-                    .on_click(move |_, _, cx| {
-                        st.update(cx, |s, cx| s.reveal_approval(chat, msg, cx))
-                    }),
-            );
+    let n = asks.len();
+    let current = s.current;
+    // Rows just answered, sliding out where they stood.
+    let out_ms = super::motion::played(t.motion_ms);
+    let mut rows: Vec<(InboxAsk, Option<std::time::Instant>)> =
+        asks.into_iter().map(|a| (a, None)).collect();
+    for (ask, at, when) in &s.inbox_leaving {
+        let gone = when.elapsed().as_millis() as u64;
+        if gone < out_ms && !rows.iter().any(|(a, _)| a.chat == ask.chat && a.block == ask.block) {
+            rows.insert((*at).min(rows.len()), (ask.clone(), Some(*when)));
         }
-        let close = state.clone();
-        gpui::deferred(super::motion::unfold(
-            theme::fit_window(
-                theme::popover(t).id("approvals-list"),
-                window,
-                t,
-                t.size.titlebar + t.size.control,
-                None,
-            )
+    }
+    let toggle = state.clone();
+    let badge = (n > 0).then(|| {
+        let keys = super::shortcuts::keys("secondary-j").join(" ");
+        let hover = t.extra.accent.opacity(0.22);
+        div()
+            .id("approvals")
+            // Occludes the title bar's drag area (see workspace.rs).
             .occlude()
-            .absolute()
-            .top(t.size.control + t.space.xs)
-            .right_0()
-            .w(px(340.))
-            .when(!leaving, |d| {
-                d.on_mouse_down_out(move |ev, _, cx| {
-                    close.update(cx, |s, cx| s.dismiss_approvals(ev.position, cx))
-                })
-            })
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .h(px(24.))
+            .pl(px(7.))
+            .pr(px(9.))
+            .rounded(t.radius.pill)
+            .bg(t.extra.accent_soft)
+            .text_color(t.extra.accent)
+            .text_size(t.text.caption)
+            .font_weight(FontWeight::MEDIUM)
+            .cursor_pointer()
+            .hover(move |d| d.bg(hover))
+            .child(icon("icons/bell-ring.svg", t.size.icon_xs, t.extra.accent))
+            .child(format!("{n} {} you", if n == 1 { "needs" } else { "need" }))
             .child(
-                div()
-                    .px(t.space.md)
-                    .pt(t.space.xs)
-                    .pb(t.space.xs)
-                    .text_size(t.text.caption)
-                    .text_color(t.colors.text_subtle)
-                    .child(SharedString::from("Waiting on your answer")),
+                super::kbd(t, keys)
+                    .bg(gpui::transparent_black())
+                    .border_color(t.extra.accent.opacity(0.4))
+                    .text_color(t.extra.accent),
             )
-            .child(rows),
-            "approvals-list",
-            false,
-            leaving,
-            t,
-        ))
-        .with_priority(2)
+            .on_click(move |ev, _, cx| {
+                let at = super::click_down(ev);
+                toggle.update(cx, |s, cx| s.toggle_approvals_at(Some(at), cx));
+            })
+            .with_animation(
+                "approvals-in",
+                gpui::Animation::new(Duration::from_millis(super::motion::played(t.motion_ms)))
+                    .with_easing(gpui::ease_out_quint()),
+                |d, k| d.opacity(k),
+            )
+            .into_any_element()
     });
+    let list = shown.map(|leaving| {
+        let body: AnyElement = if rows.is_empty() {
+            div()
+                .px(t.space.lg)
+                .py(px(22.))
+                .flex()
+                .justify_center()
+                .text_size(t.size.text_small)
+                .text_color(t.colors.text_subtle)
+                .child("Nothing needs you. Chats keep working.")
+                .into_any_element()
+        } else {
+            let count = rows.len();
+            div()
+                .id("asks")
+                .flex()
+                .flex_col()
+                .max_h(px(480.))
+                .overflow_y_scroll()
+                .children(rows.into_iter().enumerate().map(|(i, (ask, gone))| {
+                    row(ask, i, i + 1 == count, gone, current, state, t)
+                }))
+                .into_any_element()
+        };
+        let close = state.clone();
+        let panel = theme::fit_window(
+            theme::popover(t).id("approvals-list"),
+            window,
+            t,
+            t.size.titlebar + t.size.control,
+            None,
+        )
+        .occlude()
+        .absolute()
+        .top(px(24.) + t.space.sm)
+        .right_0()
+        .w(t.size.inbox_width)
+        .p_0()
+        .overflow_hidden()
+        .when(!leaving, |d| {
+            d.on_mouse_down_out(move |ev, _, cx| {
+                close.update(cx, |s, cx| s.dismiss_approvals(ev.position, cx))
+            })
+        })
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(t.space.sm)
+                .h(px(40.))
+                .px(t.space.lg)
+                .border_b_1()
+                .border_color(t.colors.border)
+                .text_size(t.size.text_small)
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.colors.text_strong)
+                .child(icon("icons/inbox.svg", t.size.icon_sm, t.colors.text_strong))
+                .child("Needs you")
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .font_weight(FontWeight::NORMAL)
+                        .text_size(t.text.caption)
+                        .text_color(t.colors.text_subtle)
+                        .child("answers go straight to the chat"),
+                ),
+        )
+        .child(body);
+        // Arriving it fades in and rises 4px (200ms, out); leaving it fades
+        // and settles back (140ms, in).
+        let anim: AnyElement = if super::motion::reduced_motion() {
+            panel.into_any_element()
+        } else if leaving {
+            panel
+                .with_animation(
+                    "approvals-out",
+                    gpui::Animation::new(Duration::from_millis(super::motion::played(
+                        t.size.menu_out_ms,
+                    )))
+                    .with_easing(|k: f32| k * k),
+                    |d, k| d.opacity(1. - k).mt(px(-4. * k)),
+                )
+                .into_any_element()
+        } else {
+            panel
+                .with_animation(
+                    "approvals-pop",
+                    gpui::Animation::new(Duration::from_millis(super::motion::played(
+                        t.motion_ms,
+                    )))
+                    .with_easing(gpui::ease_out_quint()),
+                    |d, k| d.opacity(k).mt(px(-4. * (1. - k))),
+                )
+                .into_any_element()
+        };
+        gpui::deferred(anim).with_priority(2)
+    });
+    // The badge's own height even once it has gone, so the inbox under it
+    // stays put while it says "Nothing needs you" and closes.
     Some(
         div()
             .relative()
-            .child(badge)
+            .h(px(24.))
+            .children(badge)
             .children(list)
             .into_any_element(),
     )
+}
+
+/// How long ago `since` was, as a row says it: "now", "3m", "2h".
+fn age(since: Option<std::time::SystemTime>) -> String {
+    let secs = since.and_then(|s| s.elapsed().ok()).map_or(0, |d| d.as_secs());
+    match secs {
+        0..=59 => "now".into(),
+        60..=3599 => format!("{}m", secs / 60),
+        _ => format!("{}h", secs / 3600),
+    }
+}
+
+/// One ask: its chat (with its state mark) and age, what it asks, and its
+/// answers. `gone`: answered, sliding 12px right as it fades (200ms, in).
+fn row(
+    ask: InboxAsk,
+    index: usize,
+    last: bool,
+    gone: Option<std::time::Instant>,
+    current: Option<usize>,
+    state: &Entity<AppState>,
+    t: &Theme,
+) -> AnyElement {
+    let key = format!("ask-{}-{}-{}", ask.chat, ask.msg, ask.block);
+    // A permission waits on a running call (the rose mark, still); a
+    // question on your words (the rose dot).
+    let mark: AnyElement = match ask.kind {
+        AskKind::Permission => super::activity::waiting(t, f32::from(t.size.icon_xs)),
+        _ => div()
+            .size(px(7.))
+            .mx(px(2.5))
+            .rounded_full()
+            .bg(t.extra.accent)
+            .into_any_element(),
+    };
+    let who = div()
+        .flex()
+        .items_center()
+        .gap(px(7.))
+        .text_size(t.text.caption)
+        .text_color(t.colors.text_muted)
+        .child(mark)
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.colors.text)
+                .child(ask.title.clone()),
+        )
+        .child(div().flex_1())
+        .child(
+            div()
+                .flex_none()
+                .font_family(t.font_mono.clone())
+                .text_size(t.size.text_tiny)
+                .text_color(t.colors.text_subtle)
+                .child(age(ask.since)),
+        );
+    // What it asks, wrapping; the command or file it names on its own line
+    // in the data face, cut to one line (all of it is on the card).
+    let question = div()
+        .flex()
+        .flex_col()
+        .gap(t.space.xs)
+        .min_w_0()
+        .child(
+            div()
+                .w_full()
+                .text_size(t.size.text_ui_plus)
+                .line_height(px(20.))
+                .text_color(t.colors.text_strong)
+                .child(match &ask.code {
+                    Some(_) => format!("{}:", ask.text),
+                    None => ask.text.to_string(),
+                }),
+        )
+        .children(ask.code.clone().map(|c| {
+            div()
+                .w_full()
+                .px(t.space.sm)
+                .py(px(3.))
+                .rounded(t.size.radius_tag)
+                .bg(t.extra.inset)
+                .border_1()
+                .border_color(t.colors.border)
+                .font_family(t.font_mono.clone())
+                .text_size(t.size.text_small)
+                .text_color(t.colors.text_strong)
+                .truncate()
+                .child(c)
+        }));
+    let answer = |a: AskAnswer| {
+        let (st, ask) = (state.clone(), ask.clone());
+        move |_: &gpui::ClickEvent, _: &mut gpui::Window, app: &mut gpui::App| {
+            st.update(app, |s, cx| s.answer_ask(ask.clone(), index, a, cx))
+        }
+    };
+    let open = {
+        let (st, ask) = (state.clone(), ask.clone());
+        move |_: &gpui::ClickEvent, _: &mut gpui::Window, app: &mut gpui::App| {
+            st.update(app, |s, cx| s.open_ask(&ask, cx))
+        }
+    };
+    let id = |name: &str| SharedString::from(format!("{key}-{name}"));
+    // Y and N answer the chat you are looking at: their keys show there only.
+    let here = current == Some(ask.chat);
+    let acts = div().flex().flex_wrap().gap(px(6.)).map(|d| match &ask.kind {
+        AskKind::Permission => d
+            .child({
+                let b = Button::primary(id("allow"), "Allow once").compact();
+                if here { b.hint("Y") } else { b }.on_click(answer(AskAnswer::Allow))
+            })
+            .child({
+                let b = Button::ghost(id("deny"), "Deny").compact();
+                if here { b.hint("N") } else { b }.on_click(answer(AskAnswer::Deny))
+            }),
+        AskKind::Choice(options) => d
+            .children(options.iter().enumerate().map(|(o, label)| {
+                let b = if o == 0 {
+                    Button::primary(id(&format!("pick-{o}")), label.clone())
+                } else {
+                    Button::secondary(id(&format!("pick-{o}")), label.clone())
+                };
+                b.compact().on_click(answer(AskAnswer::Pick(o)))
+            }))
+            .child(Button::ghost(id("open"), "Open chat").compact().on_click(open)),
+        AskKind::Open => d.child(Button::secondary(id("open"), "Open chat").compact().on_click(open)),
+    });
+    let el = div()
+        .relative()
+        .flex()
+        .flex_col()
+        .gap(t.space.sm)
+        .px(t.space.lg)
+        .py(t.space.md)
+        .when(!last, |d| d.border_b_1().border_color(t.colors.border))
+        .child(who)
+        .child(question)
+        .child(acts);
+    match gone {
+        Some(when) if !super::motion::reduced_motion() => {
+            let out = super::motion::played(t.motion_ms);
+            let past = (when.elapsed().as_millis() as u64).min(out);
+            let start = past as f32 / out as f32;
+            el.with_animation(
+                SharedString::from(format!("{key}-out")),
+                gpui::Animation::new(Duration::from_millis((out - past).max(1))),
+                move |d, k| {
+                    let p = start + (1. - start) * k;
+                    let e = p * p;
+                    d.opacity(1. - e).left(px(12. * e))
+                },
+            )
+            .into_any_element()
+        }
+        Some(_) => div().into_any_element(),
+        None => el.into_any_element(),
+    }
 }

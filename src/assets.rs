@@ -18,6 +18,8 @@ macro_rules! icons {
 icons!(
     "table",
     "shield",
+    "inbox",
+    "bell-ring",
     "bold",
     "italic",
     "link",

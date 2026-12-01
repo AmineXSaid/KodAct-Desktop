@@ -84,7 +84,7 @@ table in step.
 | Ctrl/⌘ Shift R | Rules and memory |
 | Ctrl/⌘ Shift D | Design: start from the library |
 | Ctrl/⌘ Shift I | Install a skill |
-| Ctrl/⌘ Shift A | Chats that need you |
+| Ctrl/⌘ J | What needs you: every ask, answered in place |
 | Ctrl/⌘ Shift M | The project map |
 | Ctrl/⌘ Alt O | Remote: WSL, SSH host or container |
 | Ctrl ` | Show or hide the terminal |
@@ -116,7 +116,7 @@ table in step.
 | Alt → | Forward again |
 | Ctrl/⌘ [ | Back (also Alt+Left) |
 | Ctrl/⌘ ] | Forward (also Alt+Right) |
-| Ctrl/⌘ J | Jump to the latest message |
+| Ctrl/⌘ End | Jump to the latest message |
 | Ctrl/⌘ Shift C | Copy the last reply |
 | Ctrl/⌘ / | Choose a model |
 | Shift Tab | Next permission mode |

@@ -561,7 +561,7 @@ impl ChatView {
                                     };
                                     gpui::component::tooltip::Tooltip::new(format!(
                                         "{words} ({})",
-                                        super::shortcut("J")
+                                        super::shortcut("End")
                                     ))
                                     .build(w, cx)
                                 })

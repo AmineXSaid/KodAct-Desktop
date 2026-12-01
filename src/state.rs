@@ -313,6 +313,98 @@ pub enum Block {
     File(FileRef),
 }
 
+/// One ask waiting on you, from any chat, as the Needs you inbox lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InboxAsk {
+    pub chat: usize,
+    /// The chat's name.
+    pub title: SharedString,
+    pub msg: usize,
+    pub block: usize,
+    /// When it asked.
+    pub since: Option<SystemTime>,
+    /// What it asks, in words; `code` is the command or file it names.
+    pub text: SharedString,
+    pub code: Option<SharedString>,
+    pub kind: AskKind,
+}
+
+/// How an ask is answered in the inbox.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AskKind {
+    /// A tool's permission: Allow once or Deny, as on its card.
+    Permission,
+    /// One question with these choices: a button each.
+    Choice(Vec<String>),
+    /// More than the inbox can answer (several questions, several picks, a
+    /// plan): open the chat.
+    Open,
+}
+
+/// The answer given in the inbox.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AskAnswer {
+    Allow,
+    Deny,
+    Pick(usize),
+}
+
+/// The ask waiting in `chat`'s running reply, if any, as the inbox shows it.
+fn ask_of(chat: &Chat) -> Option<InboxAsk> {
+    let (msg, blocks) = chat.messages.iter().enumerate().rev().find_map(|(i, m)| match m {
+        Message::Assistant { blocks } => Some((i, blocks)),
+        _ => None,
+    })?;
+    let (block, title, detail, info) = blocks.iter().enumerate().find_map(|(i, b)| match b {
+        Block::Permission { title, detail, verdict: Verdict::Pending, info } => Some((i, title, detail, info)),
+        _ => None,
+    })?;
+    let call = info.row.and_then(|r| match blocks.get(r) {
+        Some(Block::Tool(c)) => Some(c),
+        _ => None,
+    });
+    let (text, code, kind): (SharedString, Option<SharedString>, AskKind) = if let Some(q) =
+        info.questions.first()
+    {
+        let kind = if info.questions.len() == 1 && !q.multi && !q.options.is_empty() {
+            AskKind::Choice(q.options.iter().map(|o| o.label.clone()).collect())
+        } else {
+            AskKind::Open
+        };
+        (q.text.clone().into(), None, kind)
+    } else if title.as_ref() == crate::backend::PLAN_ASK_TITLE {
+        ("KodAct has a plan for you to review".into(), None, AskKind::Open)
+    } else {
+        match call {
+            Some(c) if c.kind == ToolKind::Bash => (
+                "Allow KodAct to run".into(),
+                Some(c.target.lines().next().unwrap_or_default().to_string().into()),
+                AskKind::Permission,
+            ),
+            Some(c) if matches!(c.kind, ToolKind::Edit | ToolKind::Write) => (
+                "Allow KodAct to change".into(),
+                Some(c.target.rsplit(['/', '\\']).next().unwrap_or_default().to_string().into()),
+                AskKind::Permission,
+            ),
+            _ => (
+                if detail.trim().is_empty() { title.clone() } else { detail.clone() },
+                None,
+                AskKind::Permission,
+            ),
+        }
+    };
+    Some(InboxAsk {
+        chat: chat.id,
+        title: chat.title.clone(),
+        msg,
+        block,
+        since: info.at,
+        text,
+        code,
+        kind,
+    })
+}
+
 /// What a chat's reply waits on you for, if it does: `Some(true)` a
 /// question (it asks), `Some(false)` a permission (it needs you).
 pub fn waiting_for(chat: &Chat) -> Option<bool> {
@@ -2638,6 +2730,9 @@ pub struct AppState {
     pub approvals_open: bool,
     pub tasks_dismissed_at: Option<gpui::Point<gpui::Pixels>>,
     pub approvals_dismissed_at: Option<gpui::Point<gpui::Pixels>>,
+    /// Asks just answered from the inbox, sliding out: where each stood in
+    /// the list, and when it went.
+    pub inbox_leaving: Vec<(InboxAsk, usize, std::time::Instant)>,
     /// Chats whose running turn is a compaction.
     compacting: std::collections::HashSet<usize>,
     /// KodAct CLI's own files, for the Settings editors.
@@ -2998,6 +3093,7 @@ impl AppState {
             approvals_open: false,
             tasks_dismissed_at: None,
             approvals_dismissed_at: None,
+            inbox_leaving: vec![],
             compacting: Default::default(),
             engine: Default::default(),
             diagnosis: None,
@@ -3064,6 +3160,35 @@ impl AppState {
                     "Bash",
                     &serde_json::json!({"command": "python3 build_deck.py --embed-fonts", "description": "Rebuild the deck"}),
                 )));
+                // It asks you, as the mock's second chat does: a question
+                // the inbox can answer in place.
+                let input = serde_json::json!({ "questions": [{
+                    "header": "Fonts",
+                    "question": "The deck uses Söhne, which the export machine lacks. Embed the font files, or substitute the closest system font?",
+                    "multiSelect": false,
+                    "options": [
+                        {"label": "Embed fonts", "description": "Keep the deck's look; the file grows."},
+                        {"label": "Substitute", "description": "The closest system font; the file stays small."}
+                    ]
+                }]});
+                let mut call = crate::backend::tool_call(crate::backend::QUESTION_TOOL, &input);
+                call.status = ToolStatus::Done;
+                blocks.push(Block::Tool(call));
+                let row = blocks.len() - 1;
+                let (title, detail) = crate::backend::ask_text(crate::backend::QUESTION_TOOL, &input);
+                blocks.push(Block::Permission {
+                    title: title.into(),
+                    detail: detail.into(),
+                    verdict: Verdict::Pending,
+                    info: PermInfo {
+                        kind: Some(ToolKind::Other),
+                        row: Some(row),
+                        every_time: true,
+                        at: Some(SystemTime::now() - Duration::from_secs(3 * 60)),
+                        questions: crate::backend::questions(&input),
+                        ..Default::default()
+                    },
+                });
             }
             chat.messages.push(Message::Assistant { blocks });
             if !working {
@@ -9715,42 +9840,63 @@ fix everything under 8, render it again to check, then tell me the scores before
         self.toggle_approvals(cx);
     }
 
-    pub fn toggle_approvals(&mut self, cx: &mut Context<Self>) {
-        self.approvals_open = !self.approvals_open && !self.pending_approvals().is_empty();
+    /// Every ask waiting on you in a running reply, from every chat, oldest
+    /// first: the inbox's rows.
+    pub fn waiting_asks(&self) -> Vec<InboxAsk> {
+        let mut out: Vec<InboxAsk> = self
+            .chats
+            .iter()
+            .filter(|c| self.replies.contains_key(&c.id))
+            .filter_map(ask_of)
+            .collect();
+        out.sort_by_key(|a| a.since.unwrap_or(SystemTime::UNIX_EPOCH));
+        out
+    }
+
+    /// Answer `ask` from the inbox: the same answer its card gives, so
+    /// answering one answers the other. Its row slides out; when none is
+    /// left the inbox says so, then closes.
+    pub fn answer_ask(&mut self, ask: InboxAsk, index: usize, answer: AskAnswer, cx: &mut Context<Self>) {
+        let (chat, msg, block) = (ask.chat, ask.msg, ask.block);
+        self.inbox_leaving.retain(|(_, _, at)| at.elapsed() < Duration::from_secs(1));
+        self.inbox_leaving.push((ask, index, std::time::Instant::now()));
+        match answer {
+            AskAnswer::Allow => self.answer(chat, msg, block, Verdict::Allowed, cx),
+            AskAnswer::Deny => self.answer(chat, msg, block, Verdict::Denied, cx),
+            AskAnswer::Pick(o) => {
+                self.pick_option(chat, msg, block, 0, o, cx);
+                self.submit_answers(chat, msg, block, cx);
+            }
+        }
+        let out = crate::ui::motion::played(200) + 20;
+        let empty = self.waiting_asks().is_empty();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(out)).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+            if empty {
+                // "Nothing needs you": read, then the inbox goes.
+                cx.background_executor().timer(Duration::from_millis(1400)).await;
+                let _ = this.update(cx, |s, cx| {
+                    if s.waiting_asks().is_empty() {
+                        s.approvals_open = false;
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
         cx.notify();
     }
 
-    /// The chats waiting on a permission answer: (chat, its title, what it
-    /// asks, where the question is), the one you're looking at first.
-    pub fn pending_approvals(&self) -> Vec<(usize, SharedString, SharedString, usize)> {
-        let mut out: Vec<_> = self
-            .chats
-            .iter()
-            .filter_map(|c| {
-                let (msg, title) =
-                    c.messages
-                        .iter()
-                        .enumerate()
-                        .rev()
-                        .find_map(|(i, m)| match m {
-                            Message::Assistant { blocks } => blocks.iter().find_map(|b| match b {
-                                Block::Permission {
-                                    title,
-                                    verdict: Verdict::Pending,
-                                    ..
-                                } => Some((i, title.clone())),
-                                _ => None,
-                            }),
-                            _ => None,
-                        })?;
-                // Only a question a running reply still waits on.
-                self.replies
-                    .contains_key(&c.id)
-                    .then(|| (c.id, c.title.clone(), title, msg))
-            })
-            .collect();
-        out.sort_by_key(|(id, ..)| Some(*id) != self.current);
-        out
+    /// Open a chat at its ask, from the inbox.
+    pub fn open_ask(&mut self, ask: &InboxAsk, cx: &mut Context<Self>) {
+        self.approvals_open = false;
+        self.reveal_approval(ask.chat, ask.msg, cx);
+    }
+
+    pub fn toggle_approvals(&mut self, cx: &mut Context<Self>) {
+        self.approvals_open = !self.approvals_open && !self.waiting_asks().is_empty();
+        cx.notify();
     }
 
     /// Open a chat at the question it waits on.
