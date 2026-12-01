@@ -966,9 +966,10 @@ impl Render for Composer {
         // In the tray: quiet selectors, washed while open or hovered.
         let quiet = |id: &'static str, open: bool| super::button::selector(&t, id, open);
         // Narrow (a panel open beside the chat), the names give way first.
+        // Otherwise the model keeps its name whole: the folder gives way.
         let model_button = quiet("model", picker_open)
             .min_w_0()
-            .flex_shrink(1.)
+            .flex_shrink(if self.narrow { 1. } else { 0. })
             .aria_label(SharedString::from(format!("Model: {model_name}")))
             .when(!self.narrow, |d| {
                 d.child(
