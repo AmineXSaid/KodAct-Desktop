@@ -921,6 +921,15 @@ impl Render for ChatView {
                             .filter(|(c, m, _, _)| *c == chat.id && *m == ix)
                             .map(|(_, _, b, l)| (b, l)),
                         comment_field: comment.clone(),
+                        goal: matches!(m, Message::TurnEnd { .. })
+                            .then(|| s.goals.get(&chat.id).cloned())
+                            .flatten()
+                            .filter(|g| g.status != crate::state::GoalStatus::Cleared)
+                            .filter(|_| {
+                                !chat.messages[ix + 1..].iter().any(|m| {
+                                    matches!(m, Message::TurnEnd { .. } | Message::User { .. })
+                                })
+                            }),
                         initials: s
                             .user_name
                             .as_deref()

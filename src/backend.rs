@@ -2049,6 +2049,7 @@ mod tests {
                 status: GoalStatus::Working,
                 reason: None,
                 checks: 0,
+                criteria: vec![],
             }
         );
         let paused = goal(

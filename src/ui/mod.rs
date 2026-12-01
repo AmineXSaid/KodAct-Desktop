@@ -50,6 +50,7 @@ pub mod file_mark;
 pub mod files_pane;
 pub mod find_bar;
 pub mod goal_bar;
+pub mod goal_check;
 pub mod guide;
 pub mod heat_rail;
 pub mod hooks_editor;

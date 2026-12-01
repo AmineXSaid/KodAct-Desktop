@@ -475,6 +475,36 @@ pub struct Goal {
     pub reason: Option<String>,
     /// How many checks have run, when KodAct says (0: not reported).
     pub checks: u32,
+    /// The goal's criteria as the last check read them, when KodAct sends
+    /// them (the demo does; KodAct CLI sends one verdict today).
+    pub criteria: Vec<Criterion>,
+}
+
+/// One criterion of a goal, as a check read it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Criterion {
+    pub text: String,
+    pub state: CritState,
+    /// What shows it: a measurement, a diffstat, a CI run.
+    pub evidence: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CritState {
+    Met,
+    /// Being checked now (a CI run going).
+    Checking,
+    NotYet,
+}
+
+impl Goal {
+    /// (met, all) of its criteria.
+    pub fn met(&self) -> (usize, usize) {
+        (
+            self.criteria.iter().filter(|c| c.state == CritState::Met).count(),
+            self.criteria.len(),
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -511,6 +541,7 @@ impl Goal {
             status,
             reason,
             checks: 0,
+            criteria: vec![],
         })
     }
 }
@@ -13428,6 +13459,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                         status: GoalStatus::Working,
                         reason: Some("Not met yet: the change isn't tested.".into()),
                         checks: 0,
+                        criteria: vec![],
                     },
                 );
             }
@@ -13441,6 +13473,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                     status: GoalStatus::Working,
                     reason: Some("Not met yet: the Windows CI job hasn't run.".into()),
                     checks: 2,
+                    criteria: demo_criteria(0),
                 },
             );
             self.queued.entry(id).or_default().push(Queued {
@@ -16507,6 +16540,16 @@ impl AppState {
                         .into(),
                 ));
             }
+            (Step::GoalCheck(criteria), _) => {
+                if let Some(g) = self.goals.get_mut(&chat) {
+                    g.checks += 1;
+                    if criteria.iter().all(|c| c.state == CritState::Met) {
+                        g.status = GoalStatus::Achieved;
+                        g.reason = Some("Met: every criterion holds.".into());
+                    }
+                    g.criteria = criteria;
+                }
+            }
             (Step::End { seconds }, _) => {
                 // A mock reply has no model to report usage: count it from the text.
                 let usage = crate::context::estimate(&c.messages);
@@ -16602,6 +16645,8 @@ enum Step {
     Backdate(&'static str, u64),
     /// The last call is shown to have taken this many milliseconds.
     Took(u64),
+    /// The goal's check reads its criteria so (the demo's checks).
+    GoalCheck(Vec<Criterion>),
 }
 
 impl Step {
@@ -16614,7 +16659,7 @@ impl Step {
             Step::Ask(..) | Step::Question(_) => 300,
             Step::Failed(_) => 600,
             Step::Out(_) => 280,
-            Step::Context(_) | Step::Headline(_) => 0,
+            Step::Context(_) | Step::Headline(_) | Step::GoalCheck(_) => 0,
             Step::Hold(ms) => *ms,
             Step::ShowSession | Step::Backdate(..) | Step::Took(_) | Step::Open => 0,
             Step::Asked(..) => 450,
@@ -16658,6 +16703,42 @@ fn diff(lines: &[(DiffKind, &str)]) -> Vec<DiffLine> {
 /// prompt): a Windows scroll bug traced, fixed and benchmarked, ending on a
 /// command that waits for your OK. Every row is a real tool call of its
 /// kind, so each view reads the scene from the transcript.
+/// The Signal scene's goal, read `stage` checks in: the change's size is
+/// known first, then the bench, then Windows CI.
+fn demo_criteria(stage: u8) -> Vec<Criterion> {
+    let c = |text: &str, state, evidence: Option<&str>| Criterion {
+        text: text.into(),
+        state,
+        evidence: evidence.map(Into::into),
+    };
+    use CritState::*;
+    vec![
+        c(
+            "Median frame under 8.3 ms with 200 code blocks",
+            if stage >= 2 { Met } else { NotYet },
+            (stage >= 2).then_some("7.9 ms · bench"),
+        ),
+        c(
+            "Change stays small: 2 source files and 1 test",
+            if stage >= 1 { Met } else { NotYet },
+            (stage >= 1).then_some("+121 −13"),
+        ),
+        c(
+            "Holds on Windows, not only in WSL",
+            match stage {
+                0 | 1 => NotYet,
+                2 => Checking,
+                _ => Met,
+            },
+            match stage {
+                0 | 1 => None,
+                2 => Some("CI run 4812"),
+                _ => Some("CI run 4812 · passed"),
+            },
+        ),
+    ]
+}
+
 fn demo_scroll_jank() -> Vec<Step> {
     use crate::backend::Event;
     use serde_json::json;
@@ -16797,6 +16878,7 @@ fn demo_scroll_jank() -> Vec<Step> {
             .collect::<Vec<_>>(),
     ));
     s.extend([
+        Step::GoalCheck(demo_criteria(1)),
         Step::ToolStart(ToolKind::Edit, "src/ui/markdown.rs".into(), None),
         Step::ToolDone("The file was updated.".into(), change),
         Step::Took(200),
@@ -16864,6 +16946,7 @@ fn demo_scroll_jank() -> Vec<Step> {
         Step::Say,
     ));
     s.extend([
+        Step::GoalCheck(demo_criteria(2)),
         Step::Headline("Watching Windows CI".into()),
         Step::ToolStart(
             ToolKind::Other,
@@ -16872,6 +16955,7 @@ fn demo_scroll_jank() -> Vec<Step> {
         ),
         Step::Hold(9_000),
         Step::ToolDone("Run 4812 passed.".into(), vec![]),
+        Step::GoalCheck(demo_criteria(3)),
         Step::End { seconds: 108. },
     ]);
     s

@@ -95,6 +95,8 @@ pub struct ItemContext {
     pub comment_open: Option<(usize, usize)>,
     pub comment_field: Option<gpui::Entity<gpui::component::input::TextareaState>>,
     pub initials: SharedString,
+    /// The chat's goal, on the newest turn's end only: its check's card.
+    pub goal: Option<crate::state::Goal>,
     /// How long each finished thought here took, in seconds, by block.
     pub thoughts: Vec<(usize, u64)>,
     /// This reply's "Edited N files" card shows every file.
@@ -158,7 +160,17 @@ pub fn render(m: &Message, cx: &ItemContext, t: &Theme) -> AnyElement {
             Some(r) => noted(assistant(blocks, cx, t), r.clone(), true),
             None => assistant(blocks, cx, t),
         },
-        Message::TurnEnd { seconds, usage } => turn_footer(*seconds, usage.as_ref(), cx, t),
+        Message::TurnEnd { seconds, usage } => match &cx.goal {
+            // The turn read against the goal, above its footer.
+            Some(g) => div()
+                .flex()
+                .flex_col()
+                .gap(t.space.md)
+                .child(super::goal_check::render(g, &format!("{}-{}", cx.chat, cx.index), t))
+                .child(turn_footer(*seconds, usage.as_ref(), cx, t))
+                .into_any_element(),
+            None => turn_footer(*seconds, usage.as_ref(), cx, t),
+        },
         Message::Notice { text, error } => notice(text, *error, cx, t),
     }
 }

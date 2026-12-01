@@ -81,10 +81,41 @@ pub fn render(
                 .text_color(t.colors.text_strong)
                 .child(goal.condition.clone()),
         )
-        // Working, while the chat works: the strike mark and the words, as
-        // every live thing; waiting on you, the accent's dot; otherwise the
-        // state's pill.
-        .child(if goal.status == GoalStatus::Working && busy {
+        // Where it stands. With criteria: a 10×4 bar each (met in ink, being
+        // checked in heat with its glow, not yet a hairline) and "2 of 3
+        // met · CI run 4812". Without: in words while the chat works (no
+        // mark: "working" shows on the working line and the sidebar), else
+        // the state's pill.
+        .child(if !goal.criteria.is_empty() {
+            let (met, all) = goal.met();
+            let now = goal
+                .criteria
+                .iter()
+                .find(|c| c.state == crate::state::CritState::Checking)
+                .and_then(|c| c.evidence.clone());
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(t.space.sm)
+                .text_size(t.text.caption)
+                .text_color(t.colors.text_muted)
+                .child(div().flex().items_center().gap(px(3.)).children(goal.criteria.iter().map(|c| {
+                    let bar = div().w(px(10.)).h(px(4.)).rounded(px(2.));
+                    match c.state {
+                        crate::state::CritState::Met => bar.bg(t.colors.text_muted),
+                        crate::state::CritState::Checking => {
+                            bar.bg(t.heat()).shadow(vec![t.ember_glow(6., 0., 1.)])
+                        }
+                        crate::state::CritState::NotYet => bar.bg(t.extra.border_strong),
+                    }
+                })))
+                .child(match now {
+                    Some(n) => format!("{met} of {all} met · {n}"),
+                    None => format!("{met} of {all} met"),
+                })
+                .into_any_element()
+        } else if goal.status == GoalStatus::Working && busy {
             let words = if waiting {
                 "Waiting for you".to_string()
             } else if goal.checks > 0 {
@@ -93,21 +124,9 @@ pub fn render(
                 label.to_string()
             };
             div()
-                .flex()
                 .flex_none()
-                .items_center()
-                .gap(t.space.xs + px(2.))
                 .text_size(t.text.caption)
-                .text_color(if waiting { t.extra.accent } else { t.colors.text_muted })
-                .child(if waiting {
-                    div()
-                        .size(px(7.))
-                        .rounded_full()
-                        .bg(t.extra.accent)
-                        .into_any_element()
-                } else {
-                    super::activity::heat(t, f32::from(t.size.icon_xs), "goal-heat")
-                })
+                .text_color(t.colors.text_muted)
                 .child(words)
                 .into_any_element()
         } else {
