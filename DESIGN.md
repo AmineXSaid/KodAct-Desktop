@@ -99,7 +99,7 @@ The transcript and the composer share one 680px column and one edge. Paragraphs 
 
 ## Elevation & Depth
 
-Nearly flat. Lift (`elevation_grain`) only for what holds content you act on: the composer, a card that needs you; popovers a touch more. A filled or bordered button sits a hair off its surface (`elevation_button`) on a face a shade lighter at the top (`button_face`), and goes flat when pressed. No glows, no hard offset shadows.
+Nearly flat. Lift (`elevation_grain`) only for what holds content you act on: the composer, a card that needs you; popovers a touch more. A filled or bordered button sits a hair off its surface (`elevation_button`) on a face a shade lighter at the top (`button_face`), and goes flat when pressed. No glows, no hard offset shadows, with one exception: running work glows ember on exactly two things, a live step's dot on the heat rail and the live rail itself, and both cool to ink when the step lands.
 
 ## Shapes
 
@@ -119,4 +119,4 @@ Corners from the tokens above; one radius per role. No coloured edge over 1px on
 - Don't put a kicker or eyebrow above a heading.
 - Don't use mono as a technical costume: mono is for code, paths in changes, and data.
 - Don't use colour for what isn't primary, selected or a state.
-- Don't add motion that isn't a state change; transitions take 120, 200 or 280ms, nothing else.
+- Don't add motion that isn't a state change; transitions take 120, 200 or 280ms; outside the three, only press feedback (100ms) and the cooling of a step that lands (900ms, the one showpiece).

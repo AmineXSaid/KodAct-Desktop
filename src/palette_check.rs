@@ -256,6 +256,23 @@ fn each_theme_has_one_colour() {
     assert_eq!(rgba(calm.extra.accent), rgba(gpui::rgb(0x7a1f3d).into()));
 }
 
+/// Heat (Signal, live): `heat` holds a UI part's 3:1 on the session, the
+/// sidebar and a card in both modes, its wash stays a wash, and the hot
+/// flash stands apart from the resting ember so a landing reads.
+#[test]
+fn heat_reads_as_a_ui_part() {
+    for (mode, t) in both() {
+        for (name, g) in [("stage", t.extra.stage), ("pane", t.extra.pane), ("surface", t.colors.surface)] {
+            let r = contrast(t.heat(), g);
+            assert!(r >= AA_UI, "{mode}: heat on {name} is {r:.2}:1");
+        }
+        let a = t.heat_wash().to_rgb().a;
+        assert!(a > 0.05 && a <= 0.12, "{mode}: heat_wash is {a}, not a wash");
+        let (lh, lo) = (oklab(rgba(t.heat_hot())).0, oklab(rgba(t.heat())).0);
+        assert!((lh - lo).abs() > 0.08, "{mode}: heat_hot is too close to heat");
+    }
+}
+
 /// The accent and `danger` are never confused: a failure must not look like
 /// the main action. They sit at least 25° of hue apart, and a clear step
 /// apart in lightness or in chroma.

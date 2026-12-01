@@ -24,6 +24,18 @@ pub fn played(ms: u64) -> u64 {
     }
 }
 
+/// The "move" curve, an ease-in-out cubic (the mock's cubic-bezier(.65,0,.35,1)):
+/// for folds and the side panel, where something travels rather than arrives.
+#[allow(dead_code)] // taken up by the Signal, live phases
+pub fn ease_move(k: f32) -> f32 {
+    let k = k.clamp(0., 1.);
+    if k < 0.5 {
+        4. * k * k * k
+    } else {
+        1. - (-2. * k + 2.).powi(3) / 2.
+    }
+}
+
 fn once(ms: u64) -> gpui::Animation {
     gpui::Animation::new(std::time::Duration::from_millis(played(ms)))
         .with_easing(gpui::ease_out_quint())
@@ -1021,4 +1033,21 @@ pub fn cascade(
         i,
         t,
     ))
+}
+
+#[cfg(test)]
+mod curve_tests {
+    use super::ease_move;
+
+    #[test]
+    fn ease_move_is_symmetric_with_pinned_ends() {
+        assert!(ease_move(0.) < 1e-6 && (ease_move(1.) - 1.).abs() < 1e-6);
+        assert!((ease_move(0.5) - 0.5).abs() < 1e-6);
+        for i in 0..=20 {
+            let k = i as f32 / 20.;
+            assert!((ease_move(k) + ease_move(1. - k) - 1.).abs() < 1e-5);
+        }
+        // Slow out of the gate, like (.65,0,.35,1).
+        assert!(ease_move(0.1) < 0.01);
+    }
 }

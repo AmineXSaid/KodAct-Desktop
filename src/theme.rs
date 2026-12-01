@@ -591,6 +591,25 @@ impl Theme {
         }
     }
 
+    // Heat (Signal, live): the names TOKENS.md and MOTION.md use, kept as
+    // views onto the ember tokens so there is one source for each colour.
+    /// Work in progress, and only that: a live dot, the live rail, the
+    /// strike mark, the ribbon's live ticks.
+    #[allow(dead_code)] // taken up by the Signal, live phases
+    pub fn heat(&self) -> Hsla {
+        self.extra.ember
+    }
+    /// The ring round a live dot; the warm row in "Used in this chat".
+    #[allow(dead_code)] // taken up by the Signal, live phases
+    pub fn heat_wash(&self) -> Hsla {
+        self.extra.ember_wash
+    }
+    /// The instant a step lands and the strike's blow; never a resting colour.
+    #[allow(dead_code)] // taken up by the Signal, live phases
+    pub fn heat_hot(&self) -> Hsla {
+        self.extra.white_hot
+    }
+
     /// A hairline drawn round a raised surface as a shadow, so it takes no
     /// layout and sits under its corners.
     pub fn hairline_ring(&self) -> BoxShadow {
@@ -630,28 +649,6 @@ fn exact(r: u8, g: u8, b: u8, a: f32) -> Hsla {
     .into()
 }
 
-#[allow(dead_code)] // spec token, taken up by the component steps
-/// The Signal ease, cubic-bezier(.2, .7, .2, 1): quick to start, long to
-/// settle. `k` is time (0–1); the result is progress.
-pub fn ease_signal(k: f32) -> f32 {
-    let (x1, y1, x2, y2) = (0.2_f32, 0.7_f32, 0.2_f32, 1.0_f32);
-    let bez = |a: f32, b: f32, t: f32| {
-        let u = 1. - t;
-        3. * u * u * t * a + 3. * u * t * t * b + t * t * t
-    };
-    let k = k.clamp(0., 1.);
-    // Solve x(t) = k by bisection, then read y(t).
-    let (mut lo, mut hi) = (0_f32, 1_f32);
-    for _ in 0..24 {
-        let mid = (lo + hi) / 2.;
-        if bez(x1, x2, mid) < k {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    bez(y1, y2, (lo + hi) / 2.)
-}
 // Tokens the app shell needs that DESIGN.md implies but the base set above
 // does not name: status, diffs, the code well, the hero highlight, and the
 // app's fixed sizes. Components read these, never literals.
@@ -949,8 +946,9 @@ impl ExtraColors {
                 live: rgb(0x616161).into(),
                 ember: rgb(0xa85a12).into(),
                 ember_wash: exact(168, 90, 18, 0.09),
-                // By day a blow lands burgundy: white would vanish on paper.
-                white_hot: rgb(0x7a1f3d).into(),
+                // By day a blow lands a bright orange (Signal, live: TOKENS.md's
+                // light heat_hot): white would vanish on paper.
+                white_hot: rgb(0xf08a1c).into(),
                 key_line: hsla(0., 0., 0., 0.12),
                 agent: None,
                 memory: rgb(0x75591a).into(),
@@ -1179,6 +1177,21 @@ pub struct Sizes {
     pub menu_out_ms: u64,           // 140: a menu or the palette fading back toward its anchor
     pub panel_out_ms: u64,          // 200 base: a side panel sliding back out
     pub toast_in_ms: u64,           // 200 base: a notice springing up from the foot
+    // Signal, live: two durations outside the three (decision D4).
+    #[allow(dead_code)] // taken up by the Signal, live phases
+    pub tap_ms: u64,                // 100: press feedback (a button scales to 0.97)
+    #[allow(dead_code)] // taken up by the Signal, live phases
+    pub cool_ms: u64,               // 900: the cooling, a step landing hot and cooling to ink
+    #[allow(dead_code)] // taken up by the Signal, live phases
+    pub ribbon: Pixels,             // 18: the turn map's hit width
+    #[allow(dead_code)] // taken up by the Signal, live phases
+    pub rail_dot: Pixels,           // 7: a step's dot on the heat rail
+    #[allow(dead_code)] // taken up by the Signal, live phases
+    pub inbox_width: Pixels,        // 400: the Needs you popover
+    #[allow(dead_code)] // taken up by the Signal, live phases
+    pub bench_label: Pixels,        // 52: the measurement chart's label column
+    #[allow(dead_code)] // taken up by the Signal, live phases
+    pub bench_value: Pixels,        // 64: the measurement chart's value column
     pub edge_bar: Pixels,           // 3: that jewel edge's width
     pub remote_menu: Pixels,        // 288: the remote quick pick's width
     pub terminal_text: Pixels,      // 13: the terminal dock's monospace
@@ -1305,6 +1318,13 @@ impl Default for Sizes {
             menu_out_ms: 140,
             panel_out_ms: 200,
             toast_in_ms: 200,
+            tap_ms: 100,
+            cool_ms: 900,
+            ribbon: px(18.),
+            rail_dot: px(7.),
+            inbox_width: px(400.),
+            bench_label: px(52.),
+            bench_value: px(64.),
             edge_bar: px(3.),
             remote_menu: px(288.),
             terminal_text: px(13.),
@@ -1652,7 +1672,7 @@ mod signal_spec {
     fn surfaces_inks_and_signal_are_the_specs() {
         for (dark, want) in [
             (true, [0x09090a, 0x0e0e0f, 0x0b0b0c, 0x131315, 0x19191c, 0x070708, 0xf3f3f4, 0xd9d9dc, 0x9d9da4, 0x6c6c74, 0xe0889f, 0xa8324f, 0xfff7ef, 0x9fd39a, 0xff8a7a]),
-            (false, [0xe9e9e8, 0xf0f0ef, 0xf8f8f7, 0xffffff, 0xffffff, 0xf1f1f0, 0x121213, 0x2a2a2c, 0x5e5e64, 0x8a8a90, 0x7a1f3d, 0x7a1f3d, 0x7a1f3d, 0x2f6b2b, 0xb82a1a]),
+            (false, [0xe9e9e8, 0xf0f0ef, 0xf8f8f7, 0xffffff, 0xffffff, 0xf1f1f0, 0x121213, 0x2a2a2c, 0x5e5e64, 0x8a8a90, 0x7a1f3d, 0x7a1f3d, 0xf08a1c, 0x2f6b2b, 0xb82a1a]),
         ] {
             let t = Theme::of(Look::Calm, dark);
             let (c, e) = (&t.colors, &t.extra);
@@ -1697,9 +1717,9 @@ mod signal_spec {
         assert_eq!(f(z.chat_text) * z.line_height_chat, 23.);
         assert_eq!([f(z.code_line), f(z.term_line), f(z.arrive_rise)], [20., 19., 4.]);
         assert_eq!((z.pop_in_ms, t.motion_ms, z.panel_in_ms), (120, 200, 280));
-        // cubic-bezier(.2,.7,.2,1): pinned ends, well past halfway at a quarter.
-        assert!(ease_signal(0.) < 1e-4 && (ease_signal(1.) - 1.).abs() < 1e-4);
-        assert!(ease_signal(0.25) > 0.6);
+        // Signal, live: press feedback and the cooling (D4).
+        assert_eq!((z.tap_ms, z.cool_ms), (100, 900));
+        assert_eq!([f(z.ribbon), f(z.rail_dot), f(z.inbox_width), f(z.bench_label), f(z.bench_value)], [18., 7., 400., 52., 64.]);
     }
 
     #[test]
