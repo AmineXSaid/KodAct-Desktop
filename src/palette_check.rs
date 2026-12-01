@@ -114,7 +114,14 @@ fn surfaces_stack_like_paper_on_paper() {
             // darkest reading ground), and cards and raised ground a clear
             // step above both.
             assert!(l(t.extra.chrome) < l(t.extra.stage), "{mode}: chrome");
-            assert!(l(t.extra.stage) < l(t.extra.pane), "{mode}: stage below pane");
+            // The owner's rule: the sidebar and the side panel read clearly
+            // lighter than the chat, a step you can see.
+            assert!(
+                l(t.extra.pane) - l(t.extra.stage) >= 0.04,
+                "{mode}: the sidebar is only {:.4} above the chat",
+                l(t.extra.pane) - l(t.extra.stage)
+            );
+            assert!(l(t.extra.panel) - l(t.extra.stage) >= 0.04, "{mode}: side panel above the chat");
             assert!(
                 l(t.colors.surface) - l(t.extra.pane) >= 0.02,
                 "{mode}: cards sit a clear step above the sidebar"
