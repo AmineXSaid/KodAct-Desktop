@@ -106,6 +106,9 @@ kbd{font:500 10.5px/15px var(--mono);color:var(--t4);border:1px solid var(--line
 .mockbar .sp{flex:1}
 .tg{display:inline-flex;align-items:center;gap:7px;height:30px;border:1px solid var(--line2);border-radius:8px;padding:0 10px;color:var(--t2);background:var(--card);transition:border-color var(--d-fast),color var(--d-fast)}
 .tg:hover{border-color:var(--line3);color:var(--t1)}
+.slashkey .sl{stroke-dasharray:1;stroke-dashoffset:0}
+.tg:hover .slashkey .sl{animation:slash var(--d-slow) var(--e-out)}
+@keyframes slash{from{stroke-dashoffset:1}}
 .tg[aria-pressed="true"]{border-color:color-mix(in srgb,var(--sig) 70%,transparent);color:var(--t1)}
 .stagewrap{position:relative}
 
@@ -709,7 +712,7 @@ code{font:12.5px var(--mono);color:var(--t1);background:var(--card);box-shadow:i
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></symbol>
   <symbol id="i-replay" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
   <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.5"/></symbol>
-  <symbol id="i-cmd" viewBox="0 0 24 24"><path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 0 0 0-6z"/></symbol>
+  <symbol id="i-cmd" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M14.5 8 9.5 16"/></symbol>
 </svg>
 
 <div class="page">
@@ -718,7 +721,7 @@ code{font:12.5px var(--mono);color:var(--t1);background:var(--card);box-shadow:i
     <span>Work is heat. Running work glows ember, a step lands hot and cools to ink, and rose means it needs you.</span>
     <span class="sp"></span>
     <button class="tg" id="bAnnot" aria-pressed="false"><span class="ua" data-ua="tag" aria-hidden="true"><svg class="i"><use href="#i-tag"/></svg></span>Components</button>
-    <button class="tg" id="bPal"><span class="ua" data-ua="command" aria-hidden="true"><svg class="i"><use href="#i-cmd"/></svg></span>Palette <kbd>Ctrl K</kbd></button>
+    <button class="tg" id="bPal"><svg class="i slashkey" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path class="sl" pathLength="1" d="M14.5 8 9.5 16"/></svg>Palette <kbd>Ctrl K</kbd></button>
     <button class="tg" id="bReplay"><span class="ua" data-ua="refresh" aria-hidden="true"><svg class="i"><use href="#i-replay"/></svg></span>Replay</button>
     <button class="tg" id="bTheme"><span class="ua" id="themeUa" data-ua="sun" aria-hidden="true"><svg class="i" id="themeIco"><use href="#i-sun"/></svg></span><span id="themeLbl">Light</span></button>
   </div>
