@@ -66,7 +66,7 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("secondary-f", "Find in the conversation", "Conversation"),
     (
         "secondary-shift-f",
-        "Find in the file beside the chat",
+        "Find in the file beside the chat (else search the chats)",
         "Conversation",
     ),
     (

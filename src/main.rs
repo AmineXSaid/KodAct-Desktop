@@ -39,6 +39,7 @@ mod forge_files;
 mod git_status;
 mod github_knowledge;
 mod greeting;
+mod demo_scene;
 mod health;
 mod highlight;
 mod history;

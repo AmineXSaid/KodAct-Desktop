@@ -1149,8 +1149,6 @@ pub enum MdMode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TitleMenu {
     Share,
-    /// The sidebar's More: shortcuts, the guide, settings.
-    Help,
     /// Your name at the sidebar's foot: settings, models, the theme.
     Account,
 }
@@ -2099,6 +2097,9 @@ pub struct AppState {
     nav_at: Option<Place>,
     nav_stepping: bool,
     pub sidebar_open: bool,
+    /// At or under `Sizes::compact_window` the sidebar steps aside, rail
+    /// and all, as the mock's narrow window does; Ctrl+B shows it there.
+    pub compact_sidebar: bool,
     /// LibreOffice is being installed (`install_libreoffice`).
     pub office_installing: bool,
     /// LibreOffice is on this computer, as last looked (off the UI thread).
@@ -2646,11 +2647,25 @@ impl AppState {
         // Made at start, so KodAct CLI has a folder to run in; a failure shows
         // when a chat starts.
         let _ = std::fs::create_dir_all(&scratch);
-        let projects = initial_projects(launch.as_deref(), &scratch);
-        let first = projects
-            .iter()
-            .find(|p| launch.is_some() != p.scratch)
-            .cloned()
+        let mut projects = initial_projects(launch.as_deref(), &scratch);
+        // The demo works in a folder on a WSL distro (faked: nothing connects),
+        // as the Signal scene does.
+        let demo = demo_mode().then(|| {
+            let id = projects.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+            let path = std::path::PathBuf::from("wsl://Ubuntu-24.04/~/src/kodact-desktop");
+            Project {
+                branch: "fix/scroll-jank".into(),
+                ..Project::at(id, path, false)
+            }
+        });
+        projects.extend(demo.clone());
+        let first = demo
+            .or_else(|| {
+                projects
+                    .iter()
+                    .find(|p| launch.is_some() != p.scratch)
+                    .cloned()
+            })
             .unwrap_or_else(|| projects[0].clone());
         let project_dir = first.path.clone();
         Self {
@@ -2701,6 +2716,7 @@ impl AppState {
             nav_stepping: false,
             chats,
             sidebar_open: true,
+            compact_sidebar: false,
             office_installing: false,
             libreoffice: false,
             search: "".into(),
@@ -2710,7 +2726,7 @@ impl AppState {
             model_tests: Default::default(),
             tests_running: Default::default(),
             show_failed_models: false,
-            effort: None,
+            effort: demo_mode().then_some(crate::endpoints::Effort::High),
             thinking_budget: None,
             mcp_servers: Default::default(),
             check_queue: Default::default(),
@@ -2722,7 +2738,11 @@ impl AppState {
                 .map(|d| d.as_secs())
                 .unwrap_or(0),
             greeting_timer: None,
-            mode: ModeId::Manual,
+            mode: if demo_mode() {
+                ModeId::AcceptEdits
+            } else {
+                ModeId::Manual
+            },
             kept_modes: Default::default(),
             default_mode: ModeId::Manual,
             bypass_allowed: crate::app_settings::load_window().bypass_allowed,
@@ -2829,7 +2849,12 @@ impl AppState {
             project_brief: None,
             memory_before: Default::default(),
             memory_changes: Default::default(),
-            repo: None,
+            repo: demo_mode().then(|| {
+                (
+                    first.id,
+                    std::sync::Arc::new(Some(crate::git_status::demo_repo())),
+                )
+            }),
             repo_reads: 0,
             new_project_open: false,
             chat_sub: None,
@@ -2952,10 +2977,87 @@ impl AppState {
         }
     }
 
+    /// The demo's other chats, as the Signal scene's sidebar lists them:
+    /// one pinned, one with a reply still running, the rest at rest, each
+    /// with the age the mock gives it. Held in memory; none is saved.
+    fn seed_demo_chats(&mut self, cx: &mut Context<Self>) {
+        let scratch = self
+            .projects
+            .iter()
+            .find(|p| p.scratch)
+            .map_or(self.current_project, |p| p.id);
+        // (title, minutes ago, pinned, the question, the answer)
+        let list: [(&str, u64, bool, &str, &str); 10] = [
+            ("Release checklist 0.9", 2 * 1440, true, "What is left before 0.9?", "Signing, the changelog and the installer smoke test."),
+            ("PPTX export keeps fonts", 3, false, "Export the deck to PPTX and keep the fonts.", "Embedding the fonts now."),
+            ("Theme tokens refactor", 60, false, "Move the theme tokens into one file.", "Done: every token lives in theme.rs."),
+            ("devbox: compose won't start", 120, false, "Why does compose fail on the devbox?", "The volume path is missing; create it first."),
+            ("Rust lifetimes, part 3", 1440, false, "Explain lifetimes in structs.", "A struct borrowing data names the borrow's lifetime."),
+            ("GPUI list virtualisation", 1440, false, "How does the list virtualise rows?", "It measures visible rows and skips the rest."),
+            ("Endpoint latency on WSL", 1440, false, "Why is the endpoint slow on WSL?", "The proxy adds a hop; use the host address."),
+            ("Q3 roadmap deck", 5 * 1440, false, "Draft the Q3 roadmap deck.", "Six slides: goals, themes, risks."),
+            ("Installer signing", 6 * 1440, false, "How do we sign the installer?", "With the EV certificate in the build job."),
+            ("", 0, false, "", ""),
+        ];
+        let into_today = {
+            use chrono::Timelike;
+            chrono::Local::now().num_seconds_from_midnight() as u64
+        };
+        for (title, minutes, pinned, ask, answer) in list.into_iter().filter(|c| !c.0.is_empty()) {
+            let id = self.next_id;
+            self.next_id += 1;
+            // A chat of today stays in today, and one of yesterday in yesterday,
+            // whatever the hour the demo is started at.
+            let mut secs = minutes * 60;
+            if (1..1440).contains(&minutes) {
+                secs = secs.min(into_today.saturating_sub(30));
+            } else if minutes == 1440 {
+                secs = (86_400 + 60).min(into_today + 86_400 - 30).max(86_400);
+            }
+            let updated = SystemTime::now() - Duration::from_secs(secs);
+            let working = title == "PPTX export keeps fonts";
+            let mut chat = Chat::new(id, scratch, title.into());
+            chat.pinned = pinned;
+            chat.updated = updated;
+            chat.minutes_ago = (secs / 60) as u32;
+            chat.messages = vec![Message::User {
+                text: ask.into(),
+                sent: updated,
+                attachments: vec![],
+                turn: None,
+            }];
+            let mut blocks = vec![Block::Text(answer.into())];
+            if working {
+                blocks.push(Block::Tool(crate::backend::tool_call(
+                    "Bash",
+                    &serde_json::json!({"command": "python3 build_deck.py --embed-fonts", "description": "Rebuild the deck"}),
+                )));
+            }
+            chat.messages.push(Message::Assistant { blocks });
+            if !working {
+                chat.messages.push(Message::TurnEnd { seconds: 4., usage: None });
+            }
+            self.chats.push(chat);
+            if working {
+                // Its reply is still running: it never ends in the demo.
+                self.replies.insert(
+                    id,
+                    cx.spawn(async move |_, cx| loop {
+                        cx.background_executor().timer(Duration::from_secs(3600)).await;
+                    }),
+                );
+            }
+        }
+        self.chats.sort_by_key(|c| std::cmp::Reverse(c.updated));
+    }
+
     /// Load the chats. In the full app this reads the session index off the
     /// UI thread; this shell's chats are built in, so it only stands in for
     /// that read's time, so the loading placeholders can be seen.
     pub fn load(&mut self, cx: &mut Context<Self>) {
+        if demo_mode() {
+            self.seed_demo_chats(cx);
+        }
         // Your chats from before, read off the UI thread.
         let dir = self.history.clone();
         self.load = Some(cx.spawn(async move |this, cx| {
@@ -3063,6 +3165,15 @@ impl AppState {
     /// Read endpoints.json (off the UI thread); `check_all` then checks every
     /// model, as refresh does after you edit the file.
     pub fn load_endpoints(&mut self, check_all: bool, cx: &mut Context<Self>) {
+        // The demo's endpoints are made here, in memory: nothing is read
+        // from or written to your config, and nothing is checked.
+        if demo_mode() {
+            let e = crate::demo_scene::endpoints();
+            self.health = crate::demo_scene::health(&e);
+            self.endpoints = Some(e);
+            cx.notify();
+            return;
+        }
         cx.spawn(async move |this, cx| {
             let (endpoints, health, tests) = cx
                 .background_spawn(async move {
@@ -3884,6 +3995,15 @@ impl AppState {
     /// Read project `id`'s repository off the UI thread, then again every
     /// minute while its page is open.
     pub fn load_repo(&mut self, id: usize, cx: &mut Context<Self>) {
+        // The demo's remote folder is faked; it has no repository to read.
+        if demo_mode()
+            && self
+                .project(id)
+                .is_some_and(|p| crate::remote::Remote::parse(&p.path).is_some())
+        {
+            self.repo = Some((id, std::sync::Arc::new(Some(crate::git_status::demo_repo()))));
+            return;
+        }
         let Some(path) = self
             .project(id)
             .filter(|p| crate::remote::Remote::parse(&p.path).is_none())
@@ -13021,6 +13141,24 @@ fix everything under 8, render it again to check, then tell me the scores before
                 );
             }
         }
+        // The Signal scene works toward a goal and has a message queued.
+        if text.to_lowercase().contains("scroll jank") {
+            self.goals.insert(
+                id,
+                Goal {
+                    condition: "200-block chat scrolls at 120 fps on Windows".into(),
+                    status: GoalStatus::Working,
+                    reason: Some("Not met yet: the Windows CI job hasn't run.".into()),
+                },
+            );
+            self.queued.entry(id).or_default().push(Queued {
+                uuid: "demo-queued-1".into(),
+                text: "Also make sure the Linux build still passes".into(),
+                attachments: vec![],
+            });
+            self.context_usage
+                .insert(id, crate::context::ContextUsage::demo_scene(84_400));
+        }
         // A demo chat is named for what its reply does, as a model would
         // name it, not by the word that started the script.
         if let (Some(title), Some(c)) = (demo_title(&text), self.chat_mut(id)) {
@@ -13061,7 +13199,12 @@ fix everything under 8, render it again to check, then tell me the scores before
                     }
                     // What you sent meanwhile lands at the next step, as with
                     // KodAct CLI, and the demo says it heard you.
-                    if matches!(step, Step::ToolStart(..) | Step::End { .. }) {
+                    let lands = if text.to_lowercase().contains("scroll jank") {
+                        matches!(step, Step::End { .. })
+                    } else {
+                        matches!(step, Step::ToolStart(..) | Step::End { .. })
+                    };
+                    if lands {
                         let _ = this.update(cx, |s, cx| {
                             if s.land_queued_demo(id, cx) {
                                 s.apply(
@@ -13953,6 +14096,8 @@ fix everything under 8, render it again to check, then tell me the scores before
                     offer: rule_name(&suggestions).filter(|_| offers).map(Into::into),
                     scope: rule_scope(&suggestions).filter(|_| offers),
                     every_time: !offers,
+                    // When it asked: the card counts how long it has waited.
+                    at: Some(std::time::SystemTime::now()),
                     questions: if tool_name == crate::backend::QUESTION_TOOL {
                         crate::backend::questions(&input)
                     } else {
@@ -15907,6 +16052,31 @@ impl AppState {
                     },
                 });
             }
+            (Step::Out(line), Some(blocks)) => {
+                if let Some(Block::Tool(t)) = blocks
+                    .iter_mut()
+                    .rev()
+                    .find(|b| matches!(b, Block::Tool(_)))
+                {
+                    t.output = if t.output.is_empty() {
+                        line.into()
+                    } else {
+                        format!("{}\n{line}", t.output).into()
+                    };
+                }
+            }
+            (Step::Context(tokens), _) => {
+                self.context_usage
+                    .insert(chat, crate::context::ContextUsage::demo_scene(tokens));
+            }
+            (Step::ShowSession, _) => {
+                if self.doc.is_none() && self.current == Some(chat) {
+                    self.panel = Some(PanelTab::Session);
+                }
+            }
+            (Step::Headline(text), _) => {
+                self.headlines.insert(chat, text);
+            }
             (Step::Use(name, input, output), Some(blocks)) => {
                 let mut t = crate::backend::tool_call(name, &input);
                 t.status = ToolStatus::Done;
@@ -15925,6 +16095,14 @@ impl AppState {
                     Block::Tool(t) => Some(t.kind),
                     _ => None,
                 });
+                // "Always allow" names a command by its first two words.
+                let offer: SharedString = match row.map(|r| &blocks[r]) {
+                    Some(Block::Tool(t)) if t.kind == ToolKind::Bash => {
+                        let words: Vec<&str> = t.target.split_whitespace().take(2).collect();
+                        format!("Bash({}:*)", words.join(" ")).into()
+                    }
+                    _ => "Edit".into(),
+                };
                 blocks.push(Block::Permission {
                     title: title.into(),
                     detail: detail.into(),
@@ -15932,8 +16110,9 @@ impl AppState {
                     info: PermInfo {
                         kind,
                         row,
-                        offer: Some("Edit".into()),
+                        offer: Some(offer),
                         scope: Some("in this project, for you"),
+                        at: Some(std::time::SystemTime::now()),
                         ..Default::default()
                     },
                 })
@@ -15988,8 +16167,14 @@ impl AppState {
                     seconds,
                     usage: Some(usage),
                 });
-                self.context_usage
-                    .insert(chat, crate::context::ContextUsage::demo(usage.total()));
+                let scripted = self
+                    .context_usage
+                    .get(&chat)
+                    .is_some_and(|u| u.categories.first().is_some_and(|(n, _)| n == "System"));
+                if !scripted {
+                    self.context_usage
+                        .insert(chat, crate::context::ContextUsage::demo(usage.total()));
+                }
                 self.touch(chat, cx);
                 self.check_memory(chat, cx);
             }
@@ -16054,6 +16239,16 @@ enum Step {
     Failed(String),
     /// AskUserQuestion with this input: its card waits on your answers.
     Question(serde_json::Value),
+    /// More output from the running call, a line at a time.
+    Out(String),
+    /// The context as KodAct counted it: tokens the messages take.
+    Context(u64),
+    /// What the turn is about, as the working line says it.
+    Headline(String),
+    /// The reply goes on working for this many milliseconds.
+    Hold(u64),
+    /// The side panel shows the Session tab again.
+    ShowSession,
 }
 
 impl Step {
@@ -16065,6 +16260,10 @@ impl Step {
             Step::ToolDone(..) => 900,
             Step::Ask(..) | Step::Question(_) => 300,
             Step::Failed(_) => 600,
+            Step::Out(_) => 280,
+            Step::Context(_) | Step::Headline(_) => 0,
+            Step::Hold(ms) => *ms,
+            Step::ShowSession => 0,
             Step::Asked(..) => 450,
             Step::Use(..) => 500,
             Step::File(..) | Step::Remember(_) => 300,
@@ -16100,6 +16299,204 @@ fn diff(lines: &[(DiffKind, &str)]) -> Vec<DiffLine> {
             text: (*t).into(),
         })
         .collect()
+}
+
+/// The scene of `mocks/futuristic/04-signal-live.html` ("scroll jank" in the
+/// prompt): a Windows scroll bug traced, fixed and benchmarked, ending on a
+/// command that waits for your OK. Every row is a real tool call of its
+/// kind, so each view reads the scene from the transcript.
+fn demo_scroll_jank() -> Vec<Step> {
+    use crate::backend::Event;
+    use serde_json::json;
+    let numbered = |from: usize, lines: &[&str]| {
+        lines
+            .iter()
+            .enumerate()
+            .map(|(i, l)| format!("{:>6}\t{l}", from + i))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let mut s = words(
+        "Scrolling drops to about 38 fps once a reply holds more than 40 code blocks. I'll reproduce it, trace where the frames go, then fix the hot spot.\n\n",
+        Step::Say,
+    );
+    s.extend([
+        Step::Use(
+            "Read",
+            json!({"file_path": "src/ui/chat_view.rs"}),
+            numbered(88, &["    fn render_list(&mut self, cx: &mut Context<Self>) {", "        let items = self.items(cx);"]),
+        ),
+        Step::Use(
+            "Read",
+            json!({"file_path": "src/ui/markdown.rs"}),
+            numbered(
+                211,
+                &[
+                    "    fn layout(&mut self, width: Pixels, cx: &mut App) -> Layout {",
+                    "        if let Some(code) = self.code.as_ref() {",
+                    "        let lines = shape_code(&self.text, width, cx);",
+                    "            return Layout::code(lines);",
+                    "        }",
+                ],
+            ),
+        ),
+        Step::Use(
+            "Read",
+            json!({"file_path": "src/ui/highlight.rs"}),
+            numbered(1, &["//! Syntax colours for code blocks."]),
+        ),
+        Step::Use(
+            "Read",
+            json!({"file_path": "src/theme.rs"}),
+            numbered(1, &["//! The tokens."]),
+        ),
+        Step::Use(
+            "Grep",
+            json!({"pattern": "fn layout", "path": "src"}),
+            "12 results".into(),
+        ),
+        Step::Use(
+            "Bash",
+            json!({"command": "cargo build --release", "description": "Build the release binary"}),
+            "    Finished `release` profile [optimized] target(s) in 41.3s".into(),
+        ),
+    ]);
+    let agent = |id: &str, name: &str, prompt: &str| {
+        Step::Agent(Event::ToolUse {
+            id: id.into(),
+            name: "Task".into(),
+            input: json!({"subagent_type": "general-purpose", "description": name, "prompt": prompt}),
+        })
+    };
+    let finish = |id: &str, out: &str| {
+        Step::Agent(Event::ToolResult {
+            id: id.into(),
+            output: out.into(),
+            is_error: false,
+            images: vec![],
+        })
+    };
+    s.extend([
+        agent("tf", "trace-frames", "Trace where each frame's time goes while the 200-block chat scrolls."),
+        agent("rt", "repro-test", "Write a test that scrolls 200 code blocks and fails over the frame budget."),
+        finish("tf", "layout is 71% of each frame"),
+        finish("rt", "fails today"),
+        Step::ShowSession,
+    ]);
+    s.extend(words(
+        "Found it. `MdBlock::layout` shapes every highlighted code block again on each frame, and nothing keeps the shaped lines. Caching them by `(text_hash, width)` should bring a 200-block chat back to 120 fps.\n\n",
+        Step::Say,
+    ));
+    let rows = |prefix: &str, n: usize| (0..n).map(|i| format!("    {prefix} {i};")).collect::<Vec<_>>().join("\n");
+    s.extend([
+        Step::Use("Skill", json!({"skill": "rust-perf"}), String::new()),
+        Step::Use(
+            "Edit",
+            json!({"file_path": "src/ui/chat_view.rs", "old_string": rows("old", 4), "new_string": rows("let row", 12)}),
+            "The file was updated.".into(),
+        ),
+        Step::Use(
+            "Write",
+            json!({"file_path": "tests/scroll_repro.rs", "content": (0..61).map(|i| format!("// repro line {i}")).collect::<Vec<_>>().join("\n")}),
+            "File created.".into(),
+        ),
+        Step::Use(
+            "TodoWrite",
+            json!({"todos": [
+                {"content": "Reproduce in a test", "status": "completed"},
+                {"content": "Trace where frame time goes", "status": "completed"},
+                {"content": "Cache shaped code lines", "status": "completed"},
+                {"content": "Benchmark against the baseline", "status": "in_progress"},
+                {"content": "Run the Windows CI job", "status": "pending"}
+            ]}),
+            String::new(),
+        ),
+        Step::Context(84_400),
+    ]);
+    // The change: its first rows as the mock shows them, the rest of its 48
+    // additions and 9 removals after.
+    let mut change = diff(&[
+        (DiffKind::Del, "let lines = shape_code(&self.text, width, cx);"),
+        (DiffKind::Add, "let key = (self.text_hash, width.round() as u32);"),
+        (DiffKind::Add, "let lines = self.shaped.get_or_insert(key, || shape_code(&self.text, width, cx));"),
+    ]);
+    change.extend((1..9).map(|i| DiffLine { kind: DiffKind::Del, text: format!("self.shaped_{i}.clear();").into() }));
+    change.extend((1..47).map(|i| DiffLine { kind: DiffKind::Add, text: format!("self.shaped_cache.note({i});").into() }));
+    s.extend([
+        Step::ToolStart(ToolKind::Edit, "src/ui/markdown.rs".into(), None),
+        Step::ToolDone("The file was updated.".into(), change),
+        Step::ToolStart(
+            ToolKind::Bash,
+            "cargo test --test scroll_repro".into(),
+            Some("Run the repro".into()),
+        ),
+    ]);
+    for line in [
+        "   Compiling kodact v0.9.0 (/home/dev/src/kodact-desktop)",
+        "    Finished test [unoptimized + debuginfo] target(s) in 6.4s",
+        "     Running tests/scroll_repro.rs",
+        "running 3 tests",
+        "test scroll_200_blocks_holds_frame_budget ... \x1b[32mok\x1b[0m",
+        "test cache_evicts_on_width_change ... \x1b[32mok\x1b[0m",
+        "test cache_hits_on_rescroll ... \x1b[32mok\x1b[0m",
+        "",
+        "test result: \x1b[32mok\x1b[0m. 3 passed; 0 failed; finished in 1.92s",
+    ] {
+        s.push(Step::Out(line.into()));
+    }
+    s.extend([
+        Step::ToolDone("".into(), vec![]),
+        Step::ToolStart(
+            ToolKind::Bash,
+            "cargo bench --bench scroll -- --save-baseline before".into(),
+            None,
+        ),
+        Step::Ask(
+            "Allow KodAct to run this command?".into(),
+            "Not covered by your rules. It writes benchmark files to target/criterion.".into(),
+        ),
+    ]);
+    for line in [
+        "    Finished bench [optimized] target(s) in 38.1s",
+        "     Running benches/scroll.rs",
+        "scroll/200_blocks      time:   [8.21 ms 8.33 ms 8.47 ms]",
+        "                       change: [-69.8% -69.1% -68.3%] (p = 0.00 < 0.05)",
+        "                       Performance has improved.",
+        "scroll/40_blocks       time:   [2.02 ms 2.05 ms 2.09 ms]",
+    ] {
+        s.push(Step::Out(line.into()));
+    }
+    s.extend([
+        Step::ToolDone("".into(), vec![]),
+        Step::Context(98_600),
+        Step::Use(
+            "TodoWrite",
+            json!({"todos": [
+                {"content": "Reproduce in a test", "status": "completed"},
+                {"content": "Trace where frame time goes", "status": "completed"},
+                {"content": "Cache shaped code lines", "status": "completed"},
+                {"content": "Benchmark against the baseline", "status": "completed"},
+                {"content": "Run the Windows CI job", "status": "in_progress"}
+            ]}),
+            String::new(),
+        ),
+    ]);
+    s.extend(words(
+        "Frame time for the 200-block chat went from 27.0 ms to **8.3 ms**, about 120 fps, with the cache holding at most 2,000 shaped blocks. I pushed `fix/scroll-jank`, and the Windows CI job is running now.\n\n",
+        Step::Say,
+    ));
+    s.extend([
+        Step::Headline("Watching Windows CI".into()),
+        Step::ToolStart(
+            ToolKind::Other,
+            "mcp__github__get_workflow_run".into(),
+            Some("github · run 4812".into()),
+        ),
+        Step::Hold(9_000),
+        Step::ToolDone("Run 4812 passed.".into(), vec![]),
+        Step::End { seconds: 108. },
+    ]);
+    s
 }
 
 /// A reply that changes nine files in one run, so it ends on the "Edited 9
@@ -16930,6 +17327,7 @@ fn demo_title(prompt: &str) -> Option<&'static str> {
         ("10 agents", "Ten-agent audit"),
         ("ten agents", "Ten-agent audit"),
         ("6 agents", "Repository survey"),
+        ("scroll jank", "Fix Windows scroll jank"),
         ("agent", "Chat pipeline review"),
         ("approv", "Repo survey"),
         ("plan", "Settings migration plan"),
@@ -16988,6 +17386,10 @@ pub fn resolve_named_file(
 const DEMO_STYLES: &str = "## What changed\n\nThe check in `verify.rs` now counts a batch-mode editor as a check. The skill's `self_check.py` passes, and `cargo test` is green. See [the harness notes](https://example.com/notes) for the details; the whole write-up is in `PLAN.md`.\n\n> [!IMPORTANT]\n> Two verifier failures were infrastructure, not the agent: `report.py` misread a missing binary.\n\n| Metric | Raw | Adjusted |\n|---|---|---|\n| Pass@1 | 84.3% | 86.2% |\n| Exceptions | 0 | 0 |\n| Output tokens | 2.32M | — |\n\n### Next\n\n- Bound `finish_check_note` in `src/engine.rs` the way `summary_notes` is.\n- Scale the reasoning limit with the time left.\n\n> [!NOTE]\n> The demo replies are scripted; no model is called.";
 
 fn script(prompt: &str) -> Vec<Step> {
+    // The Signal mock's scene stands on its own: no thinking row first.
+    if prompt.to_lowercase().contains("scroll jank") {
+        return demo_scroll_jank();
+    }
     let mut s = vec![];
     s.extend(words(
         &format!("The user asked: \"{}\". I should read the entry point first, change only what is needed, then run the tests to prove it.", prompt.lines().next().unwrap_or_default()),

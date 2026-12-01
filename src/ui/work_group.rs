@@ -157,16 +157,10 @@ pub fn summary(calls: &[&ToolCall]) -> String {
             plural(looked, "an image", "images")
         ));
     }
-    let ran = count(&[ToolKind::Bash]);
+    // A search is a command too: "ran 2 commands" counts both.
+    let ran = count(&[ToolKind::Bash, ToolKind::Search]);
     if ran > 0 {
         parts.push(format!("ran {}", plural(ran, "a command", "commands")));
-    }
-    let searched = count(&[ToolKind::Search]);
-    if searched > 0 {
-        parts.push(match searched {
-            1 => "searched once".to_string(),
-            n => format!("searched {n} times"),
-        });
     }
     let web = count(&[ToolKind::Web, ToolKind::WebSearch]);
     if web > 0 {
@@ -183,7 +177,7 @@ pub fn summary(calls: &[&ToolCall]) -> String {
         .filter(|c| crate::state::is_agent_tool(&c.target))
         .count();
     if agents > 0 {
-        parts.push(format!("ran {}", plural(agents, "an agent", "agents")));
+        parts.push(plural(agents, "an agent", "agents"));
     }
     let ok_agents = ok
         .iter()
@@ -1042,7 +1036,7 @@ mod tests {
         let refs: Vec<&ToolCall> = calls.iter().collect();
         assert_eq!(
             summary(&refs),
-            "Edited 2 files, read a file, ran 2 commands, searched once"
+            "Edited 2 files, read a file, ran 3 commands"
         );
         let failed = [
             call(ToolKind::Write, "a", ToolStatus::Failed),

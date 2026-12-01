@@ -1320,48 +1320,6 @@ fn status_icon(status: ToolStatus, t: &Theme) -> AnyElement {
     }
 }
 
-/// Where a command runs: "on SSH: box" in the accent for a remote chat,
-/// "on this computer" quietly otherwise.
-pub fn env_badge(place: &Option<(SharedString, &'static str)>, t: &Theme) -> AnyElement {
-    let (label, glyph, fg, bg) = match place {
-        Some((label, glyph)) => (
-            format!("on {label}"),
-            *glyph,
-            t.colors.primary,
-            t.colors.primary_tint,
-        ),
-        None => (
-            "on this computer".to_string(),
-            "icons/laptop.svg",
-            t.colors.text_muted,
-            t.extra.inset,
-        ),
-    };
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(t.space.xs)
-        .h(px(18.))
-        .px(t.space.sm)
-        .max_w(px(200.))
-        .rounded(t.radius.pill)
-        .bg(bg)
-        .text_size(t.text.caption)
-        .font_weight(FontWeight::NORMAL)
-        .text_color(fg)
-        .child(icon(glyph, t.size.icon_xs, fg))
-        .child(
-            div()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .child(label),
-        )
-        .into_any_element()
-}
-
 /// The first line of a failed call's error, for its header.
 /// A call stopped mid-way gives its reason too: it may have taken effect.
 pub(super) fn failure_line(call: &ToolCall) -> Option<SharedString> {
@@ -2909,14 +2867,15 @@ fn permission(
         .map(|c| c.target.clone());
     use super::button::Button;
     // What it is about, as the header names it: the verb and its icon.
-    let (verb, glyph): (SharedString, &'static str) = match (call.map(|c| c.kind), is_plan, is_js) {
-        (_, true, _) => ("Plan".into(), "icons/scroll-text.svg"),
-        (_, _, true) => ("Run a script".into(), "icons/file-code.svg"),
-        (Some(ToolKind::Edit), ..) => ("Edit".into(), "icons/pencil.svg"),
-        (Some(ToolKind::Write), ..) => ("Write".into(), "icons/file-plus.svg"),
-        (Some(ToolKind::Bash), ..) => ("Run".into(), "icons/terminal.svg"),
-        (Some(ToolKind::Web | ToolKind::WebSearch), ..) => ("Fetch".into(), "icons/globe.svg"),
-        _ => (title.clone(), "icons/hand.svg"),
+    let verb: SharedString = match (call.map(|c| c.kind), is_plan, is_js) {
+        (_, true, _) => "KodAct has a plan".into(),
+        (_, _, true) => "KodAct wants to run a script".into(),
+        (Some(ToolKind::Edit), ..) => "KodAct wants to edit a file".into(),
+        (Some(ToolKind::Write), ..) => "KodAct wants to write a file".into(),
+        (Some(ToolKind::Bash), ..) => "KodAct wants to run a command".into(),
+        (Some(ToolKind::Web), ..) => "KodAct wants to fetch a page".into(),
+        (Some(ToolKind::WebSearch), ..) => "KodAct wants to search the web".into(),
+        _ => title.clone(),
     };
     let target = call
         .filter(|c| !is_plan && !is_js && c.kind != ToolKind::Bash && c.kind != ToolKind::Other)
@@ -2952,20 +2911,19 @@ fn permission(
         .items_center()
         .gap(t.space.sm)
         .px(t.space.lg)
-        .py(t.space.md)
-        .border_b_1()
-        .border_color(t.colors.border)
+        .pt(t.space.md)
+        .pb(t.space.sm)
         // It waits on you (Signal): the accent's breathing dot, then what
         // it would do, in the accent.
         .child(needs_dot(
             SharedString::from(format!("perm-breathe-{}-{}-{b}", cx.chat, cx.index)),
             t,
         ))
-        .child(icon(glyph, t.size.icon_sm, t.extra.accent))
         .child(
             div()
                 .flex_none()
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(t.text.body_sm)
                 .text_color(t.extra.accent)
                 .child(verb),
         )
@@ -2983,7 +2941,7 @@ fn permission(
         .when(counts.is_some_and(|c| c.2), |d| d.child(chip("New file")))
         .children(counts.map(|(a, d, _)| diff_counts(a, d, t)))
         .child(div().flex_1())
-        .when(!is_plan, |d| d.child(env_badge(&cx.place, t)));
+        .children(info.at.map(|at| waiting_clock(at, SharedString::from(format!("perm-clock-{}-{}-{b}", cx.chat, cx.index)), t)));
     // The code it would run or write: a change folds to its first lines
     // until you open all of it; a command or script shows whole.
     let folded = !info.open;
@@ -3076,13 +3034,27 @@ fn permission(
                 .overflow_y_scroll()
                 .when(cmd.lines().count() > 10, super::hold_wheel)
                 .bg(t.extra.inset)
-                .p(t.space.md)
+                .px(t.space.md)
+                .py(t.space.sm)
+                .flex()
+                .gap(t.space.sm)
                 .font_family(t.font_mono.clone())
                 .text_size(t.text.body_sm)
-                .child(super::markdown::code_text(&cmd, "sh", t))
+                .child(div().flex_none().text_color(t.colors.text_subtle).child("$"))
+                .child(div().min_w_0().child(super::markdown::code_text(&cmd, "sh", t)))
                 .into_any_element()
         })
     };
+    // The command or change sits in a sunk well inside the card.
+    let subject = subject.map(|body| {
+        div()
+            .mx(t.space.lg)
+            .rounded(t.radius.button)
+            .overflow_hidden()
+            .bg(t.extra.inset)
+            .child(body)
+            .into_any_element()
+    });
     let more = diff
         .filter(|_| !is_plan)
         .map(|c| c.diff.len())
@@ -3111,8 +3083,23 @@ fn permission(
         _ => "KodAct won't ask again for this.".to_string(),
     };
     // Said in words when nothing above shows it.
-    let words = (subject.is_none() && !detail.is_empty())
-        .then(|| div().text_color(t.colors.text_body).child(detail.clone()));
+    // The why: what the ask says beyond the call itself.
+    let shown_target = call.map(|c| c.target.as_ref());
+    let words = (!detail.is_empty() && !is_js && !is_plan && shown_target != Some(detail.as_ref()))
+        .then(|| {
+            div()
+                .text_size(t.text.body_sm)
+                .text_color(t.colors.text_muted)
+                .child(detail.clone())
+        });
+    let words = words.or_else(|| {
+        (is_plan && !detail.is_empty()).then(|| {
+            div()
+                .text_size(t.text.body_sm)
+                .text_color(t.colors.text_muted)
+                .child(detail.clone())
+        })
+    });
     let footer = div()
         .flex()
         .flex_col()
@@ -3120,21 +3107,7 @@ fn permission(
         .px(t.space.lg)
         .pt(t.space.md)
         .pb(t.space.md)
-        // The question is the heading of what you answer.
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(3.))
-                .child(
-                    div()
-                        .text_size(t.text.body + px(1.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(t.colors.text_strong)
-                        .child(title.clone()),
-                )
-                .children(words),
-        )
+        .child(div().flex().flex_col().gap(px(3.)).children(words))
         // A long script scrolls: say so, so its end isn't missed.
         .when(
             is_js && (detail.lines().count() > 10 || detail.len() > 600),
@@ -3187,7 +3160,7 @@ fn permission(
                 // (a quiet way out, Esc). Each key works from an empty composer.
                 .when(!is_plan, |d| {
                     d.child(
-                        Button::accent(id("allow"), "Allow")
+                        Button::accent(id("allow"), "Allow once")
                             .hint(ASK_KEYS.0)
                             .on_click(answer(Verdict::Allowed)),
                     )
@@ -3224,6 +3197,25 @@ fn permission(
         .children(more)
         .child(footer)
         .child(actions)
+        .into_any_element()
+}
+
+/// "waiting · 0:42": how long the ask has waited, counting on while it does.
+fn waiting_clock(since: std::time::SystemTime, id: SharedString, t: &Theme) -> AnyElement {
+    let words = move || {
+        let secs = since.elapsed().map_or(0, |d| d.as_secs());
+        format!("waiting · {}:{:02}", secs / 60, secs % 60)
+    };
+    div()
+        .flex_none()
+        .font_family(t.font_mono.clone())
+        .text_size(t.text.caption)
+        .text_color(t.colors.text_subtle)
+        .with_animation(
+            id,
+            Animation::new(Duration::from_millis(1000)).repeat(),
+            move |d, _| d.child(words()),
+        )
         .into_any_element()
 }
 

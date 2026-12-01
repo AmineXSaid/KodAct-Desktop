@@ -346,6 +346,41 @@ impl ContextUsage {
     }
 }
 
+impl ContextUsage {
+    /// The demo scene's numbers (`messages` tokens of conversation): the
+    /// system prompt, 31 tools, the memory file, then the messages.
+    pub fn demo_scene(messages: u64) -> Self {
+        let names = [
+            "Bash", "Edit", "Read", "Write", "Grep", "Glob", "WebFetch", "WebSearch", "Task",
+            "TodoWrite", "Skill", "NotebookEdit",
+        ];
+        let tools: Vec<(String, u64)> = (0..31)
+            .map(|i| {
+                let name = names
+                    .get(i)
+                    .map_or_else(|| format!("mcp__github__tool_{}", i - names.len() + 1), |n| n.to_string());
+                (name, if i == 0 { 17_600 - 30 * 560 } else { 560 })
+            })
+            .collect();
+        let categories = vec![
+            ("System".to_string(), 8_100),
+            ("Tools · 31".to_string(), 17_600),
+            ("Memory · KODACT.md".to_string(), 11_900),
+            ("Messages".to_string(), messages),
+        ];
+        Self {
+            window: 200_000,
+            total: categories.iter().map(|(_, t)| t).sum(),
+            measured: 0,
+            autocompact_at: None,
+            categories,
+            tools,
+            memory_files: vec![("KODACT.md".into(), 11_900)],
+            skills: vec![("rust-perf".into(), 420)],
+        }
+    }
+}
+
 /// 950, 12.3K, 1.2M.
 pub fn short(n: u64) -> String {
     match n {

@@ -212,6 +212,7 @@ gpui::actions!(
         OpenEndpointsFile,
         ToggleFind,
         FindInFile,
+        SearchChats,
         ChangeRemoteFolder,
         NextPage,
         PreviousPage,

@@ -750,6 +750,23 @@ impl Endpoints {
 }
 
 impl Profile {
+    /// Where the endpoint runs: "local" for this computer or its network
+    /// (loopback, a private address, `.local`), else "remote".
+    pub fn locality(&self) -> &'static str {
+        let host = host_of(&self.base_url).to_ascii_lowercase();
+        let host = host.split(':').next().unwrap_or_default().to_string();
+        let private = host == "localhost"
+            || host.ends_with(".local")
+            || host.starts_with("127.")
+            || host.starts_with("10.")
+            || host.starts_with("192.168.");
+        if private {
+            "local"
+        } else {
+            "remote"
+        }
+    }
+
     /// What you read in the picker: the model.
     pub fn display(&self) -> &str {
         self.display_name.as_deref().unwrap_or(&self.model)

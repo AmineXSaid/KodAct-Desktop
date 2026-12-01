@@ -35,7 +35,7 @@ pub struct Sidebar {
 
 /// The list's groups: what you pinned, then the rest by the day it last
 /// changed (`age_of`), each under its own head.
-const GROUPS: [&str; 5] = ["Pinned", "Today", "Yesterday", "Previous 7 days", "Earlier"];
+const GROUPS: [&str; 4] = ["Pinned", "Today", "Yesterday", "Earlier"];
 
 impl Sidebar {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -282,18 +282,14 @@ impl Render for Sidebar {
         let name: SharedString = s.user_name.clone().unwrap_or_else(|| "Welcome".into());
         let avatar = s.avatar.clone();
         let hover = t.colors.hover;
-        let rules_open = s.screen == Screen::Rules;
         let projects_open = matches!(s.screen, Screen::Projects | Screen::Project(_));
-        let design_open = s.screen == Screen::Design;
         let loading = s.loading;
         // Under your name: "local · 3 endpoints", or the remote the chat
         // runs on.
-        let runs_on: SharedString = match s.current_remote() {
-            Some(r) => r.target.label().into(),
-            None => {
-                let n = s.endpoints.as_ref().map_or(0, |e| e.profiles.len());
-                format!("local · {n} endpoint{}", if n == 1 { "" } else { "s" }).into()
-            }
+        let runs_on: SharedString = {
+            let n = s.endpoints.as_ref().map_or(0, |e| e.profiles.len());
+            let place = s.active_profile().map_or("local", |p| p.locality());
+            format!("{place} · {n} endpoint{}", if n == 1 { "" } else { "s" }).into()
         };
 
         let mut list = div()
@@ -474,7 +470,7 @@ impl Render for Sidebar {
                     .flex()
                     .items_center()
                     .gap(t.space.sm)
-                    .h(t.size.row)
+                    .h(t.size.chat_row)
                     .px(t.space.md)
                     .text_size(t.text.body)
                     .rounded(t.radius.button)
@@ -527,7 +523,20 @@ impl Render for Sidebar {
                             // it works, a breathing dot when it needs you, a
                             // faint ring at rest, so a glance down the list
                             // reads what is live.
-                            d.child(status_mark(status, id, &t)).child(
+                            d.child(if pinned && status == ChatStatus::Idle {
+                                // A pinned chat at rest: the pin where the ring would be.
+                                div()
+                                    .w(t.size.icon_sm)
+                                    .flex_none()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(icon("icons/pin.svg", t.size.icon_xs, t.colors.text_subtle))
+                                    .into_any_element()
+                            } else {
+                                status_mark(status, id, &t)
+                            })
+                            .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
@@ -569,17 +578,15 @@ impl Render for Sidebar {
                             // How long ago it last moved ("now", "2m", "9h",
                             // "3d"), quiet at the row's end; hover shows the
                             // actions there.
-                            .when(!pinned, |d| {
-                                d.child(
-                                    div()
-                                        .flex_none()
-                                        .group_hover("row", |st| st.invisible())
-                                        .when(menu_open, |d| d.invisible())
-                                        .text_size(t.text.caption)
-                                        .text_color(t.colors.text_subtle)
-                                        .child(ago(minutes_since(c.updated))),
-                                )
-                            })
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .group_hover("row", |st| st.invisible())
+                                    .when(menu_open, |d| d.invisible())
+                                    .text_size(t.text.caption)
+                                    .text_color(t.colors.text_subtle)
+                                    .child(ago(minutes_since(c.updated))),
+                            )
                             // At rest, a chat on another machine shows where,
                             // as Claude Code marks a cloud session.
                             .when_some(remote.filter(|_| status == ChatStatus::Idle), |d, glyph| {
@@ -803,22 +810,12 @@ impl Render for Sidebar {
                         .text_ellipsis()
                         .child(label),
                 )
-                // The key shows on hover over the row's end, taking no room
-                // from the name at rest.
-                .relative()
-                .children(keys.map(|k| {
-                    div()
-                        .absolute()
-                        .right(t.space.sm)
-                        .invisible()
-                        .group_hover("nav", |st| st.visible())
-                        .child(kbd(&t, k))
-                }))
+                // Its key, at the row's end, as New chat's.
+                .children(keys.map(|k| div().flex_none().child(kbd(&t, k))))
         };
         let documents_open = s.screen == Screen::Documents;
-        let help_open = s.title_menu.is_some_and(|(m, _)| m == TitleMenu::Help);
         let account_open = s.title_menu.is_some_and(|(m, _)| m == TitleMenu::Account);
-        let (help, account) = (self.state.clone(), self.state.clone());
+        let account = self.state.clone();
 
         let sheet = div()
             .size_full()
@@ -886,6 +883,18 @@ impl Render for Sidebar {
                     )
                     .child(
                         nav(
+                            "search",
+                            "icons/search.svg",
+                            "Search chats",
+                            false,
+                            Some(shortcut("Shift F")),
+                        )
+                        .on_click(|_, window, cx| {
+                            window.dispatch_action(Box::new(crate::SearchChats), cx)
+                        }),
+                    )
+                    .child(
+                        nav(
                             "documents",
                             "icons/file-text.svg",
                             "Documents",
@@ -902,41 +911,11 @@ impl Render for Sidebar {
                             "icons/folder-open.svg",
                             "Projects",
                             projects_open,
-                            Some(shortcut("Shift P")),
+                            None,
                         )
                         .on_click(|_, window, cx| {
                             window.dispatch_action(Box::new(OpenProjects), cx)
                         }),
-                    )
-                    .child(
-                        nav(
-                            "design",
-                            "icons/pencil-ruler.svg",
-                            "Design",
-                            design_open,
-                            Some(shortcut("Shift D")),
-                        )
-                        .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenDesign), cx)),
-                    )
-                    .child(
-                        nav(
-                            "customize",
-                            "icons/sliders-horizontal.svg",
-                            "Rules and memory",
-                            rules_open,
-                            Some(shortcut("Shift R")),
-                        )
-                        .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenRules), cx)),
-                    )
-                    .child(
-                        nav("more", "icons/ellipsis.svg", "More", help_open, None).on_click(
-                            move |ev, _, cx| {
-                                let at = super::click_down(ev);
-                                help.update(cx, |s, cx| {
-                                    s.toggle_title_menu(TitleMenu::Help, at, cx)
-                                })
-                            },
-                        ),
                     ),
             )
             .map(|d| {
@@ -1239,8 +1218,6 @@ fn age_label(ago: u64, into_today: u64) -> &'static str {
         "Today"
     } else if ago <= into_today + DAY {
         "Yesterday"
-    } else if ago <= into_today + 7 * DAY {
-        "Previous 7 days"
     } else {
         "Earlier"
     }
@@ -1255,7 +1232,7 @@ mod age_tests {
         let noon = 12 * 3600;
         assert_eq!(age_label(3600, noon), "Today");
         assert_eq!(age_label(noon + 3600, noon), "Yesterday");
-        assert_eq!(age_label(noon + 3 * 86_400, noon), "Previous 7 days");
+        assert_eq!(age_label(noon + 3 * 86_400, noon), "Earlier");
         assert_eq!(age_label(noon + 30 * 86_400, noon), "Earlier");
     }
 }

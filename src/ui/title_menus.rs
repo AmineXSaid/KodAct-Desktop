@@ -1,8 +1,8 @@
 //! The small menus drawn as the chat menu is (plain rows, the key on the
 //! right): the title bar's Share (copy or export the chat) and ⋮ (the
-//! terminal, the theme, the shortcuts, settings), and the sidebar's More
-//! (shortcuts, the guide, settings) and your name (settings, models, the
-//! theme, your name and picture).
+//! terminal, the theme, the shortcuts, settings), and your name at the
+//! sidebar's foot (settings, models, Design, Rules and memory, the shortcuts,
+//! the guide, the theme, your name and picture).
 
 use gpui::{div, prelude::*, AnyElement, Entity, SharedString};
 
@@ -86,7 +86,29 @@ pub fn render(
             })
             .into_any_element(),
         ],
-        TitleMenu::Help => vec![
+        TitleMenu::Account => vec![
+            action("settings", "Settings".into(), super::shortcut(","), || {
+                Box::new(crate::OpenSettings)
+            })
+            .into_any_element(),
+            action("models", "Models and endpoints".into(), "".into(), || {
+                Box::new(crate::OpenProfiles)
+            })
+            .into_any_element(),
+            action(
+                "design",
+                "Design".into(),
+                super::shortcut("Shift D"),
+                || Box::new(crate::OpenDesign),
+            )
+            .into_any_element(),
+            action(
+                "rules",
+                "Rules and memory".into(),
+                super::shortcut("Shift R"),
+                || Box::new(crate::OpenRules),
+            )
+            .into_any_element(),
             action(
                 "shortcuts",
                 "Keyboard shortcuts".into(),
@@ -96,24 +118,6 @@ pub fn render(
             .into_any_element(),
             action("guide", "Guide".into(), "".into(), || {
                 Box::new(crate::OpenGuide)
-            })
-            .into_any_element(),
-            theme::rule(t)
-                .my(t.space.xs)
-                .mx(t.space.xs)
-                .into_any_element(),
-            action("settings", "Settings".into(), super::shortcut(","), || {
-                Box::new(crate::OpenSettings)
-            })
-            .into_any_element(),
-        ],
-        TitleMenu::Account => vec![
-            action("settings", "Settings".into(), super::shortcut(","), || {
-                Box::new(crate::OpenSettings)
-            })
-            .into_any_element(),
-            action("models", "Models and endpoints".into(), "".into(), || {
-                Box::new(crate::OpenProfiles)
             })
             .into_any_element(),
             action(

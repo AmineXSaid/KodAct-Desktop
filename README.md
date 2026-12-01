@@ -109,7 +109,7 @@ table in step.
 | Ctrl/⌘ G | Open file: go to a page |
 | Ctrl/⌘ \ | Side panel beside or below the chat |
 | Ctrl/⌘ F | Find in the conversation |
-| Ctrl/⌘ Shift F | Find in the file beside the chat |
+| Ctrl/⌘ Shift F | Find in the file beside the chat (else search the chats) |
 | Alt ↓ | The file beside the chat: next page or slide |
 | Alt ↑ | The file beside the chat: previous page or slide |
 | Alt ← | Back to the chat or page you were on |

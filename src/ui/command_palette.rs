@@ -737,6 +737,12 @@ impl CommandPalette {
                 ),
             );
         }
+        out.push(act(
+            "Search chats",
+            "icons/search.svg",
+            Some(shortcut("Shift F")),
+            Box::new(SearchChats),
+        ));
         // Connected to a host: another folder there, still connected.
         if let Some(r) = s.current_remote() {
             out.push(act(

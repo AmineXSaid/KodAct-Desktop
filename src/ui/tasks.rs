@@ -95,7 +95,7 @@ fn summary(
     denied: usize,
     stopped: usize,
 ) -> String {
-    let noun = if all == 1 { "task" } else { "tasks" };
+    let noun = if all == 1 { "step" } else { "steps" };
     if running > 0 {
         // Held for your answer, it is not running.
         let word = if waiting { "waiting" } else { "running" };
@@ -318,9 +318,9 @@ mod tests {
 
     #[test]
     fn the_pill_says_what_each_task_came_to() {
-        assert_eq!(summary(3, 2, false, 0, 0, 0), "2 running · 3 tasks");
-        assert_eq!(summary(2, 1, true, 0, 0, 0), "1 waiting · 2 tasks");
-        assert_eq!(summary(1, 0, false, 0, 0, 0), "1 task done");
+        assert_eq!(summary(3, 2, false, 0, 0, 0), "2 running · 3 steps");
+        assert_eq!(summary(2, 1, true, 0, 0, 0), "1 waiting · 2 steps");
+        assert_eq!(summary(1, 0, false, 0, 0, 0), "1 step done");
         assert_eq!(summary(2, 0, false, 0, 1, 0), "1 done · 1 denied");
         assert_eq!(summary(3, 0, false, 0, 0, 3), "3 stopped");
         assert_eq!(summary(4, 0, false, 1, 0, 1), "2 done · 1 failed · 1 stopped");

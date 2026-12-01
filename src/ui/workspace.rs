@@ -396,15 +396,15 @@ impl Workspace {
             .filter(|c| !c.messages.is_empty());
         let chat_open = chat.is_some();
         // A flat chrome: the component's own background is a gradient.
-        let sidebar_open = s.sidebar_open;
+        let compact = is_compact(window, &t);
+        let (_, side_w) = sidebar_room(s, compact, &t);
         // Everything you can do, a field to type in (Signal): the one way to
         // the command palette from the bar, its key shown.
         // The field gives way first: with the bar tight it keeps its icon
         // and key and drops its words, before the title is cut.
-        let tight = f32::from(window.viewport_size().width)
-            < f32::from(t.size.title_commands)
-                + if sidebar_open { f32::from(t.size.sidebar) } else { 40. }
-                + 520.;
+        let tight = compact
+            || f32::from(window.viewport_size().width)
+                < f32::from(t.size.title_commands) + side_w.max(40.) + 520.;
         let commands = div()
             .id("title-commands")
             .occlude()
@@ -517,21 +517,6 @@ impl Workspace {
                                                     .text_color(t.colors.text_strong)
                                                     .child(s.project.clone()),
                                             )
-                                            // A remote project says where it lives.
-                                            .children(s.current_remote().map(|r| {
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(px(4.))
-                                                    .text_size(t.text.caption)
-                                                    .text_color(t.colors.text_muted)
-                                                    .child(icon(
-                                                        r.target.icon(),
-                                                        t.size.icon_xs,
-                                                        t.colors.text_muted,
-                                                    ))
-                                                    .child(r.target.label())
-                                            }))
                                             .child(icon(
                                                 if s.switcher_open {
                                                     "icons/chevron-up.svg"
@@ -552,7 +537,7 @@ impl Workspace {
                             )
                         }),
                 )
-                .children(centred.map(|title| {
+                .children(centred.filter(|_| !compact).map(|title| {
                     div()
                         .flex()
                         .flex_1()
@@ -884,8 +869,9 @@ impl Render for Workspace {
             }
         };
         let s = self.state.read(cx);
-        let (sidebar_open, onboarding, screen, loading) =
-            (s.sidebar_open, s.onboarding, s.screen, s.loading);
+        let compact = is_compact(window, &t);
+        let (sidebar_open, side_w) = sidebar_room(s, compact, &t);
+        let (onboarding, screen, loading) = (s.onboarding, s.screen, s.loading);
         // Which chat shows: its transcript animates in when it changes.
         let chat_key = s.chat().map_or(usize::MAX, |c| c.id);
         let presenting = s.presenting;
@@ -905,18 +891,14 @@ impl Render for Workspace {
         // would drop under its narrowest beside it (and the dock), it steps
         // aside, staying on, and returns when there is room again.
         let session_fits = {
-            let beside = f32::from(window.viewport_size().width)
-                - if sidebar_open {
-                    f32::from(t.size.sidebar)
-                } else {
-                    f32::from(t.size.rail)
-                };
+            let beside = f32::from(window.viewport_size().width) - side_w;
             let dock = if s.terminal_open {
                 f32::from(t.size.terminal_min)
             } else {
                 0.
             };
-            beside - f32::from(t.size.session_panel) - dock >= f32::from(t.size.chat_min)
+            !compact
+                && beside - f32::from(t.size.session_panel) - dock >= f32::from(t.size.chat_min)
         };
         let panel_now = s.panel.filter(|p| {
             *p != crate::state::PanelTab::Session || (s.current.is_some() && session_fits)
@@ -967,12 +949,7 @@ impl Render for Workspace {
         let terminal_open = dock_f.is_some();
         // What is left of the window beside the sidebar is shared by the
         // chat, the side panel and the dock; the chat keeps its narrowest.
-        let beside = f32::from(window.viewport_size().width)
-            - if sidebar_open {
-                f32::from(t.size.sidebar)
-            } else {
-                f32::from(t.size.rail)
-            };
+        let beside = f32::from(window.viewport_size().width) - side_w;
         let dock_want = self.dock_want(window, cx);
         let wide = side_doc
             .as_ref()
@@ -1024,17 +1001,14 @@ impl Render for Workspace {
             self.composer.update(cx, |c, _| c.narrow = narrow);
         }
 
-        // The session is a sheet on the cream: 4px corners, paper grain,
-        // a gutter to its right and below.
+        // The stage runs flush, as the mock's: the sidebar (or its rail)
+        // ends at a hairline, the side panel draws its own.
         let sheet = div()
             .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
-            .mr(t.space.sm)
-            .mb(t.space.xs)
-            .rounded(t.radius.card)
-            .shadow(t.elevation_grain())
+            .when(side_w > 0., |d| d.border_l_1().border_color(t.colors.border))
             .overflow_hidden()
             .bg(t.extra.stage);
         // What's on the sheet: each screen arrives on it (`screen_in`),
@@ -1699,8 +1673,19 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ChangeRemoteFolder, _, cx| {
                 this.state.update(cx, |s, cx| s.change_remote_folder(cx))
             }))
-            .on_action(cx.listener(|this, _: &FindInFile, _, cx| {
-                this.state.update(cx, |s, cx| s.toggle_doc_find(cx))
+            .on_action(cx.listener(|this, _: &FindInFile, window, cx| {
+                // With no file beside the chat, the key searches the chats.
+                if this.state.read(cx).doc.is_none() {
+                    window.dispatch_action(Box::new(SearchChats), cx);
+                } else {
+                    this.state.update(cx, |s, cx| s.toggle_doc_find(cx))
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SearchChats, window, cx| {
+                // The chats are searched in the palette (it lists them).
+                if !this.state.read(cx).palette_open {
+                    window.dispatch_action(Box::new(ToggleCommandPalette), cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &NextPage, _, cx| {
                 this.state.update(cx, |s, cx| s.step_doc_page(1, cx))
@@ -1892,9 +1877,14 @@ impl Render for Workspace {
                     }
                 })
             }))
-            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
+            .on_action(cx.listener(|this, _: &ToggleSidebar, window, cx| {
+                let compact = is_compact(window, cx.theme());
                 this.state.update(cx, |s, cx| {
-                    s.sidebar_open = !s.sidebar_open;
+                    if compact {
+                        s.compact_sidebar = !s.compact_sidebar;
+                    } else {
+                        s.sidebar_open = !s.sidebar_open;
+                    }
                     cx.notify();
                 })
             }))
@@ -2398,12 +2388,13 @@ impl Render for Workspace {
                 this.state.update(cx, |s, cx| s.open_app_settings(cx))
             }))
             .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, window, cx| {
-                let (term_drag, panel_drag, sidebar_open, terminal_open) = {
+                let compact = is_compact(window, cx.theme());
+                let (term_drag, panel_drag, sidebar_w, terminal_open) = {
                     let s = this.state.read(cx);
                     (
                         s.terminal_resizing,
                         s.panel_resizing,
-                        s.sidebar_open,
+                        sidebar_room(s, compact, cx.theme()).1,
                         s.terminal_open,
                     )
                 };
@@ -2430,19 +2421,13 @@ impl Render for Workspace {
                         cx.notify();
                     });
                 } else if panel_drag {
-                    let t = cx.theme().clone();
-                    let sidebar_w = if sidebar_open {
-                        f32::from(t.size.sidebar)
-                    } else {
-                        f32::from(t.size.rail)
-                    };
                     let dock_used = if terminal_open {
                         this.dock_want(window, cx)
                     } else {
                         0.
                     };
                     let after_dock = (vw - sidebar_w - dock_used).max(1.);
-                    let right_edge = vw - dock_used - f32::from(t.space.sm);
+                    let right_edge = vw - dock_used;
                     let share =
                         ((right_edge - f32::from(ev.position.x)) / after_dock).clamp(0.25, 0.72);
                     this.state.update(cx, |s, cx| {
@@ -2485,7 +2470,9 @@ impl Render for Workspace {
                         .bg(t.extra.pane)
                         .map(|d| {
                             // It slides out of its rail, and folds back into it.
-                            if sidebar_open {
+                            if compact && !sidebar_open {
+                                d
+                            } else if sidebar_open {
                                 d.child(super::motion::sidebar_slide(
                                     self.sidebar.clone().into_any_element(),
                                     t.size.rail,
@@ -2504,12 +2491,10 @@ impl Render for Workspace {
                                 ))
                             }
                         })
-                        // The sidebar's shadow falls across the session's edge.
                         .child(
                             sheet
                                 .relative()
                                 .child(super::motion::screen_in(main, screen_key, &t))
-                                .children(super::motion::side_shade(&t))
                                 .when(screen == Screen::Chat, |m| m.child(self.pet.clone())),
                         )
                         .when(terminal_open, |d| d.child(dock)),
@@ -2602,7 +2587,6 @@ impl Workspace {
                 ),
                 gpui::Anchor::TopLeft,
             ),
-            TitleMenu::Help => (at, gpui::Anchor::TopLeft),
             TitleMenu::Account => (at, gpui::Anchor::BottomLeft),
         };
         Some(
@@ -2702,6 +2686,24 @@ impl Workspace {
 /// Under this width the chat column is narrow: the composer's tray goes to
 /// icons, the welcome's artifact cards to two a row.
 pub const NARROW_CHAT: f32 = 600.;
+
+/// At or under `Sizes::compact_window` the window keeps the chat alone, as
+/// the mock's narrow window does.
+fn is_compact(window: &Window, t: &crate::theme::Theme) -> bool {
+    window.viewport_size().width <= t.size.compact_window
+}
+
+/// Whether the sidebar shows, and the width it (or its rail) takes: in a
+/// compact window it steps aside, rail and all, unless Ctrl+B asked for it.
+fn sidebar_room(s: &crate::state::AppState, compact: bool, t: &crate::theme::Theme) -> (bool, f32) {
+    let open = if compact { s.compact_sidebar } else { s.sidebar_open };
+    let w = match (open, compact) {
+        (true, _) => f32::from(t.size.sidebar),
+        (false, true) => 0.,
+        (false, false) => f32::from(t.size.rail),
+    };
+    (open, w)
+}
 
 /// The widths of the side panel and the dock, each given as (wanted,
 /// narrowest) when it is open, in `avail` beside the sidebar. Each gets what

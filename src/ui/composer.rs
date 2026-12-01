@@ -23,12 +23,8 @@ use crate::theme::ActiveTheme;
 fn placeholder(in_folder: bool, asking: Option<bool>, busy: bool, in_chat: bool) -> &'static str {
     if asking == Some(true) {
         "Type your own answer…"
-    } else if asking.is_some() {
-        "Or tell KodAct what to do instead…"
-    } else if busy {
-        "Add to the task, or steer KodAct…"
-    } else if in_chat {
-        "Reply, or type / for commands"
+    } else if asking.is_some() || busy || in_chat {
+        "Reply to KodAct…  @ for files, / for commands"
     } else if in_folder {
         "What should we build today?"
     } else {
@@ -823,15 +819,35 @@ impl Render for Composer {
             (Some(_), None) => "Choose a model".into(),
             (Some(_), Some(p)) => p.display().to_string().into(),
         };
+        // Where the endpoint runs, quietly after the name: "· local".
+        let model_where: Option<&'static str> = s.active_profile().map(|p| p.locality());
+        // A chat under way: its folder is the title bar's chip, and the
+        // design chip only shows for a design chat.
+        let started = s.chat().is_some_and(|c| !c.messages.is_empty());
+        let is_design = s.design_setup().is_some();
         let tint = super::mode_menu::tint(&t, mode);
         // The context meter: this conversation against the window of the
         // model picked now. Hidden when either isn't known.
         let profile = s.active_profile();
-        let meter = crate::context::meter(
-            s.chat()
-                .and_then(|c| crate::context::last_usage(&c.messages)),
-            profile.and_then(|p| p.context_window(s.health.get(&p.name))),
-        )
+        // What KodAct CLI counted for the chat when it has (live, mid-reply),
+        // else the last reply's usage.
+        let counted = s
+            .current
+            .and_then(|c| s.context_usage.get(&c))
+            .filter(|u| u.window > 0)
+            .map(|u| crate::context::Meter {
+                used: u.used(),
+                window: u.window,
+                estimated: false,
+            });
+        let meter = counted
+            .or_else(|| {
+                crate::context::meter(
+                    s.chat()
+                        .and_then(|c| crate::context::last_usage(&c.messages)),
+                    profile.and_then(|p| p.context_window(s.health.get(&p.name))),
+                )
+            })
         .map(|m| {
             (
                 m,
@@ -967,6 +983,12 @@ impl Render for Composer {
                         .text_color(t.colors.text)
                         .child(model_name.clone()),
                 )
+                .children(model_where.map(|w| {
+                    div()
+                        .flex_none()
+                        .text_color(t.colors.text_subtle)
+                        .child(format!("· {w}"))
+                }))
             })
             .when(self.narrow && !picker_open, |d| {
                 let tip = model_name.clone();
@@ -1104,7 +1126,8 @@ impl Render for Composer {
                 .flex()
                 .items_center()
                 .justify_center()
-                .size(t.size.button_sm)
+                .h(t.size.button_sm)
+                .px(t.space.sm)
                 .text_size(t.text.caption)
                 .text_color(colour)
                 .child(super::context_ring::ring(
@@ -1114,6 +1137,13 @@ impl Render for Composer {
                     t.colors.border,
                     if f > 0.8 { colour } else { t.colors.primary },
                 ))
+                .child(
+                    div()
+                        .ml(t.space.xs)
+                        .font_family(t.font_mono.clone())
+                        .text_size(t.text.caption)
+                        .child(format!("{}%", (f * 100.).round() as u32)),
+                )
                 .rounded(t.radius.compact)
                 .cursor_pointer()
                 .hover(move |st| st.bg(hover))
@@ -1389,16 +1419,16 @@ impl Render for Composer {
                                                     .child(mode_trigger)
                                                     .children(modes_menu),
                                             )
-                                            .child(
+                                            .children((!started).then(|| {
                                                 div()
                                                     .relative()
                                                     .min_w_0()
                                                     .flex_shrink(1.)
                                                     .child(project_button)
-                                                    .children(project_menu),
-                                            )
+                                                    .children(project_menu)
+                                            }))
                                             // A design chat: the chip and its menu above it.
-                                            .children(design_trigger.map(|d| {
+                                            .children(design_trigger.filter(|_| !started || is_design).map(|d| {
                                                 let top = self.design_chip_top.clone();
                                                 div()
                                                     .relative()

@@ -291,12 +291,13 @@ impl RenderOnce for Button {
             ),
             (Size::Regular, false) => (t.size.button_h, px(14.), t.size.icon, t.text.body_sm),
         };
-        // Everything you press is a pill.
+        // Everything you press has the control's corner, as the mock's
+        // `.btn`; pills are for badges.
         let radius = match (icon_only, self.size) {
             (true, _) if self.outlined => t.radius.button,
             (true, _) => t.radius.control,
             (_, Size::Compact) => t.radius.compact,
-            _ => t.radius.pill,
+            _ => t.radius.button,
         };
         let fg = if self.disabled {
             t.colors.text_subtle

@@ -398,7 +398,9 @@ fn environment(
                     gpui::component::tooltip::Tooltip::new(folder_tip.clone()).build(w, cx)
                 })
                 .child(text(folder.map_or("No folder: a plain chat".to_string(), |p| {
-                    home_short(&p.path)
+                    // A remote folder reads as its own path there.
+                    crate::remote::Remote::parse(&p.path)
+                        .map_or_else(|| home_short(&p.path), |r| r.path)
                 })
                 .into()))
                 .on_click(move |ev, _, cx| {

@@ -577,6 +577,18 @@ pub fn read(project: &Path) -> Option<Repo> {
     Some(repo)
 }
 
+/// `KODACT_DEMO=1`: the repository the Signal scene works in, one commit
+/// ahead of its upstream on `fix/scroll-jank`.
+pub fn demo_repo() -> Repo {
+    Repo {
+        branch: "fix/scroll-jank".into(),
+        upstream: Some("origin/fix/scroll-jank".into()),
+        ahead: 1,
+        changed: 3,
+        ..Repo::default()
+    }
+}
+
 /// `KODACT_DEMO=1`: GitHub as a busy repository would show it, for the
 /// screenshots and the tour, with no network.
 fn demo_hub(slug: &str) -> Hub {

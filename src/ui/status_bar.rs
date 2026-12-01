@@ -28,7 +28,11 @@ pub fn render(
                     crate::health::Tone::Fair => t.colors.text_subtle,
                     crate::health::Tone::Slow => t.extra.warning,
                 },
-                Some(crate::health::ping_text(ms)),
+                Some(if ms < 1000 {
+                    format!("{ms} ms")
+                } else {
+                    crate::health::ping_text(ms)
+                }),
             ),
             crate::health::Check::Failed { .. } | crate::health::Check::Unreachable { .. } => {
                 (t.extra.danger, Some("not answering".into()))
@@ -36,8 +40,8 @@ pub fn render(
             _ => (t.colors.text_subtle, None),
         };
         let words = match ping {
-            Some(p_) => format!("{} · {p_}", p.display()),
-            None => p.display().to_string(),
+            Some(p_) => format!("{} · {p_}", p.locality()),
+            None => p.locality().to_string(),
         };
         div()
             .flex()
