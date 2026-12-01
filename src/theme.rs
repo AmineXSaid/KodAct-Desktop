@@ -310,7 +310,13 @@ impl Theme {
         self.extra.sunk = c(k.sunk);
         self.extra.accent = c(k.accent);
         self.extra.accent_fg = c(k.accent_fg);
-        self.extra.accent_soft = c(k.accent_soft);
+        // The needs-you wash: by night the spec's see-through rose,
+        // rgba(224,136,159,.10); by day a solid #f3dde3.
+        self.extra.accent_soft = if self.is_dark {
+            exact(224, 136, 159, 0.10)
+        } else {
+            c(k.accent_soft)
+        };
         self.extra.toggle_on = c(k.link);
         // Work is heat (Signal): what runs right now glows ember; done work
         // cools to ink. Agents carry no colour of their own.
@@ -388,9 +394,8 @@ impl Theme {
                 text_body: rgb(0xd9d9dc).into(),
                 text_muted: rgb(0x9d9da4).into(),
                 text_subtle: rgb(0x6c6c74).into(),
-                // The mock's 6.5%, lifted to 7.5% to hold the hairline floor
-                // on the title bar's deepest ground.
-                border: hsla(0., 0., 1., 0.075),
+                // The mock's 6.5% (spec `line`).
+                border: hsla(0., 0., 1., 0.065),
                 hover: hsla(0., 0., 1., 0.035),
                 primary: rgb(0xedeae6).into(),
                 primary_hover: rgb(0xffffff).into(),
@@ -827,7 +832,7 @@ impl ExtraColors {
                 fill_danger: rgb(0xff8a7a).into(),
                 fill_fg: rgb(0xffffff).into(),
                 accent: rgb(0xe0889f).into(),
-                accent_soft: rgb(0x3a1a24).into(),
+                accent_soft: exact(224, 136, 159, 0.10),
                 accent_fg: rgb(0xffffff).into(),
                 accent_fill: rgb(0xa8324f).into(),
                 mark_top: rgb(0xe0889f).into(),
@@ -942,7 +947,7 @@ impl ExtraColors {
                 sunk: rgb(0xf1f1f0).into(),
                 toggle_on: rgb(0x1a1816).into(),
                 live: rgb(0x616161).into(),
-                ember: rgb(0x9a520f).into(),
+                ember: rgb(0xa85a12).into(),
                 ember_wash: exact(168, 90, 18, 0.09),
                 // By day a blow lands burgundy: white would vanish on paper.
                 white_hot: rgb(0x7a1f3d).into(),
@@ -1698,13 +1703,16 @@ mod signal_spec {
     }
 
     #[test]
-    fn departs_from_the_spec_only_where_reported() {
-        // Held by palette_check's floors, reported to the user for a decision:
-        // the hairline (dark), the ember (light) and the needs-you wash (dark).
+    fn the_users_three_spec_choices_hold() {
+        // The three values once held off the spec by palette_check's floors:
+        // the user chose the spec's (the floors now allow them).
         let d = Theme::of(Look::Calm, true);
         let l = Theme::of(Look::Calm, false);
-        assert_eq!(alpha(d.colors.border), 0.075); // spec .065
-        assert_eq!(solid(l.extra.ember), 0x9a520f); // spec #a85a12
-        assert_eq!(solid(d.extra.accent_soft), 0x3a1a24); // spec rgba(224,136,159,.10)
+        assert_eq!(alpha(d.colors.border), 0.065);
+        assert_eq!(alpha(l.colors.border), 0.075);
+        assert_eq!(solid(l.extra.ember), 0xa85a12);
+        assert_eq!(solid(d.extra.ember), 0xe9a35c);
+        assert_eq!(rgba8(d.extra.accent_soft), (224, 136, 159, 100));
+        assert_eq!(solid(l.extra.accent_soft), 0xf3dde3);
     }
 }

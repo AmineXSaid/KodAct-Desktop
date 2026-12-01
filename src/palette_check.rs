@@ -16,6 +16,10 @@ use crate::theme::Theme;
 
 /// WCAG AA for body text, and for icons and other UI parts.
 const AA_TEXT: f32 = 4.5;
+/// The ember's floor: the Signal spec's light ember on the sidebar.
+const SPEC_EMBER: f32 = 4.4;
+/// The hairline's floor: the spec's dark `line` (white 6.5%) on the title bar.
+const SPEC_HAIRLINE: f32 = 1.12;
 const AA_UI: f32 = 3.0;
 
 pub(crate) fn rgba(c: Hsla) -> Rgba {
@@ -226,9 +230,11 @@ fn each_theme_has_one_colour() {
                 d.abs() >= 25.,
                 "{mode}: the ember is only {d:.0}° from the accent"
             );
+            // The spec's ember (light #a85a12, chosen by the user) is 4.45:1
+            // on the sidebar: held at that, just under AA's 4.5.
             for g in [x.stage, x.pane, t.colors.surface] {
                 assert!(
-                    contrast(x.ember, g) >= AA_TEXT,
+                    contrast(x.ember, g) >= SPEC_EMBER,
                     "{mode}: the ember on a surface"
                 );
             }
@@ -317,7 +323,7 @@ fn hairlines_show_on_every_surface() {
         for (ground, bg) in grounds(&t) {
             let c = contrast(t.colors.border, bg);
             assert!(
-                c >= 1.15,
+                c >= SPEC_HAIRLINE,
                 "{mode}: the hairline on {ground} is {c:.2}:1, too faint to see"
             );
         }

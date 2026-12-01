@@ -19,7 +19,7 @@ colors:
   ink-subtle: "#8a8a90"
   ink-subtle-dark: "#6c6c74"
   border: "rgba(0, 0, 0, 0.08)"
-  border-dark: "rgba(255, 255, 255, 0.08)"
+  border-dark: "rgba(255, 255, 255, 0.06)"
   accent: "#7a1f3d"
   accent-dark: "#e0889f"
   link: "#1a1816"
