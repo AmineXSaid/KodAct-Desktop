@@ -88,6 +88,13 @@ pub struct ItemContext {
     pub reveal: Option<std::rc::Rc<Reveal>>,
     /// The waiting question card's "Other" field, when that card is here.
     pub other: Option<gpui::Entity<gpui::component::input::InputState>>,
+    /// Comments you left on lines of this message's changes, waiting to go
+    /// with your next message; the line whose comment box is open (block,
+    /// line) and its field; your initials, for a comment's avatar.
+    pub comments: Vec<crate::state::LineComment>,
+    pub comment_open: Option<(usize, usize)>,
+    pub comment_field: Option<gpui::Entity<gpui::component::input::TextareaState>>,
+    pub initials: SharedString,
     /// How long each finished thought here took, in seconds, by block.
     pub thoughts: Vec<(usize, u64)>,
     /// This reply's "Edited N files" card shows every file.
@@ -1312,6 +1319,186 @@ fn diff_lines(diff: &[crate::state::DiffLine], lang: &str, t: &Theme) -> gpui::D
         }))
 }
 
+/// A change's lines as `diff_lines` draws them, each open to a comment:
+/// hovered, a 2px mark on its left edge and a "Comment" chip on its right;
+/// clicked, a box under it to write in; saved, your comment under it with
+/// your avatar. The comments go with your next message (`review_bar.rs`).
+fn diff_review(
+    diff: &[crate::state::DiffLine],
+    lang: &str,
+    b: usize,
+    cx: &ItemContext,
+    t: &Theme,
+) -> gpui::Div {
+    use gpui::AnimationExt as _;
+    let (chat, msg) = (cx.chat, cx.index);
+    let mut rows = div()
+        .py(t.space.xs)
+        .font_family(t.font_mono.clone())
+        .text_size(t.text.caption + px(0.5))
+        .line_height(relative(1.65));
+    for (i, l) in diff.iter().enumerate() {
+        let (bg, sign, fg) = match l.kind {
+            DiffKind::Add => (Some(t.extra.diff_add), "+", t.extra.success),
+            DiffKind::Del => (Some(t.extra.diff_del), "−", t.extra.danger),
+            DiffKind::Same => (None, " ", t.colors.text_subtle),
+        };
+        let group = SharedString::from(format!("dl-{chat}-{msg}-{b}-{i}"));
+        let st = cx.state.clone();
+        rows = rows.child(
+            div()
+                .id(group.clone())
+                .group(group.clone())
+                .relative()
+                .flex()
+                .px(t.space.md)
+                .cursor_pointer()
+                .when_some(bg, |d, bg| d.bg(bg))
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .bottom_0()
+                        .w(px(2.))
+                        .bg(t.colors.text_subtle)
+                        .opacity(0.)
+                        .group_hover(group.clone(), |s| s.opacity(1.)),
+                )
+                .child(div().w(t.space.lg).flex_none().text_color(fg).child(sign))
+                .child(div().flex_1().min_w_0().whitespace_nowrap().child(markdown::code_text(
+                    if l.text.is_empty() { " " } else { &l.text },
+                    lang,
+                    t,
+                )))
+                .child(
+                    div()
+                        .absolute()
+                        .right(t.space.sm)
+                        .top(px(1.))
+                        .px(t.space.xs + px(2.))
+                        .rounded(t.radius.small)
+                        .bg(t.colors.surface)
+                        .border_1()
+                        .border_color(t.extra.border_strong)
+                        .font_family(t.font_sans.clone())
+                        .text_size(t.text.caption)
+                        .text_color(t.colors.text)
+                        .opacity(0.)
+                        .group_hover(group.clone(), |s| s.opacity(1.))
+                        .child("Comment"),
+                )
+                .on_click(move |_, _, app| {
+                    st.update(app, |s, cx| s.open_comment(chat, msg, b, i, cx));
+                }),
+        );
+        // Saved comments on this line.
+        for c in cx.comments.iter().filter(|c| c.block == b && c.line == i) {
+            rows = rows.child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(t.space.sm)
+                    .px(t.space.md)
+                    .py(t.space.sm)
+                    .bg(t.colors.surface)
+                    .border_t_1()
+                    .border_b_1()
+                    .border_color(t.colors.border)
+                    .font_family(t.font_sans.clone())
+                    .child(
+                        div()
+                            .flex_none()
+                            .size(px(20.))
+                            .rounded_full()
+                            .bg(t.extra.selected)
+                            .border_1()
+                            .border_color(t.extra.key_line)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(t.size.text_micro)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.colors.text_body)
+                            .child(cx.initials.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(t.text.body_sm)
+                            .line_height(relative(1.5))
+                            .text_color(t.colors.text_body)
+                            .child(c.body.clone()),
+                    ),
+            );
+        }
+        // The open box under the line.
+        if cx.comment_open == Some((b, i)) {
+            if let Some(field) = cx.comment_field.clone() {
+                let (save, cancel) = (cx.state.clone(), cx.state.clone());
+                let read = field.clone();
+                let rise = super::motion::played(t.motion_ms);
+                rows = rows.child(
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_col()
+                        .gap(t.space.sm)
+                        .p(px(10.))
+                        .bg(t.colors.surface)
+                        .border_t_1()
+                        .border_b_1()
+                        .border_color(t.colors.border)
+                        .font_family(t.font_sans.clone())
+                        .child(
+                            div()
+                                .min_h(px(52.))
+                                .text_size(t.text.body_sm)
+                                .child(gpui::component::input::Textarea::new(&field).appearance(false)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_end()
+                                .gap(t.space.sm)
+                                .child(
+                                    super::button::Button::ghost(
+                                        SharedString::from(format!("{group}-cancel")),
+                                        "Cancel",
+                                    )
+                                    .compact()
+                                    .on_click(move |_, _, app| {
+                                        cancel.update(app, |s, cx| s.cancel_comment(cx))
+                                    }),
+                                )
+                                .child(
+                                    super::button::Button::primary(
+                                        SharedString::from(format!("{group}-save")),
+                                        "Comment",
+                                    )
+                                    .compact()
+                                    .hint(super::shortcut("Enter"))
+                                    .on_click(move |_, _, app| {
+                                        let text = read.read(app).value().to_string();
+                                        save.update(app, |s, cx| s.save_comment(text, cx))
+                                    }),
+                                ),
+                        )
+                        .with_animation(
+                            SharedString::from(format!("{group}-box")),
+                            gpui::Animation::new(Duration::from_millis(rise))
+                                .with_easing(gpui::ease_out_quint()),
+                            |d, k| d.opacity(k).top(px(4. * (1. - k))),
+                        ),
+                );
+            }
+        }
+    }
+    rows
+}
+
 fn status_icon(status: ToolStatus, t: &Theme) -> AnyElement {
     match status {
         ToolStatus::Running => super::activity::heat(t, f32::from(t.size.icon_sm), "tool-running"),
@@ -2173,7 +2360,7 @@ pub(super) fn tool_body(
     Some(if !call.diff.is_empty() {
         frame()
             .children(path_bar)
-            .child(diff_lines(shown_diff, lang, t))
+            .child(diff_review(shown_diff, lang, b, cx, t))
             .when(diff_truncated, |d| {
                 d.child(show_more_toggle(
                     format!("diff-more-btn-{key}"),

@@ -110,6 +110,7 @@ pub mod text_editor;
 pub mod title_menus;
 pub mod todo_card;
 pub mod turn_map;
+pub mod review_bar;
 pub mod versions;
 pub mod work_group;
 pub mod workbench;
@@ -233,6 +234,7 @@ gpui::actions!(
         ShowContext,
         ToggleTasks,
         ShowApprovals,
+        SendReviewComments,
         AllowWaiting,
         AlwaysAllowWaiting,
         DenyWaiting,

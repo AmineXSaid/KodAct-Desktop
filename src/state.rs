@@ -313,6 +313,40 @@ pub enum Block {
     File(FileRef),
 }
 
+/// A comment you left on a line of a change: it goes with your next message.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineComment {
+    pub chat: usize,
+    pub msg: usize,
+    pub block: usize,
+    /// The line's place in the change's diff.
+    pub line: usize,
+    /// The file the change is to.
+    pub file: SharedString,
+    /// The line as the change has it, and whether it was added or removed.
+    pub code: SharedString,
+    pub kind: DiffKind,
+    pub body: String,
+}
+
+impl LineComment {
+    /// The comment as KodAct reads it in your message: where, the line,
+    /// what you said, as a quoted block.
+    pub fn quoted(&self) -> String {
+        let sign = match self.kind {
+            DiffKind::Add => "+",
+            DiffKind::Del => "-",
+            DiffKind::Same => " ",
+        };
+        format!(
+            "> `{}`, the changed line:\n> ```\n> {sign}{}\n> ```\n> {}",
+            self.file,
+            self.code,
+            self.body.trim().replace('\n', "\n> ")
+        )
+    }
+}
+
 /// One ask waiting on you, from any chat, as the Needs you inbox lists it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InboxAsk {
@@ -2733,6 +2767,10 @@ pub struct AppState {
     /// Asks just answered from the inbox, sliding out: where each stood in
     /// the list, and when it went.
     pub inbox_leaving: Vec<(InboxAsk, usize, std::time::Instant)>,
+    /// Comments on lines of changes, waiting to go with your next message.
+    pub line_comments: Vec<LineComment>,
+    /// The line whose comment box is open: (chat, message, block, line).
+    pub comment_draft: Option<(usize, usize, usize, usize)>,
     /// Chats whose running turn is a compaction.
     compacting: std::collections::HashSet<usize>,
     /// KodAct CLI's own files, for the Settings editors.
@@ -3094,6 +3132,8 @@ impl AppState {
             tasks_dismissed_at: None,
             approvals_dismissed_at: None,
             inbox_leaving: vec![],
+            line_comments: vec![],
+            comment_draft: None,
             compacting: Default::default(),
             engine: Default::default(),
             diagnosis: None,
@@ -9888,6 +9928,80 @@ fix everything under 8, render it again to check, then tell me the scores before
         cx.notify();
     }
 
+    /// Open the comment box under a line of a change (or shut it, clicked
+    /// again).
+    pub fn open_comment(&mut self, chat: usize, msg: usize, block: usize, line: usize, cx: &mut Context<Self>) {
+        let at = (chat, msg, block, line);
+        self.comment_draft = (self.comment_draft != Some(at)).then_some(at);
+        cx.notify();
+    }
+
+    pub fn cancel_comment(&mut self, cx: &mut Context<Self>) {
+        self.comment_draft = None;
+        cx.notify();
+    }
+
+    /// Save what you wrote in the open box as a comment on its line.
+    pub fn save_comment(&mut self, body: String, cx: &mut Context<Self>) {
+        let Some((chat, msg, block, line)) = self.comment_draft.take() else { return };
+        if body.trim().is_empty() {
+            return cx.notify();
+        }
+        let found = self.chats.iter().find(|c| c.id == chat).and_then(|c| match c.messages.get(msg) {
+            Some(Message::Assistant { blocks }) => match blocks.get(block) {
+                Some(Block::Tool(t)) => t.diff.get(line).map(|l| (t.target.clone(), l.text.clone(), l.kind)),
+                _ => None,
+            },
+            _ => None,
+        });
+        if let Some((file, code, kind)) = found {
+            self.line_comments.retain(|c| !(c.chat == chat && c.msg == msg && c.block == block && c.line == line));
+            self.line_comments.push(LineComment { chat, msg, block, line, file, code, kind, body: body.trim().to_string() });
+        }
+        cx.notify();
+    }
+
+    /// The comments waiting to go with this chat's next message.
+    pub fn comments_in(&self, chat: usize) -> Vec<&LineComment> {
+        self.line_comments.iter().filter(|c| c.chat == chat).collect()
+    }
+
+    pub fn discard_comments(&mut self, chat: usize, cx: &mut Context<Self>) {
+        self.line_comments.retain(|c| c.chat != chat);
+        cx.notify();
+    }
+
+    /// Send the waiting comments now, as a message of their own.
+    pub fn send_comments(&mut self, cx: &mut Context<Self>) {
+        if self.busy() {
+            return self.show_toast("The comments go with your next message, once KodAct finishes.", cx);
+        }
+        self.send(String::new(), cx);
+    }
+
+    /// Your message with this chat's waiting comments before it, each as a
+    /// quoted block; they are taken (the review bar goes).
+    fn with_comments(&mut self, text: String) -> String {
+        let Some(chat) = self.current else { return text };
+        if !self.line_comments.iter().any(|c| c.chat == chat) {
+            return text;
+        }
+        let (mine, rest): (Vec<LineComment>, Vec<LineComment>) =
+            std::mem::take(&mut self.line_comments).into_iter().partition(|c| c.chat == chat);
+        self.line_comments = rest;
+        let n = mine.len();
+        let mut out = format!(
+            "{n} comment{} on the change:\n\n{}",
+            if n == 1 { "" } else { "s" },
+            mine.iter().map(LineComment::quoted).collect::<Vec<_>>().join("\n\n")
+        );
+        if !text.trim().is_empty() {
+            out.push_str("\n\n");
+            out.push_str(text.trim());
+        }
+        out
+    }
+
     /// Open a chat at its ask, from the inbox.
     pub fn open_ask(&mut self, ask: &InboxAsk, cx: &mut Context<Self>) {
         self.approvals_open = false;
@@ -13188,7 +13302,12 @@ fix everything under 8, render it again to check, then tell me the scores before
         if self.try_slash_action(&text, None, cx) {
             return;
         }
-        if (text.is_empty() && self.attachments.is_empty()) || self.busy() {
+        if self.busy() {
+            return;
+        }
+        let comments = !text.starts_with('/')
+            && self.current.is_some_and(|c| self.line_comments.iter().any(|l| l.chat == c));
+        if text.is_empty() && self.attachments.is_empty() && !comments {
             return;
         }
         // `/plan <description>` switches into Plan mode as it sends your prompt.
@@ -13206,6 +13325,9 @@ fix everything under 8, render it again to check, then tell me the scores before
                 cx,
             );
         }
+        // Comments left on lines of a change go with it (never with a
+        // command), taken only now that nothing above can stop the send.
+        let text = if comments { self.with_comments(text) } else { text };
         // KodAct CLI reads a command (`/simplify`) only from a message that is
         // its text alone, so the attachments wait for the next message.
         let command = text.starts_with('/');

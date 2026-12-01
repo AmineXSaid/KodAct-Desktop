@@ -866,6 +866,14 @@ impl Render for Composer {
                 Some(super::queued::render(&t, &state, c.id, list, has_goal))
             })
         };
+        // Comments on lines of a change, waiting for your next message.
+        let review = {
+            let s = self.state.read(cx);
+            s.current.and_then(|c| {
+                let list = s.comments_in(c);
+                (!list.is_empty()).then(|| super::review_bar::render(&t, &state, c, &list))
+            })
+        };
         let goal = {
             let s = self.state.read(cx);
             s.current
@@ -1303,6 +1311,7 @@ impl Render for Composer {
                     .flex()
                     .flex_col()
                     .children(goal)
+                    .children(review)
                     .children(queued_dock)
                     .child(
                         div()

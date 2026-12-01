@@ -726,6 +726,17 @@ impl CommandPalette {
                 ),
             );
         }
+        if s.current.is_some_and(|c| !s.comments_in(c).is_empty()) {
+            out.insert(
+                0,
+                act(
+                    "Send review comments",
+                    "icons/pencil.svg",
+                    None,
+                    Box::new(SendReviewComments),
+                ),
+            );
+        }
         if !s.waiting_asks().is_empty() {
             out.insert(
                 0,

@@ -59,6 +59,9 @@ pub struct ChatView {
     /// (it needs the window), and the question it last showed.
     other: Option<gpui::Entity<gpui::component::input::InputState>>,
     other_for: Option<(usize, usize, usize, usize)>,
+    /// The comment box's field, and the line it was last emptied for.
+    comment: Option<gpui::Entity<gpui::component::input::TextareaState>>,
+    comment_for: Option<(usize, usize, usize, usize)>,
     _other_subs: Vec<gpui::Subscription>,
 }
 
@@ -104,6 +107,8 @@ impl ChatView {
             reveal_tries: 0,
             other: None,
             other_for: None,
+            comment: None,
+            comment_for: None,
             _other_subs: vec![],
         };
         view.sync(cx);
@@ -659,6 +664,44 @@ impl ChatView {
 impl ChatView {
     /// The "Other" field of the question card waiting on you: made once,
     /// and showing what you typed for the question the card shows.
+    /// The open comment box's field, made with the first frame that needs
+    /// it (it needs the window), emptied for each new line. Ctrl Enter saves.
+    fn comment_field(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Entity<gpui::component::input::TextareaState>> {
+        use gpui::component::input::{InputEvent, TextareaState};
+        let draft = self.state.read(cx).comment_draft?;
+        let input = match &self.comment {
+            Some(i) => i.clone(),
+            None => {
+                let i = cx.new(|cx| {
+                    TextareaState::new(window, cx)
+                        .auto_grow(2, 6)
+                        .placeholder("Comment on this line. KodAct reads it with your next message.")
+                });
+                let state = self.state.clone();
+                self._other_subs.push(cx.subscribe_in(&i, window, move |_, i, ev: &InputEvent, _, cx| {
+                    if let InputEvent::PressEnter { secondary: true, .. } = ev {
+                        let text = i.read(cx).value().to_string();
+                        state.update(cx, |s, cx| s.save_comment(text, cx));
+                    }
+                }));
+                self.comment = Some(i.clone());
+                i
+            }
+        };
+        if self.comment_for != Some(draft) {
+            self.comment_for = Some(draft);
+            input.update(cx, |i, cx| {
+                i.set_value("", window, cx);
+                i.focus(window, cx);
+            });
+        }
+        Some(input)
+    }
+
     fn other_field(
         &mut self,
         window: &mut Window,
@@ -707,6 +750,7 @@ impl ChatView {
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let other = self.other_field(window, cx);
+        let comment = self.comment_field(window, cx);
         let other_msg = self
             .other_for
             .map(|(_, m, _, _)| m)
@@ -866,6 +910,27 @@ impl Render for ChatView {
                             .filter(|(c, m, _)| *c == chat.id && *m == ix)
                             .map(|(_, _, b)| b),
                         other: other.clone().filter(|_| other_msg == Some(ix)),
+                        comments: s
+                            .line_comments
+                            .iter()
+                            .filter(|c| c.chat == chat.id && c.msg == ix)
+                            .cloned()
+                            .collect(),
+                        comment_open: s
+                            .comment_draft
+                            .filter(|(c, m, _, _)| *c == chat.id && *m == ix)
+                            .map(|(_, _, b, l)| (b, l)),
+                        comment_field: comment.clone(),
+                        initials: s
+                            .user_name
+                            .as_deref()
+                            .unwrap_or("You")
+                            .chars()
+                            .filter(|c| c.is_alphanumeric())
+                            .take(2)
+                            .flat_map(char::to_uppercase)
+                            .collect::<String>()
+                            .into(),
                         thoughts: match m {
                             Message::Assistant { blocks } => blocks
                                 .iter()

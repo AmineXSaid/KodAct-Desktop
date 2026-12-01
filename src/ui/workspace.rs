@@ -2239,6 +2239,9 @@ impl Render for Workspace {
                     s.answer_waiting(crate::state::Verdict::Denied, cx)
                 });
             }))
+            .on_action(cx.listener(|this, _: &SendReviewComments, _, cx| {
+                this.state.update(cx, |s, cx| s.send_comments(cx))
+            }))
             .on_action(cx.listener(|this, _: &ShowApprovals, _, cx| {
                 this.state.update(cx, |s, cx| s.toggle_approvals(cx))
             }))
