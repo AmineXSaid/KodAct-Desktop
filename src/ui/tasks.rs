@@ -21,10 +21,11 @@ pub struct Task {
     pub label: String,
     /// An agent you stopped (its status reads Declined, like a denial).
     pub stopped: bool,
-    /// Counted in the pill's steps: the calls that act or run (edits, writes,
-    /// commands, searches, sub-agents). Reads, skill loads, MCP lookups and
-    /// the task list only inform, and a command still waiting for your OK
-    /// has not run yet, so none of those count.
+    /// Counted in the pill's steps, as the rail shows them: each call that
+    /// acts or runs (edits, writes, commands, searches, sub-agents), and a
+    /// run of reads back to back as one step ("Read a, b, c"). Skill loads,
+    /// MCP lookups and the task list only inform, and a command still
+    /// waiting for your OK has not run yet, so none of those count.
     pub counts: bool,
 }
 
@@ -48,8 +49,11 @@ pub fn tasks(messages: &[Message]) -> Vec<Task> {
                         (Some(n), ToolKind::Other) => format!("{} · {n}", t.shown_target()),
                         _ => format!("{} {}", t.kind.verb(t.status), t.shown_target()),
                     };
+                    // A read counts when it starts a run of reads.
+                    let after_read = block > 0
+                        && matches!(&blocks[block - 1], Block::Tool(p) if p.kind == ToolKind::Read);
                     let counts = match t.kind {
-                        ToolKind::Read => false,
+                        ToolKind::Read => !after_read,
                         ToolKind::Other => crate::state::is_agent_tool(&t.target),
                         _ => true,
                     } && !message::awaits_you(blocks, block);
@@ -346,6 +350,7 @@ mod tests {
 
     fn tool(kind: ToolKind, target: &str, status: ToolStatus) -> Block {
         Block::Tool(ToolCall {
+            took: None,
             kind,
             target: target.into(),
             note: None,
@@ -357,6 +362,22 @@ mod tests {
             review: Review::Open,
             images: vec![],
         })
+    }
+
+    #[test]
+    fn reads_back_to_back_are_one_step() {
+        let m = vec![
+            Message::user("go".into(), std::time::SystemTime::now()),
+            Message::Assistant {
+                blocks: vec![
+                    tool(ToolKind::Read, "a.rs", ToolStatus::Done),
+                    tool(ToolKind::Read, "b.rs", ToolStatus::Done),
+                    tool(ToolKind::Edit, "a.rs", ToolStatus::Done),
+                    tool(ToolKind::Read, "c.rs", ToolStatus::Done),
+                ],
+            },
+        ];
+        assert_eq!(tasks(&m).iter().filter(|t| t.counts).count(), 3);
     }
 
     #[test]

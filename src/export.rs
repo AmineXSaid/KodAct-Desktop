@@ -227,6 +227,7 @@ mod tests {
                 blocks: vec![
                     Block::Text("Running them.".into()),
                     Block::Tool(ToolCall {
+                        took: None,
                         kind: ToolKind::Bash,
                         target: "cargo test".into(),
                         note: None,
@@ -239,6 +240,7 @@ mod tests {
                         images: vec![],
                     }),
                     Block::Tool(ToolCall {
+                        took: None,
                         kind: ToolKind::Edit,
                         target: "src/main.rs".into(),
                         note: None,

@@ -33,9 +33,12 @@ struct Changed {
     adds: usize,
     dels: usize,
     at: (usize, usize),
+    /// Where it last changed, to order the card.
+    last: (usize, usize),
 }
 
-/// Each file the chat edited or wrote, in the order it first changed.
+/// Each file the chat edited or wrote, the one changed last first: the
+/// change under way tops the card.
 fn changes(messages: &[Message]) -> Vec<Changed> {
     let mut out: Vec<(SharedString, Changed)> = vec![];
     for (m, msg) in messages.iter().enumerate() {
@@ -61,6 +64,7 @@ fn changes(messages: &[Message]) -> Vec<Changed> {
                 Some((_, f)) => {
                     f.adds += adds;
                     f.dels += dels;
+                    f.last = (m, b);
                 }
                 None => {
                     let name = c
@@ -79,12 +83,14 @@ fn changes(messages: &[Message]) -> Vec<Changed> {
                             adds,
                             dels,
                             at: (m, b),
+                            last: (m, b),
                         },
                     ));
                 }
             }
         }
     }
+    out.sort_by(|a, b| b.1.last.cmp(&a.1.last));
     out.into_iter().map(|(_, f)| f).collect()
 }
 

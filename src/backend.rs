@@ -1664,6 +1664,7 @@ pub fn tool_call(name: &str, input: &Value) -> ToolCall {
         }
     };
     ToolCall {
+        took: None,
         kind,
         target: target.into(),
         note: note.map(Into::into),

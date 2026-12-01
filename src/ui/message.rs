@@ -1861,7 +1861,18 @@ pub(super) fn tool_header(
         .when_some(
             thumbs(call.images.iter(), t).filter(|_| !shown_open),
             |d, th| d.child(div().flex_1()).child(th),
-        );
+        )
+        // How long it took, at the row's end (the mock's `.r`).
+        .when_some(call.took.map(took_words), |d, w| {
+            d.child(div().flex_1()).child(
+                div()
+                    .flex_none()
+                    .font_family(t.font_mono.clone())
+                    .text_size(t.text.caption)
+                    .text_color(t.colors.text_subtle)
+                    .child(w),
+            )
+        });
 
     let aria = format!(
         "{verb} {}{}{}",
@@ -2051,9 +2062,12 @@ pub(super) fn tool_body(
     }
     let diff_more_key = format!("diff-more-{key}");
     let diff_expanded = cx.ui_toggles.contains(&diff_more_key);
-    let diff_truncated = call.diff.len() > OUTPUT_FOLD;
+    // Folded, a change shows its first hunk (at most `OUTPUT_FOLD` rows), as
+    // the mock's well shows the edit's first rows; the rest are one click on.
+    let fold_at = first_hunk_end(&call.diff).map_or(OUTPUT_FOLD, |e| e.min(OUTPUT_FOLD));
+    let diff_truncated = call.diff.len() > fold_at;
     let shown_diff = if diff_truncated && !diff_expanded {
-        &call.diff[..OUTPUT_FOLD]
+        &call.diff[..fold_at]
     } else {
         call.diff.as_slice()
     };
@@ -2128,7 +2142,7 @@ pub(super) fn tool_body(
                         d.child(show_more_toggle(
                             format!("diff-more-btn-{key}"),
                             diff_more_key.clone(),
-                            format!("Show {} more lines", call.diff.len() - OUTPUT_FOLD),
+                            format!("Show {} more lines", call.diff.len() - fold_at),
                             Some(cx.chat),
                             diff_expanded,
                             cx.state.clone(),
@@ -2147,7 +2161,7 @@ pub(super) fn tool_body(
                 d.child(show_more_toggle(
                     format!("diff-more-btn-{key}"),
                     diff_more_key,
-                    format!("Show {} more lines", call.diff.len() - OUTPUT_FOLD),
+                    format!("Show {} more lines", call.diff.len() - fold_at),
                     Some(cx.chat),
                     diff_expanded,
                     cx.state.clone(),
@@ -3284,6 +3298,27 @@ const ASK_FOLD: usize = 4;
 /// always allow, deny (`composer.rs`, `workspace.rs`).
 pub const ASK_KEYS: (&str, &str, &str) = ("Enter", "Shift Enter", "Esc");
 
+/// Where a change's first hunk ends: the first unchanged row after a
+/// changed one, if more follows it.
+fn first_hunk_end(diff: &[crate::state::DiffLine]) -> Option<usize> {
+    use crate::state::DiffKind;
+    let first = diff.iter().position(|l| l.kind != DiffKind::Same)?;
+    let end = first + diff[first..].iter().position(|l| l.kind == DiffKind::Same)?;
+    diff[end..].iter().any(|l| l.kind != DiffKind::Same).then_some(end)
+}
+
+/// A call's time as its row shows it: "0.4s", "19s", "1m 02s".
+fn took_words(d: std::time::Duration) -> String {
+    let ms = d.as_millis();
+    if ms < 10_000 {
+        format!("{:.1}s", ms as f64 / 1000.)
+    } else if ms < 60_000 {
+        format!("{}s", ms / 1000)
+    } else {
+        format!("{}m {:02}s", ms / 60_000, (ms / 1000) % 60)
+    }
+}
+
 /// "3 passed" from a test runner's summary ("test result: ok. 3 passed; …").
 fn test_passed(out: &str) -> Option<String> {
     let line = out.lines().rev().find(|l| l.contains("test result:"))?;
@@ -3296,6 +3331,23 @@ fn test_passed(out: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_folded_change_shows_its_first_hunk() {
+        use crate::state::{DiffKind::*, DiffLine};
+        let l = |kind| DiffLine { kind, text: "x".into() };
+        assert_eq!(super::first_hunk_end(&[l(Del), l(Add), l(Add), l(Same), l(Add)]), Some(3));
+        assert_eq!(super::first_hunk_end(&[l(Del), l(Add), l(Same)]), None, "nothing after it");
+        assert_eq!(super::first_hunk_end(&[l(Add), l(Add)]), None);
+    }
+
+    #[test]
+    fn a_calls_time_reads_as_the_rail_shows_it() {
+        use std::time::Duration;
+        assert_eq!(super::took_words(Duration::from_millis(400)), "0.4s");
+        assert_eq!(super::took_words(Duration::from_secs(19)), "19s");
+        assert_eq!(super::took_words(Duration::from_secs(62)), "1m 02s");
+    }
+
     #[test]
     fn a_test_run_says_what_passed() {
         let out = "running 3 tests\ntest a ... ok\n\ntest result: ok. 3 passed; 0 failed; finished in 1.92s";

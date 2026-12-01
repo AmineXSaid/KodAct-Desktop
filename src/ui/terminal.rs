@@ -453,6 +453,8 @@ pub fn block(call: &ToolCall, at: &Where, t: &Theme) -> AnyElement {
     };
 
     // The footer: size and actions (the exit status is in the header).
+    let long = lines.len() > TAIL_LINES;
+    let well: SharedString = format!("well-{key}").into();
     let footer = (!running && call.status != ToolStatus::Declined).then(|| {
         let (state, chat, msg, b) = (at.state.clone(), at.chat, at.msg, at.block);
         let (copier, rerun, output, cmd) = (
@@ -465,24 +467,38 @@ pub fn block(call: &ToolCall, at: &Where, t: &Theme) -> AnyElement {
         let out_copied = at.copied.as_ref() == Some(&out_key);
         let fg_hover = k.foreground;
         let bg_hover = k.divider;
-        div()
-            .min_h(px(28.))
-            .px(px(12.))
+        // Long output keeps a footer row (its fold lives there); short output,
+        // as the mock's well, has none: the actions float in its corner while
+        // the pointer is on it.
+        let bar = div()
             .flex()
             .items_center()
             .gap(px(8.))
-            .border_t_1()
-            .border_color(k.divider)
-            .bg(t.colors.surface)
             .font_family(t.font_sans.clone())
             .text_size(t.text.caption)
-            .text_color(k.muted)
-            .child(format!(
-                "{} line{}",
-                lines.len(),
-                if lines.len() == 1 { "" } else { "s" }
-            ))
-            .child(div().flex_1())
+            .text_color(k.muted);
+        let bar = if long {
+            bar.min_h(px(28.))
+                .px(px(12.))
+                .border_t_1()
+                .border_color(k.divider)
+                .bg(t.colors.surface)
+                .child(format!("{} lines", lines.len()))
+                .child(div().flex_1())
+        } else {
+            bar.absolute()
+                .bottom(px(6.))
+                .right(px(8.))
+                .p(px(2.))
+                .rounded(t.radius.control)
+                .bg(t.colors.surface)
+                .border_1()
+                .border_color(k.divider)
+                .shadow(t.elevation_popover())
+                .invisible()
+                .group_hover(well.clone(), |s| s.visible())
+        };
+        bar
             .child(
                 footer_button(
                     &format!("copy-out-{key}"),
@@ -549,7 +565,7 @@ pub fn block(call: &ToolCall, at: &Where, t: &Theme) -> AnyElement {
                     .on_click(move |_, _, cx| rerun.update(cx, |s, cx| s.rerun(&cmd, cx))),
                 )
             })
-            .when(lines.len() > TAIL_LINES, |d| {
+            .when(long, |d| {
                 d.child(
                     div()
                         .id(SharedString::from(format!("more-{key}")))
@@ -576,6 +592,8 @@ pub fn block(call: &ToolCall, at: &Where, t: &Theme) -> AnyElement {
     });
 
     div()
+        .group(well)
+        .relative()
         .bg(t.extra.sunk)
         .font_family(t.font_mono.clone())
         .text_size(px(12.))

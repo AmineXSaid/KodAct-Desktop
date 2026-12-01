@@ -465,6 +465,7 @@ pub fn messages_of(saved: &SavedChat) -> Vec<Message> {
             review,
             images,
         } => Block::Tool(ToolCall {
+            took: None,
             kind: kind_of(kind),
             target: target.clone().into(),
             note: note.clone().map(Into::into),
@@ -757,6 +758,7 @@ mod tests {
                     },
                     Block::Text("Done.".into()),
                     Block::Tool(ToolCall {
+                        took: None,
                         kind: ToolKind::Edit,
                         target: "a.rs".into(),
                         note: None,

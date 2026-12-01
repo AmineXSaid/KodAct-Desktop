@@ -172,6 +172,8 @@ pub struct ToolCall {
     pub review: Review,
     /// The pictures it returned.
     pub images: Vec<ToolImage>,
+    /// How long it took, once it is done: the rail's time at the row's end.
+    pub took: Option<std::time::Duration>,
 }
 
 /// A command and what it printed, for a read-only tab in the terminal dock.
@@ -2450,6 +2452,8 @@ pub struct AppState {
     /// When each command started: a document it leaves behind, changed
     /// since, gets its card (`documents_made`).
     command_started: std::collections::HashMap<(usize, String), SystemTime>,
+    /// When each call began, for the time its row shows once it is done.
+    tool_started: std::collections::HashMap<(usize, String), std::time::Instant>,
     /// The permission question each chat is waiting on.
     asks: std::collections::HashMap<usize, Ask>,
     /// What KodAct is doing about your latest message in each chat, in a few
@@ -2900,6 +2904,7 @@ impl AppState {
             stale_turns: Default::default(),
             tool_rows: Default::default(),
             command_started: Default::default(),
+            tool_started: Default::default(),
             asks: Default::default(),
             headlines: Default::default(),
             queued: Default::default(),
@@ -13960,6 +13965,8 @@ fix everything under 8, render it again to check, then tell me the scores before
             Event::Thinking(t) => self.apply(chat, Step::Think(t), cx),
             Event::ToolUse { id, name, input } => {
                 self.panel_follows(chat, &name);
+                self.tool_started
+                    .insert((chat, id.clone()), std::time::Instant::now());
                 if name == "Bash" || name == "PowerShell" {
                     self.command_started
                         .insert((chat, id.clone()), SystemTime::now());
@@ -13986,6 +13993,10 @@ fix everything under 8, render it again to check, then tell me the scores before
                 images,
             } => {
                 let started = self.command_started.remove(&(chat, id.clone()));
+                let took = self
+                    .tool_started
+                    .remove(&(chat, id.clone()))
+                    .map(|at| at.elapsed());
                 if let Some(&(m, b)) = self.tool_rows.get(&(chat, id)) {
                     // A document a command made (a script writing a .docx,
                     // a PDF export): its card too, as for one Write made.
@@ -14041,6 +14052,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                             };
                             t.output = output.into();
                             t.images = images;
+                            t.took = took;
                             if !is_error && matches!(t.kind, ToolKind::Write | ToolKind::Edit) {
                                 written = Some((t.target.to_string(), t.kind == ToolKind::Edit));
                             }
@@ -15988,6 +16000,7 @@ impl AppState {
             },
             (Step::ToolStart(kind, target, note), Some(blocks)) => {
                 blocks.push(Block::Tool(ToolCall {
+                    took: None,
                     kind,
                     target: target.into(),
                     note: note.map(Into::into),
@@ -16088,6 +16101,15 @@ impl AppState {
                     t.open = true;
                 }
             }
+            (Step::Took(ms), Some(blocks)) => {
+                if let Some(Block::Tool(t)) = blocks
+                    .iter_mut()
+                    .rev()
+                    .find(|b| matches!(b, Block::Tool(_)))
+                {
+                    t.took = Some(Duration::from_millis(ms));
+                }
+            }
             (Step::Backdate(id, secs), _) => {
                 let took = Duration::from_secs(secs);
                 if let Some(run) = self
@@ -16098,6 +16120,19 @@ impl AppState {
                     let end = run.ended.unwrap_or_else(std::time::Instant::now);
                     if let Some(start) = end.checked_sub(took) {
                         run.started = start;
+                    }
+                    // Its row in the reply says so too.
+                    let task = run.task.clone();
+                    if let Some(Message::Assistant { blocks }) =
+                        self.chat_mut(chat).and_then(|c| c.messages.last_mut())
+                    {
+                        for b in blocks.iter_mut() {
+                            if let Block::Tool(t) = b {
+                                if t.note.as_deref() == Some(task.as_str()) {
+                                    t.took = Some(took);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -16285,6 +16320,8 @@ enum Step {
     Open,
     /// The agent with this id is shown to have taken this many seconds.
     Backdate(&'static str, u64),
+    /// The last call is shown to have taken this many milliseconds.
+    Took(u64),
 }
 
 impl Step {
@@ -16299,7 +16336,7 @@ impl Step {
             Step::Out(_) => 280,
             Step::Context(_) | Step::Headline(_) => 0,
             Step::Hold(ms) => *ms,
-            Step::ShowSession | Step::Backdate(..) | Step::Open => 0,
+            Step::ShowSession | Step::Backdate(..) | Step::Took(_) | Step::Open => 0,
             Step::Asked(..) => 450,
             Step::Use(..) => 500,
             Step::File(..) | Step::Remember(_) => 300,
@@ -16381,6 +16418,7 @@ fn demo_scroll_jank() -> Vec<Step> {
             json!({"file_path": "src/ui/highlight.rs"}),
             numbered(1, &["//! Syntax colours for code blocks."]),
         ),
+        Step::Took(400),
         Step::Use(
             "Read",
             json!({"file_path": "src/theme.rs"}),
@@ -16391,11 +16429,13 @@ fn demo_scroll_jank() -> Vec<Step> {
             json!({"pattern": "fn layout", "path": "src"}),
             "12 results".into(),
         ),
+        Step::Took(100),
         Step::Use(
             "Bash",
             json!({"command": "cargo build --release", "description": "Build the release binary"}),
             "    Finished `release` profile [optimized] target(s) in 41.3s".into(),
         ),
+        Step::Took(41_300),
     ]);
     let agent = |id: &str, name: &str, prompt: &str| {
         Step::Agent(Event::ToolUse {
@@ -16434,19 +16474,14 @@ fn demo_scroll_jank() -> Vec<Step> {
             "Run 4811: the baseline job passed.".into(),
         ),
         Step::Use(
-            "Edit",
-            json!({"file_path": "src/ui/markdown.rs", "old_string": rows("old", 8), "new_string": rows("let cache", 46)}),
-            "The file was updated.".into(),
+            "Write",
+            json!({"file_path": "tests/scroll_repro.rs", "content": (0..61).map(|i| format!("// repro line {i}")).collect::<Vec<_>>().join("\n")}),
+            "File created.".into(),
         ),
         Step::Use(
             "Edit",
             json!({"file_path": "src/ui/chat_view.rs", "old_string": rows("old", 4), "new_string": rows("let row", 12)}),
             "The file was updated.".into(),
-        ),
-        Step::Use(
-            "Write",
-            json!({"file_path": "tests/scroll_repro.rs", "content": (0..61).map(|i| format!("// repro line {i}")).collect::<Vec<_>>().join("\n")}),
-            "File created.".into(),
         ),
         Step::Use(
             "TodoWrite",
@@ -16461,15 +16496,30 @@ fn demo_scroll_jank() -> Vec<Step> {
         ),
         Step::Context(84_400),
     ]);
-    // The change the live group shows: the mock's three rows exactly.
-    let change = diff(&[
+    // The change the live group shows: the mock's three rows first, then
+    // the rest of the cache (+48 −9 in all, as the mock counts it).
+    let mut change = diff(&[
         (DiffKind::Del, "let lines = shape_code(&self.text, width, cx);"),
         (DiffKind::Add, "let key = (self.text_hash, width.round() as u32);"),
         (DiffKind::Add, "let lines = self.shaped.get_or_insert(key, || shape_code(&self.text, width, cx));"),
     ]);
+    // Then, after an unchanged row, the cache itself (the second hunk).
+    let old_rows: Vec<String> = (0..8)
+        .map(|i| format!("    // layout pass {i}: shapes again"))
+        .collect();
+    let new_rows: Vec<String> = (0..46)
+        .map(|i| format!("    shaped.keep(entry_{i});"))
+        .collect();
+    change.extend(diff(
+        &std::iter::once((DiffKind::Same, "    }"))
+            .chain(old_rows.iter().map(|r| (DiffKind::Del, r.as_str())))
+            .chain(new_rows.iter().map(|r| (DiffKind::Add, r.as_str())))
+            .collect::<Vec<_>>(),
+    ));
     s.extend([
         Step::ToolStart(ToolKind::Edit, "src/ui/markdown.rs".into(), None),
         Step::ToolDone("The file was updated.".into(), change),
+        Step::Took(200),
         Step::Open,
         Step::ToolStart(
             ToolKind::Bash,
@@ -16493,6 +16543,7 @@ fn demo_scroll_jank() -> Vec<Step> {
     }
     s.extend([
         Step::ToolDone("".into(), vec![]),
+        Step::Took(19_000),
         Step::ToolStart(
             ToolKind::Bash,
             "cargo bench --bench scroll -- --save-baseline before".into(),
@@ -18026,8 +18077,9 @@ fn mock_chats() -> Vec<Chat> {
                     open: false,
                 },
                 Block::Text("I'll move the greeting into a small function so it can be tested, then update `main`.".into()),
-                Block::Tool(ToolCall { kind: ToolKind::Read, target: "src/main.rs".into(), note: None, status: ToolStatus::Done, output: "fn main() {\n    println!(\"Hello, world\");\n}\n".into(), diff: vec![], open: false, full: false, review: Review::Open, images: vec![] }),
+                Block::Tool(ToolCall { kind: ToolKind::Read, target: "src/main.rs".into(), note: None, status: ToolStatus::Done, output: "fn main() {\n    println!(\"Hello, world\");\n}\n".into(), diff: vec![], open: false, full: false, review: Review::Open, images: vec![], took: None }),
                 Block::Tool(ToolCall {
+                    took: None,
                     kind: ToolKind::Edit,
                     target: "src/main.rs".into(),
                     note: None,
@@ -18047,6 +18099,7 @@ fn mock_chats() -> Vec<Chat> {
                     full: false, review: Review::Open, images: vec![],
                 }),
                 Block::Tool(ToolCall {
+                    took: None,
                     kind: ToolKind::Bash,
                     target: "cargo test".into(),
                     note: Some("Run the tests".into()),
@@ -18067,10 +18120,10 @@ fn mock_chats() -> Vec<Chat> {
         Message::user("Can you also check the hermes review pipeline for unused imports?".into(), minutes_ago(4)),
         Message::Assistant {
             blocks: vec![
-                Block::Tool(ToolCall { kind: ToolKind::Web, target: "https://eslint.org/docs/latest/rules/no-unused-vars".into(), note: None, status: ToolStatus::Done, output: "no-unused-vars: disallow unused variables, including imports.".into(), diff: vec![], open: false, full: false, review: Review::Open, images: vec![] }),
-                Block::Tool(ToolCall { kind: ToolKind::Write, target: "docs/lint-notes.md".into(), note: None, status: ToolStatus::Done, output: "".into(), diff: diff(&[(DiffKind::Add, "# Lint notes"), (DiffKind::Add, ""), (DiffKind::Add, "Run `pnpm lint --filter hermes` before pushing.")]), open: false, full: false, review: Review::Open, images: vec![] }),
-                Block::Tool(ToolCall { kind: ToolKind::Search, target: "^use .*;$ in src/hermes".into(), note: None, status: ToolStatus::Done, output: "src/hermes/review.ts:3\nsrc/hermes/store.ts:1".into(), diff: vec![], open: false, full: false, review: Review::Open, images: vec![] }),
-                Block::Tool(ToolCall { kind: ToolKind::Bash, target: "pnpm lint --filter hermes".into(), note: Some("Lint the package".into()), status: ToolStatus::Failed, output: "\x1b[4msrc/hermes/review.ts\x1b[24m\n  \x1b[2m3:10\x1b[22m  \x1b[31merror\x1b[39m  'diffLines' is defined but never used  \x1b[2m@typescript-eslint/no-unused-vars\x1b[22m\n\n\x1b[31m\x1b[1m✖ 1 problem (1 error, 0 warnings)\x1b[22m\x1b[39m\n\x1b[2m ELIFECYCLE \x1b[22m Command failed with exit code 1.".into(), diff: vec![], open: true, full: false, review: Review::Open, images: vec![] }),
+                Block::Tool(ToolCall { kind: ToolKind::Web, target: "https://eslint.org/docs/latest/rules/no-unused-vars".into(), note: None, status: ToolStatus::Done, output: "no-unused-vars: disallow unused variables, including imports.".into(), diff: vec![], open: false, full: false, review: Review::Open, images: vec![], took: None }),
+                Block::Tool(ToolCall { kind: ToolKind::Write, target: "docs/lint-notes.md".into(), note: None, status: ToolStatus::Done, output: "".into(), diff: diff(&[(DiffKind::Add, "# Lint notes"), (DiffKind::Add, ""), (DiffKind::Add, "Run `pnpm lint --filter hermes` before pushing.")]), open: false, full: false, review: Review::Open, images: vec![], took: None }),
+                Block::Tool(ToolCall { kind: ToolKind::Search, target: "^use .*;$ in src/hermes".into(), note: None, status: ToolStatus::Done, output: "src/hermes/review.ts:3\nsrc/hermes/store.ts:1".into(), diff: vec![], open: false, full: false, review: Review::Open, images: vec![], took: None }),
+                Block::Tool(ToolCall { kind: ToolKind::Bash, target: "pnpm lint --filter hermes".into(), note: Some("Lint the package".into()), status: ToolStatus::Failed, output: "\x1b[4msrc/hermes/review.ts\x1b[24m\n  \x1b[2m3:10\x1b[22m  \x1b[31merror\x1b[39m  'diffLines' is defined but never used  \x1b[2m@typescript-eslint/no-unused-vars\x1b[22m\n\n\x1b[31m\x1b[1m✖ 1 problem (1 error, 0 warnings)\x1b[22m\x1b[39m\n\x1b[2m ELIFECYCLE \x1b[22m Command failed with exit code 1.".into(), diff: vec![], open: true, full: false, review: Review::Open, images: vec![], took: None }),
                 Block::Text("One unused import: `diffLines` in `src/hermes/review.ts`. Want me to remove it?".into()),
             ],
         },
@@ -18118,8 +18171,9 @@ fn mock_chats() -> Vec<Chat> {
                 done(crate::backend::tool_call("mcp__kodact-browser__state", &serde_json::json!({}))),
                 done(crate::backend::tool_call("mcp__kodact-browser__click", &serde_json::json!({"index": 12}))),
                 done(crate::backend::tool_call("mcp__kodact-browser__text", &serde_json::json!({"query": "how #[serde(alias)] works"}))),
-                Block::Tool(ToolCall { kind: ToolKind::Read, target: "src/settings.rs".into(), note: None, status: ToolStatus::Done, output: "pub struct Settings { pub theme: String, pub model: String, pub permissions: Vec<String> }".into(), diff: vec![], open: false, full: false, review: Review::Open, images: vec![] }),
+                Block::Tool(ToolCall { kind: ToolKind::Read, target: "src/settings.rs".into(), note: None, status: ToolStatus::Done, output: "pub struct Settings { pub theme: String, pub model: String, pub permissions: Vec<String> }".into(), diff: vec![], open: false, full: false, review: Review::Open, images: vec![], took: None }),
                 Block::Tool(ToolCall {
+                    took: None,
                     kind: ToolKind::Write,
                     target: "docs/settings-migration-plan.md".into(),
                     note: None,
@@ -18142,6 +18196,7 @@ fn mock_chats() -> Vec<Chat> {
         Message::Assistant {
             blocks: vec![
                 Block::Tool(ToolCall {
+                    took: None,
                     kind: ToolKind::Write,
                     target: "docs/chat-path.html".into(),
                     note: None,
@@ -18169,6 +18224,7 @@ fn mock_chats() -> Vec<Chat> {
     };
     let bash = |command: &str, note: &str, output: &str| {
         Block::Tool(ToolCall {
+            took: None,
             kind: ToolKind::Bash,
             target: command.into(),
             note: Some(note.into()),
@@ -18806,6 +18862,7 @@ mod tests {
             blocks: vec![
                 Block::Text("Dispatching two agents.".into()),
                 Block::Tool(ToolCall {
+                    took: None,
                     kind: ToolKind::Other,
                     target: "Agent".into(),
                     note: Some("Inspect parser".into()),
@@ -18818,6 +18875,7 @@ mod tests {
                     images: vec![],
                 }),
                 Block::Tool(ToolCall {
+                    took: None,
                     kind: ToolKind::Other,
                     target: "Task".into(),
                     note: Some("Inspect UI".into()),
@@ -19031,6 +19089,7 @@ mod tests {
             Message::Assistant {
                 blocks: vec![
                     Block::Tool(ToolCall {
+                        took: None,
                         kind: ToolKind::Read,
                         target: "notes.md".into(),
                         note: None,

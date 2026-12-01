@@ -870,6 +870,7 @@ mod tests {
 
     fn call(kind: ToolKind, target: &str, status: ToolStatus) -> ToolCall {
         ToolCall {
+            took: None,
             kind,
             target: target.into(),
             note: None,

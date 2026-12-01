@@ -207,6 +207,7 @@ mod tests {
             text: "d".into(),
         }));
         Block::Tool(ToolCall {
+            took: None,
             kind: ToolKind::Edit,
             target: path.to_string().into(),
             note: None,
