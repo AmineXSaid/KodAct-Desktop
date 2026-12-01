@@ -109,6 +109,7 @@ pub mod terminal_dock;
 pub mod text_editor;
 pub mod title_menus;
 pub mod todo_card;
+pub mod turn_map;
 pub mod versions;
 pub mod work_group;
 pub mod workbench;

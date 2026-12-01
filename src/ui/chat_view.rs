@@ -16,6 +16,9 @@ use super::message::{self, ItemContext};
 use crate::state::{AppState, Block, Chat, Message, ToolKind, ToolStatus, Verdict};
 use crate::theme::ActiveTheme;
 
+/// How near the end (px) the transcript keeps following it.
+const FOLLOW: f32 = 160.;
+
 pub struct ChatView {
     state: Entity<AppState>,
     /// The open list of earlier versions, kept while it leaves.
@@ -33,8 +36,16 @@ pub struct ChatView {
     /// headline), the step in words (its tooltip), and when the headline
     /// began (its timer restarts when the work moves on, not at each step).
     step: Option<(Activity, String, Option<String>, Instant)>,
-    /// You scrolled up from the newest message: "Jump to latest" shows.
+    /// You scrolled more than `FOLLOW` px up from the end: the transcript
+    /// stops following it, and "Jump to latest" shows.
     away: bool,
+    /// Something new arrived below while you were away: the pill's dot.
+    new_below: bool,
+    /// The list follows the end (as it last said, scrolling).
+    following: bool,
+    /// Gliding to the end after "Jump to latest": when it began, and how
+    /// far from the end it began.
+    glide: Option<(Instant, f32)>,
     /// The find move last scrolled to.
     shown_find: u64,
     /// The jump (tasks, approvals) last scrolled to.
@@ -58,13 +69,14 @@ impl ChatView {
         // Following the tail stops when you scroll up and starts again at
         // the bottom; the button shows in between.
         let me = cx.weak_entity();
+        // The list is still borrowed while it reports a scroll: note only
+        // whether it follows, and let `render` measure how far up you are.
         list.set_scroll_handler(move |ev, _, cx| {
-            let away = !ev.is_following_tail;
+            let following = ev.is_following_tail;
             let _ = me.update(cx, |v: &mut ChatView, cx| {
-                if v.away != away {
-                    v.away = away;
-                    cx.notify();
-                }
+                v.following = following;
+                // The turn map's thumb follows the scroll.
+                cx.notify();
             });
         });
         cx.observe(&state, |this, _, cx| {
@@ -83,6 +95,9 @@ impl ChatView {
             ticker: None,
             step: None,
             away: false,
+            new_below: false,
+            following: true,
+            glide: None,
             shown_find: 0,
             shown_jump: 0,
             reveal: None,
@@ -110,6 +125,7 @@ impl ChatView {
         if id != self.shown_chat {
             self.list.reset(count);
             self.list.set_follow_mode(FollowMode::Tail);
+            self.following = true;
             self.away = false;
         } else if count > self.shown_count {
             self.list
@@ -120,7 +136,18 @@ impl ChatView {
         } else if version != self.shown_version {
             self.list.remeasure();
         }
+        let grew = id == self.shown_chat && (count != self.shown_count || version != self.shown_version);
         (self.shown_chat, self.shown_count, self.shown_version) = (id, count, version);
+        // Within `FOLLOW` px of the end, new content keeps the end in view;
+        // further up it waits, and the pill's dot says something came.
+        if grew && self.glide.is_none() {
+            if !self.list.is_following_tail() && self.from_end() <= FOLLOW {
+                self.list.set_follow_mode(FollowMode::Tail);
+            self.following = true;
+            } else if self.away {
+                self.new_below = true;
+            }
+        }
 
         // The chat's document cards get their first page and page count, drawn
         // off the UI thread; looked for when the chat changes, not every frame
@@ -496,90 +523,111 @@ fn writing_doc(c: &Chat, mode: crate::modes::ModeId) -> bool {
 }
 
 impl ChatView {
-    /// Back to the newest message, following it again.
+    /// How far the view is from the end of the conversation, in px.
+    fn from_end(&self) -> f32 {
+        let max = f32::from(self.list.max_offset_for_scrollbar().y);
+        let at = -f32::from(self.list.scroll_px_offset_for_scrollbar().y);
+        (max - at).max(0.)
+    }
+
+    /// Back to the newest message: a glide to the end (280ms, move), then
+    /// following it again. At once under reduced motion.
     pub fn jump_to_latest(&mut self, cx: &mut Context<Self>) {
-        self.list.set_follow_mode(FollowMode::Tail);
         self.away = false;
+        self.new_below = false;
+        if super::motion::reduced_motion() {
+            self.list.set_follow_mode(FollowMode::Tail);
+            self.following = true;
+        } else {
+            self.glide = Some((Instant::now(), self.from_end()));
+        }
         cx.notify();
     }
 
+    /// One frame of the glide to the end.
+    fn step_glide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((at, from)) = self.glide else { return };
+        let ms = super::motion::played(cx.theme().size.panel_in_ms) as f32;
+        let k = (at.elapsed().as_millis() as f32 / ms).min(1.);
+        if k >= 1. {
+            self.glide = None;
+            self.list.set_follow_mode(FollowMode::Tail);
+            self.following = true;
+            return;
+        }
+        let want = from * (1. - super::motion::ease_move(k));
+        let now = self.from_end();
+        if now > want {
+            self.list.scroll_by(px(now - want));
+        }
+        window.request_animation_frame();
+        cx.notify();
+    }
+
+    /// "Jump to latest": a pill centred 14px above the transcript's foot,
+    /// rising 8px as it fades in (200ms, out); an ember dot once something
+    /// new has landed below.
     fn jump_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme().clone();
         let hover = t.colors.hover;
-        let busy = self.state.read(cx).busy();
-        // Just past the reading column's right edge, never over a line of
-        // the transcript (narrow, it keeps to the column's corner).
+        let fresh = self.new_below;
+        let ease = t.motion_ms;
         div()
             .absolute()
-            .bottom(t.space.md)
+            .bottom(px(14.))
             .left_0()
             .right_0()
             .flex()
             .justify_center()
             .child(
                 div()
-                    .w(t.size.column)
-                    .max_w(gpui::relative(1.))
+                    .id("jump-latest")
                     .flex()
-                    .justify_end()
-                    .child(
-                        div().mr(-(t.size.button_h + t.space.md)).child(
-                            // A round button, as Claude Code's: the arrow says it all;
-                            // the words and the key are in its tooltip.
+                    .items_center()
+                    .gap(px(7.))
+                    .h(t.size.row)
+                    .pl(px(10.))
+                    .pr(px(12.))
+                    .rounded(t.radius.pill)
+                    .bg(t.colors.surface)
+                    .border_1()
+                    .border_color(t.extra.border_strong)
+                    .shadow(t.elevation_popover())
+                    .text_size(t.size.text_small)
+                    .text_color(t.colors.text_strong)
+                    .cursor_pointer()
+                    .hover(move |d| d.bg(hover))
+                    .child(icon_arrow(&t))
+                    .child("Jump to latest")
+                    .when(fresh, |d| {
+                        d.child(
                             div()
-                                .id("jump-latest")
-                                .relative()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .size(t.size.button_h)
-                                .rounded(t.radius.pill)
-                                .bg(t.colors.surface)
-                                .border_1()
-                                .border_color(t.colors.border)
-                                .shadow(t.elevation_popover())
-                                .cursor_pointer()
-                                .hover(move |d| d.bg(hover))
-                                .child(icon_arrow(&t))
-                                // While a reply plays, a dot says there's more coming.
-                                .when(busy, |d| {
-                                    d.child(
-                                        div()
-                                            .absolute()
-                                            .top(px(1.))
-                                            .right(px(1.))
-                                            .size(px(7.))
-                                            .rounded(t.radius.pill)
-                                            .bg(t.extra.accent),
-                                    )
-                                })
-                                .tooltip(move |w, cx| {
-                                    let words = if busy {
-                                        "New messages below"
-                                    } else {
-                                        "Jump to latest"
-                                    };
-                                    gpui::component::tooltip::Tooltip::new(format!(
-                                        "{words} ({})",
-                                        super::shortcut("End")
-                                    ))
-                                    .build(w, cx)
-                                })
-                                .on_click(cx.listener(|this, _, _, cx| this.jump_to_latest(cx)))
-                                .with_animation(
-                                    "jump-in",
-                                    Animation::new(Duration::from_millis(t.motion_ms))
-                                        .with_easing(gpui::ease_in_out),
-                                    |d, delta| d.opacity(delta).mb(px(6.) * (1. - delta)),
-                                ),
-                        ),
+                                .size(px(6.))
+                                .rounded_full()
+                                .bg(t.heat())
+                                .shadow(vec![t.ember_glow(6., 0., 1.)]),
+                        )
+                    })
+                    .tooltip(move |w, cx| {
+                        gpui::component::tooltip::Tooltip::new(format!(
+                            "Jump to latest ({})",
+                            super::shortcut("End")
+                        ))
+                        .build(w, cx)
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| this.jump_to_latest(cx)))
+                    .with_animation(
+                        "jump-in",
+                        Animation::new(Duration::from_millis(super::motion::played(ease)))
+                            .with_easing(gpui::ease_out_quint()),
+                        |d, k| d.opacity(k).mb(px(-8.) * (1. - k)),
                     ),
             )
     }
 }
 
 fn icon_arrow(t: &crate::theme::Theme) -> gpui::Svg {
-    super::icon("icons/arrow-down.svg", t.size.icon_sm, t.colors.text_muted)
+    super::icon("icons/arrow-down.svg", t.size.icon_sm, t.colors.text_strong)
 }
 
 impl ChatView {
@@ -664,6 +712,15 @@ impl Render for ChatView {
             .map(|(_, m, _, _)| m)
             .filter(|_| other.is_some());
         self.finish_reveal(window, cx);
+        self.step_glide(window, cx);
+        // Away once you are more than `FOLLOW` px up from the end.
+        let away = !self.following && self.glide.is_none() && self.from_end() > FOLLOW;
+        if away != self.away {
+            self.away = away;
+            if !away {
+                self.new_below = false;
+            }
+        }
         let versions_frame = {
             let (now, out) = (
                 self.state.read(cx).versions_open,
@@ -677,7 +734,32 @@ impl Render for ChatView {
         // Only when there is something below to jump to: a short chat, or
         // one that stopped following while nothing more came, has none.
         let below = self.list.is_scrolled_to_end() == Some(false);
-        let jump = (self.away && below).then(|| self.jump_button(cx));
+        let jump = (self.away && below && self.glide.is_none()).then(|| self.jump_button(cx));
+        // The turn map down the right edge: where each block sits, what is
+        // live, what needs you; a click scrolls there.
+        let map = {
+            let s = self.state.read(cx);
+            let t = cx.theme().clone();
+            let count = self.list.item_count();
+            let me = cx.weak_entity();
+            s.chat().and_then(|chat| {
+                let id = chat.id;
+                super::turn_map::render(
+                    chat,
+                    count,
+                    s.busy(),
+                    &self.list,
+                    move |y, _, cx| {
+                        let _ = me.update(cx, |v: &mut ChatView, cx| {
+                            v.glide = None;
+                            v.list.scroll_to(super::turn_map::locate(id, count, y));
+                            cx.notify();
+                        });
+                    },
+                    &t,
+                )
+            })
+        };
         let list = list(self.list.clone(), move |ix, window, cx| {
             let t = cx.theme().clone();
             let s = state.read(cx);
@@ -865,11 +947,14 @@ impl Render for ChatView {
                     }
                 });
             div()
+                .relative()
                 .w_full()
                 .flex()
                 .justify_center()
                 .px(t.space.xl)
                 .when(top_pad > px(0.), |d| d.pt(top_pad))
+                // Where the item lies, for the turn map.
+                .child(super::turn_map::item_marker(chat.id, ix))
                 .child(
                     div()
                         .relative()
@@ -936,10 +1021,9 @@ impl Render for ChatView {
                         )),
                 )
             })
-            // The transcript's scrollbar, over its right edge.
-            .child(div().absolute().inset_0().child(
-                gpui::component::scroll::Scrollbar::vertical(&self.list).id("chat-scrollbar"),
-            ))
+            // The turn map stands for the scrollbar: its thumb shows the part
+            // in view, and a click or a drag on it scrolls.
+            .children(map)
             .children(jump)
     }
 }

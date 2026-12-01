@@ -864,6 +864,18 @@ fn assistant(blocks: &[Block], cx: &ItemContext, t: &Theme) -> AnyElement {
     while b < blocks.len() {
         let (from, before) = (b, rows.len());
         let group = assistant_row(blocks, &mut b, &mut rows, &mut work, cx, t);
+        // The row notes where it lies, for the turn map.
+        if rows.len() > before {
+            let row = rows.remove(before);
+            rows.insert(
+                before,
+                div()
+                    .relative()
+                    .child(super::turn_map::row_marker(cx.chat, cx.index, from))
+                    .child(row)
+                    .into_any_element(),
+            );
+        }
         // A jump's block inside the row just made: note the row. An open
         // run's steps note themselves, closer.
         if let Some(r) = &cx.reveal {
