@@ -46,6 +46,50 @@ pub fn changed_at(key: &str, value: u64, ms: u64) -> Option<std::time::Instant> 
     })
 }
 
+thread_local! {
+    static FIRST: std::cell::RefCell<std::collections::HashMap<String, std::time::Instant>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// When `key` was first drawn, while that is under `ms` (as played) ago:
+/// an arrival plays once, not again when the element is drawn anew (a
+/// scroll back, a chat reopened).
+pub fn first_seen(key: &str, ms: u64) -> Option<std::time::Instant> {
+    let window = std::time::Duration::from_millis(played(ms));
+    FIRST.with(|m| {
+        let at = *m.borrow_mut().entry(key.to_string()).or_insert_with(std::time::Instant::now);
+        (at.elapsed() < window).then_some(at)
+    })
+}
+
+thread_local! {
+    static MEASURED: std::cell::RefCell<std::collections::HashMap<String, f32>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// A child that notes its parent's height under `key` as it lays out
+/// (absolute, the parent's full size, painting nothing), so a fold can
+/// start from the height the element last had (`measured`).
+pub fn measure(key: String) -> gpui::AnyElement {
+    use gpui::{prelude::*, Styled};
+    gpui::canvas(
+        move |bounds, _, _| {
+            MEASURED.with(|m| m.borrow_mut().insert(key, f32::from(bounds.size.height)));
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
+/// The height `measure` last noted under `key`.
+pub fn measured(key: &str) -> Option<f32> {
+    MEASURED.with(|m| m.borrow().get(key).copied())
+}
+
 /// A CSS cubic-bezier(x1, y1, x2, y2) at time `k` (0..1): x(t) = k solved
 /// with Newton steps (bisection when the slope is flat), then y(t).
 pub fn bezier(x1: f32, y1: f32, x2: f32, y2: f32, k: f32) -> f32 {

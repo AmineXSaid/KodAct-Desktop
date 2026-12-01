@@ -313,6 +313,18 @@ pub enum Block {
     File(FileRef),
 }
 
+/// What a chat's reply waits on you for, if it does: `Some(true)` a
+/// question (it asks), `Some(false)` a permission (it needs you).
+pub fn waiting_for(chat: &Chat) -> Option<bool> {
+    let Some(Message::Assistant { blocks }) = chat.messages.last() else {
+        return None;
+    };
+    blocks.iter().find_map(|b| match b {
+        Block::Permission { verdict: Verdict::Pending, info, .. } => Some(!info.questions.is_empty()),
+        _ => None,
+    })
+}
+
 /// Who answered a permission question.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Decider {
@@ -16547,7 +16559,7 @@ fn demo_scroll_jank() -> Vec<Step> {
         Step::ToolStart(
             ToolKind::Bash,
             "cargo bench --bench scroll -- --save-baseline before".into(),
-            None,
+            Some("Run the scroll benchmark".into()),
         ),
         Step::Ask(
             "Allow KodAct to run this command?".into(),

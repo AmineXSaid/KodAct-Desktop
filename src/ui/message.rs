@@ -966,7 +966,7 @@ pub(super) fn answer_for(blocks: &[Block], b: usize) -> Option<usize> {
         return None;
     }
     blocks.iter().enumerate().skip(b + 1).find_map(|(i, blk)| {
-        matches!(blk, Block::Permission { verdict: Verdict::Allowed | Verdict::AllowedAlways, info, .. } if info.row == Some(b) && info.questions.is_empty())
+        matches!(blk, Block::Permission { verdict: Verdict::Allowed | Verdict::AllowedAlways, info, .. } if info.row == Some(b) && info.questions.is_empty() && info.by != Decider::You)
             .then_some(i)
     })
 }
@@ -2835,6 +2835,11 @@ fn answer_group(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// A permission card, and what it becomes once you answer it: the card
+/// folds shut (280ms, move) and fades, and one line arrives in its place
+/// ("Allowed once: cargo bench · by you", 200ms, out). Answers a rule or a
+/// mode gave never had a card: they keep their quiet row.
+#[allow(clippy::too_many_arguments)]
 fn permission(
     title: &SharedString,
     detail: &SharedString,
@@ -2842,6 +2847,169 @@ fn permission(
     info: &PermInfo,
     blocks: &[Block],
     b: usize,
+    cx: &ItemContext,
+    t: &Theme,
+) -> AnyElement {
+    use super::motion::{ease_move, ease_out, played};
+    let key = format!("perm-{}-{}-{b}", cx.chat, cx.index);
+    let code = match verdict {
+        Verdict::Pending => 0,
+        Verdict::Allowed => 1,
+        Verdict::AllowedAlways => 2,
+        Verdict::Denied => 3,
+        _ => 4,
+    };
+    let (fold, rise) = (played(t.size.panel_in_ms), played(t.motion_ms));
+    let since = super::motion::changed_at(&key, code, fold + rise);
+    let yours = info.by == Decider::You
+        && info.questions.is_empty()
+        && title.as_ref() != crate::backend::PLAN_ASK_TITLE
+        && matches!(verdict, Verdict::Allowed | Verdict::AllowedAlways | Verdict::Denied);
+    if !yours {
+        return permission_card(title, detail, verdict, info, blocks, b, true, cx, t);
+    }
+    let line = answer_line(verdict, info, blocks, t);
+    let Some(at) = since.filter(|_| !super::motion::reduced_motion()) else {
+        return line;
+    };
+    // Both halves run off one clock from the answer, so each ends where it
+    // stays: the card at no height, the line in place.
+    let total = fold + rise;
+    let gone = (at.elapsed().as_millis() as u64).min(total);
+    let start = gone as f32 / total as f32;
+    let left = (total - gone).max(1);
+    let (fold_f, total_f) = (fold as f32, total as f32);
+    let height = super::motion::measured(&key).unwrap_or(0.);
+    let card = div()
+        .overflow_hidden()
+        .child(permission_card(title, detail, Verdict::Pending, info, blocks, b, false, cx, t))
+        .with_animation(
+            gpui::ElementId::Name(format!("{key}-fold").into()),
+            Animation::new(Duration::from_millis(left)),
+            move |d, k| {
+                let ms = (start + (1. - start) * k) * total_f;
+                let f = (ms / fold_f).min(1.);
+                d.h(px(height * (1. - ease_move(f))))
+                    .opacity(1. - ease_out(ms / 200.))
+            },
+        );
+    let arrive = div()
+        .relative()
+        .child(line)
+        .with_animation(
+            gpui::ElementId::Name(format!("{key}-line").into()),
+            Animation::new(Duration::from_millis(left)),
+            move |d, k| {
+                let ms = (start + (1. - start) * k) * total_f;
+                let r = ease_out((ms - fold_f) / (total_f - fold_f));
+                d.opacity(r).top(px(4. * (1. - r)))
+            },
+        );
+    div().flex().flex_col().child(card).child(arrive).into_any_element()
+}
+
+/// The line an answered card leaves: a check (an x for Deny), what you
+/// said ("Allowed once: cargo bench · by you") and when, on the right.
+fn answer_line(verdict: Verdict, info: &PermInfo, blocks: &[Block], t: &Theme) -> AnyElement {
+    let denied = verdict == Verdict::Denied;
+    let word = match verdict {
+        Verdict::Denied => "Denied",
+        Verdict::AllowedAlways => "Always allowed",
+        _ => "Allowed once",
+    };
+    let call = info.row.and_then(|r| match blocks.get(r) {
+        Some(Block::Tool(c)) => Some(c),
+        _ => None,
+    });
+    // What it was, as briefly as it is known: the rule's command
+    // (`Bash(cargo bench:*)` is "cargo bench"), a command's first words, a
+    // file's name.
+    let what: String = info
+        .offer
+        .as_deref()
+        .and_then(|r| r.strip_prefix("Bash(")?.strip_suffix(":*)").map(str::to_string))
+        .or_else(|| {
+            call.map(|c| match c.kind {
+                ToolKind::Bash => c.target.split_whitespace().take(2).collect::<Vec<_>>().join(" "),
+                _ => c.target.rsplit(['/', '\\']).next().unwrap_or_default().to_string(),
+            })
+        })
+        .filter(|w| !w.is_empty())
+        .unwrap_or_else(|| "the request".into());
+    let when = info.at.map(|at| {
+        chrono::DateTime::<chrono::Local>::from(at)
+            .format("%-H:%M")
+            .to_string()
+    });
+    div()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(t.space.sm)
+                .min_h(t.size.quiet_line)
+                .text_size(t.text.body_sm)
+                .text_color(t.colors.text_muted)
+                .child(icon(
+                    if denied { "icons/x.svg" } else { "icons/check.svg" },
+                    t.size.icon_sm,
+                    t.colors.text_muted,
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(t.space.xs)
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(format!("{word}:"))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(t.colors.text_strong)
+                                .truncate()
+                                .child(what),
+                        )
+                        .child(format!("· {}", decider(info))),
+                )
+                .child(div().flex_1())
+                .children(when.map(|w| {
+                    div()
+                        .flex_none()
+                        .font_family(t.font_mono.clone())
+                        .text_size(t.size.text_tiny)
+                        .text_color(t.colors.text_subtle)
+                        .child(w)
+                })),
+        )
+        // What you told KodAct to do instead, in your words.
+        .children(info.note.as_ref().map(|n| {
+            div()
+                .ml(t.size.icon_sm + t.space.sm)
+                .mb(t.space.xs)
+                .pl(t.space.sm)
+                .border_l_2()
+                .border_color(t.colors.border)
+                .text_size(t.text.body_sm)
+                .text_color(t.colors.text_body)
+                .child(n.clone())
+        }))
+        .into_any_element()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn permission_card(
+    title: &SharedString,
+    detail: &SharedString,
+    verdict: Verdict,
+    info: &PermInfo,
+    blocks: &[Block],
+    b: usize,
+    // Note its height for the fold (off while it is folding).
+    measured: bool,
     cx: &ItemContext,
     t: &Theme,
 ) -> AnyElement {
@@ -2940,20 +3108,15 @@ fn permission(
         .gap(t.space.sm)
         .px(t.space.lg)
         .pt(t.space.md)
-        .pb(t.space.sm)
-        // It waits on you (Signal): the accent's breathing dot, then what
-        // it would do, in the accent.
-        .child(needs_dot(
-            SharedString::from(format!("perm-breathe-{}-{}-{b}", cx.chat, cx.index)),
-            t,
-        ))
+        // It waits on you: a shield, then what it asks, in the accent.
+        .child(icon("icons/shield.svg", t.size.icon_xs, t.extra.accent))
         .child(
             div()
                 .flex_none()
                 .font_weight(FontWeight::MEDIUM)
-                .text_size(t.text.body_sm)
+                .text_size(t.text.caption)
                 .text_color(t.extra.accent)
-                .child(verb),
+                .child(format!("Permission · {verb}")),
         )
         .children(target.map(|path| {
             div()
@@ -3055,21 +3218,33 @@ fn permission(
                 .into_any_element()
         })
     } else {
+        // A command reads on one line as it would be typed: it scrolls
+        // sideways when long, and never wraps.
         command.map(|cmd| {
             div()
                 .id(id("command"))
-                .max_h(px(240.))
-                .overflow_y_scroll()
-                .when(cmd.lines().count() > 10, super::hold_wheel)
+                .overflow_x_scroll()
                 .bg(t.extra.inset)
                 .px(t.space.md)
                 .py(t.space.sm)
                 .flex()
-                .gap(t.space.sm)
+                .flex_col()
                 .font_family(t.font_mono.clone())
-                .text_size(t.text.body_sm)
-                .child(div().flex_none().text_color(t.colors.text_subtle).child("$"))
-                .child(div().min_w_0().child(super::markdown::code_text(&cmd, "sh", t)))
+                .text_size(t.size.text_small)
+                .text_color(t.colors.text_strong)
+                .whitespace_nowrap()
+                .children(cmd.lines().enumerate().map(|(i, l)| {
+                    div()
+                        .flex()
+                        .flex_none()
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_color(t.colors.text_subtle)
+                                .child(if i == 0 { "$ " } else { "  " }),
+                        )
+                        .child(l.to_string())
+                }))
                 .into_any_element()
         })
     };
@@ -3080,8 +3255,56 @@ fn permission(
             .rounded(t.radius.button)
             .overflow_hidden()
             .bg(t.extra.inset)
+            .border_1()
+            .border_color(t.colors.border)
             .child(body)
             .into_any_element()
+    });
+    // The ask in words, as the loudest line on the card: what the call says
+    // it is for (its description), when that is not the command itself.
+    let shown = call.map(|c| c.target.as_ref());
+    // Only the call's own words: the CLI's reason stays the quiet line below.
+    let ask = call
+        .and_then(|c| c.note.clone())
+        .filter(|q| !is_js && !is_plan && Some(q.as_ref()) != shown && !q.trim().is_empty())
+        .map(|q| {
+            let q = q.trim().to_string();
+            div()
+                .px(t.space.lg)
+                .pt(t.space.xs)
+                .pb(t.space.sm)
+                .text_size(t.size.chat_text)
+                .line_height(px(22.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.colors.text_strong)
+                .child(q)
+        });
+    // Facts the app can tell for certain, never guessed: where it runs and
+    // in which folder.
+    let fact = |path: &'static str, text: String| {
+        div()
+            .flex()
+            .items_center()
+            .gap(t.space.xs + px(2.))
+            .child(icon(path, t.size.icon_xs, t.colors.text_subtle))
+            .child(text)
+    };
+    let facts = (!is_plan && !is_js && call.is_some()).then(|| {
+        let host = match &cx.place {
+            Some((label, glyph)) => fact(glyph, format!("Runs on {label}")),
+            None => fact("icons/laptop.svg", "Runs on this computer".into()),
+        };
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_x(t.space.md)
+            .gap_y(t.space.xs)
+            .px(t.space.lg)
+            .pt(t.space.sm)
+            .text_size(t.size.text_small)
+            .text_color(t.colors.text_muted)
+            .child(host)
+            .children(cx.root.as_ref().map(|r| fact("icons/folder.svg", format!("In {}", short_path(r)))))
     });
     let more = diff
         .filter(|_| !is_plan)
@@ -3176,7 +3399,7 @@ fn permission(
                 .py(t.space.md)
                 .border_t_1()
                 .border_color(t.colors.border)
-                .bg(t.extra.inset)
+                .bg(t.extra.perm_bar)
                 // A plan: start on it (edits automatically, or each one
                 // asked), or keep planning; as KodAct for VS Code has it.
                 .when(is_plan, |d| {
@@ -3223,7 +3446,9 @@ fn permission(
         );
     // A lifted card that waits on you (Signal): a rose edge and a soft halo
     // of the accent's wash round it, its one accent button.
-    div()
+    let key = format!("perm-{}-{}-{b}", cx.chat, cx.index);
+    let card = div()
+        .relative()
         .flex()
         .flex_col()
         .overflow_hidden()
@@ -3232,24 +3457,56 @@ fn permission(
         .border_color(t.waiting_edge())
         .rounded(t.radius.card)
         .shadow(t.waiting_lift())
+        .when(measured, |d| d.child(super::motion::measure(key.clone())))
         .child(header)
+        .children(ask)
         .children(subject)
         .children(more)
+        .children(facts)
         .child(footer)
-        .child(actions)
-        .into_any_element()
+        .child(actions);
+    // Arriving (once, when it is first drawn): it rises 8px and fades in
+    // while the rose ring draws in from 12px out to its 4px (280ms, out).
+    let arrive = super::motion::played(t.size.panel_in_ms);
+    match super::motion::first_seen(&key, arrive) {
+        Some(at) if measured && !super::motion::reduced_motion() => {
+            let gone = (at.elapsed().as_millis() as u64).min(arrive);
+            let start = gone as f32 / arrive as f32;
+            let (edge, wash, mut lift) = (t.waiting_edge(), t.extra.accent_soft, t.waiting_lift());
+            let ring = lift.pop();
+            card.with_animation(
+                gpui::ElementId::Name(format!("{key}-in").into()),
+                Animation::new(Duration::from_millis((arrive - gone).max(1))),
+                move |d, k| {
+                    let e = super::motion::ease_out(start + (1. - start) * k);
+                    let mut shadows = lift.clone();
+                    shadows.extend(ring.clone().map(|mut r| {
+                        r.spread_radius = px(12. - 8. * e);
+                        r.color = wash.opacity(wash.a * e);
+                        r
+                    }));
+                    d.opacity(e)
+                        .top(px(8. * (1. - e)))
+                        .border_color(edge.opacity(edge.a * e))
+                        .shadow(shadows)
+                },
+            )
+            .into_any_element()
+        }
+        _ => card.into_any_element(),
+    }
 }
 
-/// "waiting · 0:42": how long the ask has waited, counting on while it does.
+/// "42s": how long the ask has waited, counting on while it does.
 fn waiting_clock(since: std::time::SystemTime, id: SharedString, t: &Theme) -> AnyElement {
     let words = move || {
         let secs = since.elapsed().map_or(0, |d| d.as_secs());
-        format!("waiting · {}:{:02}", secs / 60, secs % 60)
+        super::chat_view::elapsed(secs)
     };
     div()
         .flex_none()
         .font_family(t.font_mono.clone())
-        .text_size(t.text.caption)
+        .text_size(t.size.text_tiny)
         .text_color(t.colors.text_subtle)
         .with_animation(
             id,
@@ -3257,26 +3514,6 @@ fn waiting_clock(since: std::time::SystemTime, id: SharedString, t: &Theme) -> A
             move |d, _| d.child(words()),
         )
         .into_any_element()
-}
-
-/// The accent's breathing dot: something waits on your answer.
-fn needs_dot(id: SharedString, t: &Theme) -> AnyElement {
-    let dot = div()
-        .flex_none()
-        .size(px(7.))
-        .rounded_full()
-        .bg(t.extra.accent);
-    if super::motion::reduced_motion() {
-        return dot.into_any_element();
-    }
-    dot.with_animation(
-        id,
-        Animation::new(Duration::from_millis(1600))
-            .repeat()
-            .with_easing(gpui::ease_in_out),
-        |d, k| d.opacity(0.45 + 0.55 * (1. - (k * 2. - 1.).abs())),
-    )
-    .into_any_element()
 }
 
 /// A path as the card's header shows it: its last three parts (the file
@@ -3299,9 +3536,10 @@ fn is_bare_path(s: &str) -> bool {
 
 /// A waiting change shows this many lines until you open all of it.
 const ASK_FOLD: usize = 4;
-/// The keys that answer a waiting tool from an empty composer: allow,
-/// always allow, deny (`composer.rs`, `workspace.rs`).
-pub const ASK_KEYS: (&str, &str, &str) = ("Enter", "Shift Enter", "Esc");
+/// The keys that answer a waiting tool while you are not typing: allow
+/// once, always allow, deny (bound in `main.rs`). From an empty composer
+/// Enter, Shift Enter and Esc answer too.
+pub const ASK_KEYS: (&str, &str, &str) = ("Y", "A", "N");
 
 /// Where a change's first hunk ends: the first unchanged row after a
 /// changed one, if more follows it.
@@ -3515,15 +3753,25 @@ mod tests {
             "Edit",
             &serde_json::json!({ "file_path": "src/main.rs" }),
         ));
+        // A rule's answer never had a card: it rides on the call's row.
         let mut ok = ask("Edit a file", Verdict::AllowedAlways);
         if let Block::Permission { info, .. } = &mut ok {
             info.row = Some(0);
+            info.by = crate::state::Decider::Rule("Edit".into());
         }
-        let blocks = [call, ok, ask("Edit a file", Verdict::Allowed)];
+        let blocks = [call.clone(), ok, ask("Edit a file", Verdict::Allowed)];
         assert_eq!(super::answer_for(&blocks, 0), Some(1));
         assert!(super::folded_answer(&blocks, 1));
         // An answer with no row of its own stands alone.
         assert!(!super::folded_answer(&blocks, 2));
+        // Yours stands where its card was, as one line.
+        let mut mine = ask("Edit a file", Verdict::Allowed);
+        if let Block::Permission { info, .. } = &mut mine {
+            info.row = Some(0);
+        }
+        let blocks = [call, mine];
+        assert_eq!(super::answer_for(&blocks, 0), None);
+        assert!(!super::folded_answer(&blocks, 1));
     }
 
     #[test]

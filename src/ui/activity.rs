@@ -239,7 +239,6 @@ pub fn cooled(t: &crate::theme::Theme, size: f32) -> AnyElement {
 }
 
 /// The mark waiting on you: the gem still, in the accent.
-#[allow(dead_code)] // taken up by the permission phase
 pub fn waiting(t: &crate::theme::Theme, size: f32) -> AnyElement {
     still(Tones::of(t, t.extra.accent, t.colors.text_strong), size, REST)
 }

@@ -17,6 +17,7 @@ macro_rules! icons {
 
 icons!(
     "table",
+    "shield",
     "bold",
     "italic",
     "link",

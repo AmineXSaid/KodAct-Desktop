@@ -982,9 +982,20 @@ fn tokens(n: usize) -> String {
 }
 
 /// The working line while a permission or question waits on you: the mark
-/// at rest, "Waiting for you" in the accent, and what it waits for beside it
-/// in the quiet mono. Nothing here is heat; no work runs.
+/// still in the accent, "Waiting for you" in the accent, and for a
+/// permission the keys that answer it ("Y allow once · N deny"), else what
+/// it waits for in the quiet mono. Nothing here is heat; no work runs.
 fn waiting_line(t: &crate::theme::Theme, detail: Option<String>) -> gpui::AnyElement {
+    let permission = detail.as_deref().is_some_and(|d| d.starts_with("permission"));
+    let keys = |key: &'static str, what: &'static str| {
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(t.space.xs)
+            .child(super::kbd(t, key))
+            .child(what)
+    };
     div()
         .id("working-line")
         .w_full()
@@ -995,7 +1006,7 @@ fn waiting_line(t: &crate::theme::Theme, detail: Option<String>) -> gpui::AnyEle
         .min_h(px(24.))
         .mt(px(4.))
         .text_size(t.text.body_sm)
-        .child(super::activity::cooled(t, f32::from(t.size.icon_sm)))
+        .child(super::activity::waiting(t, f32::from(t.size.icon_sm)))
         .child(
             div()
                 .flex_none()
@@ -1003,7 +1014,20 @@ fn waiting_line(t: &crate::theme::Theme, detail: Option<String>) -> gpui::AnyEle
                 .text_color(t.extra.accent)
                 .child("Waiting for you"),
         )
-        .when_some(detail, |d, what| {
+        .when(permission, |d| {
+            d.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(t.space.xs)
+                    .text_size(t.text.caption)
+                    .text_color(t.colors.text_subtle)
+                    .child(keys("Y", "allow once"))
+                    .child("·")
+                    .child(keys("N", "deny")),
+            )
+        })
+        .when_some(detail.filter(|_| !permission), |d, what| {
             d.child(
                 div()
                     .min_w_0()

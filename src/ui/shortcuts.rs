@@ -88,6 +88,9 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
         "Stop the reply, or close what's open",
         "Conversation",
     ),
+    ("y", "Allow the waiting permission once", "Conversation"),
+    ("a", "Always allow what the permission asks", "Conversation"),
+    ("n", "Deny the waiting permission", "Conversation"),
     (
         "secondary-shift-x",
         "Stop every agent; the reply goes on",

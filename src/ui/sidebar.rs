@@ -582,9 +582,19 @@ impl Render for Sidebar {
                                     .flex_none()
                                     .group_hover("row", |st| st.invisible())
                                     .when(menu_open, |d| d.invisible())
-                                    .text_size(t.text.caption)
-                                    .text_color(t.colors.text_subtle)
-                                    .child(ago(minutes_since(c.updated))),
+                                    .font_family(t.font_mono.clone())
+                                    .text_size(t.size.key_text)
+                                    // While it waits on you, who it waits on:
+                                    // "you" for a permission, "asks" for a
+                                    // question, in the accent.
+                                    .map(|d| match crate::state::waiting_for(c) {
+                                        Some(asks) => d
+                                            .text_color(t.extra.accent)
+                                            .child(if asks { "asks" } else { "you" }),
+                                        None => d
+                                            .text_color(t.colors.text_subtle)
+                                            .child(ago(minutes_since(c.updated))),
+                                    }),
                             )
                             // At rest, a chat on another machine shows where,
                             // as Claude Code marks a cloud session.
@@ -1173,16 +1183,31 @@ pub fn status_mark(status: ChatStatus, id: usize, t: &crate::theme::Theme) -> gp
     let dot = || div().size(px(7.)).rounded(t.radius.pill);
     let inner: gpui::AnyElement = match status {
         ChatStatus::Working => super::activity::heat(t, 14., ("chat-working", id)),
-        ChatStatus::NeedsYou => dot()
-            .bg(t.extra.accent)
-            .with_animation(
-                ("chat-needs", id),
-                Animation::new(Duration::from_millis(1600))
-                    .repeat()
-                    .with_easing(gpui::ease_in_out),
-                |d, delta| d.opacity(0.45 + 0.55 * (1. - (delta * 2. - 1.).abs())),
-            )
-            .into_any_element(),
+        // Needs you: a rose dot with a slow ping, a ring growing off it from
+        // 0 to 6px and fading (1.8s, out). Still under reduced motion.
+        ChatStatus::NeedsYou if super::motion::reduced_motion() => {
+            dot().bg(t.extra.accent).into_any_element()
+        }
+        ChatStatus::NeedsYou => {
+            let ping = t.extra.accent.opacity(0.55);
+            dot()
+                .bg(t.extra.accent)
+                .with_animation(
+                    ("chat-needs", id),
+                    Animation::new(Duration::from_millis(super::motion::played(1800))).repeat(),
+                    move |d, k| {
+                        let k = super::motion::ease_out(k);
+                        d.shadow(vec![gpui::BoxShadow {
+                            color: ping.opacity(ping.a * (1. - k)),
+                            offset: gpui::point(px(0.), px(0.)),
+                            blur_radius: px(0.),
+                            spread_radius: px(6. * k),
+                            inset: false,
+                        }])
+                    },
+                )
+                .into_any_element()
+        }
         ChatStatus::Error => {
             icon("icons/triangle-alert.svg", t.size.icon_xs, t.extra.danger).into_any_element()
         }
