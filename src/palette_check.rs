@@ -109,23 +109,24 @@ fn surfaces_stack_like_paper_on_paper() {
     for (mode, t) in both() {
         let l = |c: Hsla| oklab(rgba(c)).0;
         if t.is_dark {
-            // Night is lit where you read from the dark up, as the mock sets
-            // it: the title bar deepest, the session below the sidebar (the
-            // darkest reading ground), and cards and raised ground a clear
-            // step above both.
-            assert!(l(t.extra.chrome) < l(t.extra.stage), "{mode}: chrome");
-            // The owner's rule: the sidebar and the side panel read clearly
-            // lighter than the chat, a step you can see.
+            // Night, the owner's rule: the chat is the darkest place you
+            // read; the sidebar a clear grey above it, the side panel a
+            // quieter step above it, the title bar between; cards lift off
+            // the grounds they sit on (the chat, the side panel), and
+            // raised ground (a selected row) off cards and the sidebar.
             assert!(
-                l(t.extra.pane) - l(t.extra.stage) >= 0.04,
+                l(t.extra.pane) - l(t.extra.stage) >= 0.08,
                 "{mode}: the sidebar is only {:.4} above the chat",
                 l(t.extra.pane) - l(t.extra.stage)
             );
-            assert!(l(t.extra.panel) - l(t.extra.stage) >= 0.04, "{mode}: side panel above the chat");
-            assert!(
-                l(t.colors.surface) - l(t.extra.pane) >= 0.02,
-                "{mode}: cards sit a clear step above the sidebar"
-            );
+            assert!(l(t.extra.panel) - l(t.extra.stage) >= 0.015, "{mode}: side panel above the chat");
+            assert!(l(t.extra.chrome) - l(t.extra.stage) >= 0.02, "{mode}: title bar above the chat");
+            for (name, ground) in [("chat", t.extra.stage), ("side panel", t.extra.panel)] {
+                assert!(
+                    l(t.colors.surface) - l(ground) >= 0.02,
+                    "{mode}: cards sit a clear step above the {name}"
+                );
+            }
             assert!(
                 l(t.extra.selected) - l(t.colors.surface) >= 0.02,
                 "{mode}: raised ground sits a clear step above cards"
