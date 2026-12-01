@@ -794,7 +794,7 @@ impl Render for Composer {
             self.model_presence
                 .frame(self.state.read(cx).picker_open.then_some(()), out, window);
         let s = self.state.read(cx);
-        let (busy, mode, picker_open) = (s.busy(), s.mode, s.picker_open);
+        let (busy, picker_open) = (s.busy(), s.picker_open);
         // While the chat works its box carries the heat along its edge; while
         // it waits on you nothing runs, so the edge is the accent's.
         let waiting = s.current.is_some_and(|c| s.waiting_on_you(c));
@@ -825,7 +825,6 @@ impl Render for Composer {
         // design chip only shows for a design chat.
         let started = s.chat().is_some_and(|c| !c.messages.is_empty());
         let is_design = s.design_setup().is_some();
-        let tint = super::mode_menu::tint(&t, mode);
         // The context meter: this conversation against the window of the
         // model picked now. Hidden when either isn't known.
         let profile = s.active_profile();
@@ -1316,11 +1315,9 @@ impl Render for Composer {
                             .border_1()
                             // As the mock's box: a hairline at rest and while
                             // it waits on you (the card says so), ember while
-                            // work runs. Only Bypass tints it: it skips every ask.
+                            // work runs. The mode chip names the mode.
                             .border_color(if working {
                                 t.extra.live.opacity(0.45)
-                            } else if mode == crate::modes::ModeId::Bypass {
-                                tint.map_or(t.extra.composer_edge, |c| c.opacity(0.55))
                             } else if focused {
                                 t.extra.border_strong
                             } else {
