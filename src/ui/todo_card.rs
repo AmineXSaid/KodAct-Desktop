@@ -102,29 +102,6 @@ impl TodoList {
             .filter(|t| t.state == TodoState::Done)
             .count()
     }
-
-    /// The task being worked on: the one in progress, else the first not
-    /// done. `None` once everything is done.
-    pub fn current(&self) -> Option<&Todo> {
-        self.items
-            .iter()
-            .find(|t| t.state == TodoState::Active)
-            .or_else(|| self.items.iter().find(|t| t.state != TodoState::Done))
-    }
-
-    /// What the live bar says: the current task, or how it ended.
-    pub fn summary(&self) -> String {
-        match self.current() {
-            Some(t) => t.text.clone(),
-            None if self.total() == 0 => "No tasks".to_string(),
-            None => format!("All {} tasks done", self.total()),
-        }
-    }
-
-    /// `X/Y`, as the bar shows it.
-    pub fn count(&self) -> String {
-        format!("{}/{}", self.done(), self.total())
-    }
 }
 
 /// What block `b` of a reply shows, if it is a `TodoWrite` call: the card,
@@ -155,7 +132,7 @@ pub fn mark(state: TodoState, hot: bool, key: SharedString, t: &Theme) -> AnyEle
     }
 }
 
-/// The card and its live bar for `list`; `key` names its animations.
+/// The card for `list`; `key` names its animations.
 pub fn render(
     list: &TodoList,
     hot: bool,
@@ -191,7 +168,13 @@ pub fn render(
                     .child(todo.text.clone()),
             )
     });
-    // Its name and how far it has come, over the list (Signal).
+    // Its name and how far it has come, over the list (Signal, live): the
+    // count is a quiet button that opens the Plan beside the chat. No live
+    // bar at the foot: "working" shows on the working line (SPEC §1), the
+    // task in progress by its mark.
+    let opener = state.clone();
+    let hover = t.colors.hover;
+    let strong = t.colors.text;
     let head = div()
         .flex()
         .items_center()
@@ -199,7 +182,27 @@ pub fn render(
         .font_weight(FontWeight::MEDIUM)
         .text_color(t.colors.text_subtle)
         .child(div().flex_1().child("Plan"))
-        .child(format!("{} / {}", list.done(), list.total()));
+        .child(
+            div()
+                .id(SharedString::from(format!("todo-count-{key}")))
+                .role(gpui::accesskit::Role::Button)
+                .aria_label(SharedString::from(format!(
+                    "{} of {} done. Open the plan",
+                    list.done(),
+                    list.total()
+                )))
+                .tab_index(0)
+                .px(t.space.xs)
+                .rounded(t.radius.small)
+                .font_family(t.font_mono.clone())
+                .font_weight(FontWeight::NORMAL)
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover).text_color(strong))
+                .on_click(move |_, _, cx| {
+                    opener.update(cx, |s, cx| s.show_panel(crate::state::PanelTab::Plan, cx));
+                })
+                .child(format!("{} of {}", list.done(), list.total())),
+        );
     let list_rows = div()
         .px(t.space.md)
         .pt(t.space.snug)
@@ -217,97 +220,6 @@ pub fn render(
             )
         })
         .children(rows);
-    let card = list_rows;
-
-    let all_done = list.total() > 0 && list.done() == list.total();
-    let hover = t.colors.hover;
-    let opener = state.clone();
-    // How far along, as a short bar in the heat (ink once all done).
-    const TRACK: f32 = 60.;
-    let part = if list.total() == 0 {
-        0.
-    } else {
-        list.done() as f32 / list.total() as f32
-    };
-    let progress = div()
-        .flex_none()
-        .w(px(TRACK))
-        .h(px(3.))
-        .rounded(t.radius.pill)
-        .bg(t.colors.border)
-        .child(
-            div()
-                .h_full()
-                .w(px(TRACK * part))
-                .rounded(t.radius.pill)
-                .bg(if all_done || !hot {
-                    t.colors.text_muted
-                } else {
-                    t.extra.live
-                }),
-        );
-    let bar = div()
-        .id(SharedString::from(format!("todo-bar-{key}")))
-        .role(gpui::accesskit::Role::Button)
-        .aria_label(SharedString::from(format!(
-            "{}, {} done. Open the plan",
-            list.summary(),
-            list.count()
-        )))
-        .tab_index(0)
-        .px(t.space.md)
-        .py(t.space.sm)
-        .border_t_1()
-        .border_color(t.colors.border)
-        .flex()
-        .items_center()
-        .gap(t.space.sm)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .on_click(move |_, _, cx| {
-            opener.update(cx, |s, cx| s.show_panel(crate::state::PanelTab::Plan, cx));
-        })
-        .child(if all_done {
-            icon("icons/circle-check.svg", t.size.icon_sm, t.colors.text_muted).into_any_element()
-        } else if !hot {
-            super::activity::cooled(t, f32::from(t.size.icon_sm))
-        } else {
-            super::activity::heat(
-                t,
-                f32::from(t.size.icon_sm),
-                SharedString::from(format!("todo-bar-heat-{key}")),
-            )
-        })
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .text_size(t.text.body_sm)
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(if all_done {
-                    t.colors.text_muted
-                } else {
-                    t.colors.text_strong
-                })
-                .child(list.summary()),
-        )
-        .child(progress)
-        .child(
-            div()
-                .flex_none()
-                .text_size(t.text.caption)
-                .text_color(t.colors.text_subtle)
-                .child(list.count()),
-        )
-        .child(icon(
-            "icons/chevron-right.svg",
-            t.size.icon_xs,
-            t.colors.text_subtle,
-        ));
-    // One card: the list, and its live bar along the foot (Signal).
     div()
         .rounded(t.radius.card)
         .border_1()
@@ -315,10 +227,7 @@ pub fn render(
         .bg(t.colors.surface)
         .shadow(vec![t.top_light()])
         .overflow_hidden()
-        .flex()
-        .flex_col()
-        .child(card)
-        .child(bar)
+        .child(list_rows)
         .into_any_element()
 }
 
@@ -349,7 +258,7 @@ mod tests {
     }
 
     #[test]
-    fn counts_x_of_y_and_finds_the_current_task() {
+    fn counts_what_is_done_of_the_whole_list() {
         let list = TodoList::from_call(&call(json!([
             {"content": "A", "status": "completed"},
             {"content": "B", "status": "completed"},
@@ -357,24 +266,7 @@ mod tests {
             {"content": "D", "status": "pending"}
         ])));
         assert_eq!((list.done(), list.total()), (2, 4));
-        assert_eq!(list.count(), "2/4");
-        assert_eq!(list.current().map(|t| t.text.as_str()), Some("C"));
-        assert_eq!(list.summary(), "C");
-
-        // Nothing in progress: the first not done is current.
-        let waiting = TodoList::from_call(&call(json!([
-            {"content": "A", "status": "completed"},
-            {"content": "B", "status": "pending"}
-        ])));
-        assert_eq!(waiting.current().map(|t| t.text.as_str()), Some("B"));
-
-        // All done: no current task, and the bar says so.
-        let finished = TodoList::from_call(&call(json!([
-            {"content": "A", "status": "completed"}
-        ])));
-        assert_eq!(finished.current(), None);
-        assert_eq!(finished.summary(), "All 1 tasks done");
-        assert_eq!(finished.count(), "1/1");
+        assert_eq!(list.items[2].state, TodoState::Active);
     }
 
     #[test]
@@ -408,7 +300,7 @@ mod tests {
             },
         ];
         let list = TodoList::latest(&messages);
-        assert_eq!(list.count(), "1/2");
+        assert_eq!((list.done(), list.total()), (1, 2));
         assert_eq!(list.items[0].text, "New");
         assert_eq!(TodoList::latest(&[]), TodoList::default());
     }

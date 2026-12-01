@@ -795,10 +795,6 @@ impl Render for Composer {
                 .frame(self.state.read(cx).picker_open.then_some(()), out, window);
         let s = self.state.read(cx);
         let (busy, picker_open) = (s.busy(), s.picker_open);
-        // While the chat works its box carries the heat along its edge; while
-        // it waits on you nothing runs, so the edge is the accent's.
-        let waiting = s.current.is_some_and(|c| s.waiting_on_you(c));
-        let working = busy && !waiting;
         let model_menu = model_frame.map(|(_, leaving)| {
             super::model_menu::render(
                 &t,
@@ -1314,12 +1310,10 @@ impl Render for Composer {
                             .flex_col()
                             .bg(t.extra.composer_bg)
                             .border_1()
-                            // As the mock's box: a hairline at rest and while
-                            // it waits on you (the card says so), ember while
-                            // work runs. The mode chip names the mode.
-                            .border_color(if working {
-                                t.extra.live.opacity(0.45)
-                            } else if focused {
+                            // A hairline, stronger while you type. Never
+                            // ember: "working" shows on the working line and
+                            // the sidebar row only (SPEC §1).
+                            .border_color(if focused {
                                 t.extra.border_strong
                             } else {
                                 t.extra.composer_edge

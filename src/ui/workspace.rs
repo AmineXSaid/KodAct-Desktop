@@ -1554,10 +1554,15 @@ impl Render for Workspace {
                                 .child(composer_hints(&t)),
                         ),
                 )
-                // This turn's tasks (Signal): a raised pill over the
-                // transcript's top-right corner, its list dropping from it.
+                // This turn's tasks, opt-in: the pill and its list show only
+                // when you ask for them (Show this turn's tasks, Ctrl Shift T).
+                // At rest nothing floats over the transcript: "working" shows
+                // on the working line and the sidebar row only (SPEC §1).
                 .children(
-                    super::tasks::render(&t, &self.state, window, bar.tasks, cx).map(|pill| {
+                    bar.tasks.and_then(|shown| {
+                        super::tasks::render(&t, &self.state, window, Some(shown), cx)
+                    })
+                    .map(|pill| {
                         div()
                             .absolute()
                             .top(t.space.md)

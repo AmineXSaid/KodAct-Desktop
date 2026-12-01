@@ -1025,7 +1025,7 @@ pub(super) fn approval_line(answer: &Block, cx: &ItemContext, t: &Theme) -> AnyE
 }
 
 /// `b` is a call whose question still waits on you.
-pub(super) fn awaits_you(blocks: &[Block], b: usize) -> bool {
+pub(crate) fn awaits_you(blocks: &[Block], b: usize) -> bool {
     blocks[b + 1..].iter().any(|blk| {
         matches!(blk, Block::Permission { verdict: Verdict::Pending, info, .. } if info.row == Some(b))
     })
@@ -1351,35 +1351,17 @@ pub(super) fn has_body(call: &ToolCall) -> bool {
 /// A change's size as two tinted chips, "+76" and "−90", as Claude Code
 /// shows it; a side with nothing to count is left out.
 pub(super) fn diff_counts(adds: usize, dels: usize, t: &Theme) -> gpui::Div {
-    let chip = |text: String, fg: gpui::Hsla, bg: gpui::Hsla| {
-        div()
-            .px(t.space.xs)
-            .rounded(t.radius.small)
-            .bg(bg)
-            .text_color(fg)
-            .child(text)
-    };
+    // Plain figures in the data face, as the mock sets a diffstat
+    // (`+48 −9`): the colour says which, no tint behind it.
     div()
         .flex()
         .flex_none()
         .items_center()
         .gap(t.space.xs)
         .font_family(t.font_mono.clone())
-        .text_size(t.text.caption)
-        .when(adds > 0, |d| {
-            d.child(chip(
-                format!("+{adds}"),
-                t.extra.success,
-                t.extra.success_tint,
-            ))
-        })
-        .when(dels > 0, |d| {
-            d.child(chip(
-                format!("−{dels}"),
-                t.extra.danger,
-                t.extra.danger_tint,
-            ))
-        })
+        .text_size(t.size.text_meta)
+        .when(adds > 0, |d| d.child(div().text_color(t.extra.success).child(format!("+{adds}"))))
+        .when(dels > 0, |d| d.child(div().text_color(t.extra.danger).child(format!("−{dels}"))))
 }
 
 /// The pictures calls returned, as thumbnails pushed to the end of their
@@ -1720,7 +1702,9 @@ pub(super) fn tool_header(
             _ if waiting => {
                 icon("icons/hand.svg", t.size.icon_xs, t.extra.accent).into_any_element()
             }
-            ToolStatus::Done => {
+            // Running: its own icon, as when done. The rail's ember dot and
+            // the working line say it is working (SPEC §1), not the row.
+            ToolStatus::Done | ToolStatus::Running => {
                 icon(call.kind.icon(), t.size.icon_xs, t.colors.text_muted).into_any_element()
             }
             ToolStatus::Failed => {
@@ -1846,7 +1830,6 @@ pub(super) fn tool_header(
                     .into_any_element()
             }
         }))
-        .when(adds + dels > 0, |d| d.child(diff_counts(adds, dels, t)))
         .when(has_body, |d| {
             d.child(icon(
                 if shown_open {
@@ -1862,8 +1845,12 @@ pub(super) fn tool_header(
             thumbs(call.images.iter(), t).filter(|_| !shown_open),
             |d, th| d.child(div().flex_1()).child(th),
         )
-        // How long it took, at the row's end (the mock's `.r`).
-        .when_some(call.took.map(took_words), |d, w| {
+        // At the row's end, on one right edge with its neighbours (the
+        // mock's `.r`): the change it made, else how long it took.
+        .when(adds + dels > 0, |d| {
+            d.child(div().flex_1()).child(diff_counts(adds, dels, t))
+        })
+        .when_some(call.took.map(took_words).filter(|_| adds + dels == 0), |d, w| {
             d.child(div().flex_1()).child(
                 div()
                     .flex_none()
@@ -1890,6 +1877,24 @@ pub(super) fn tool_header(
             ", collapsed"
         }
     );
+    // A step that has just landed: its label flashes to strong ink and cools
+    // back with its dot (MOTION.md), once.
+    let inner: AnyElement = match super::heat_rail::cooling_since(&key, t) {
+        Some(at) if call.status == ToolStatus::Done => {
+            let (from, to, start, left) = super::heat_rail::label_ink(at, t);
+            inner
+                .with_animation(
+                    gpui::ElementId::Name(format!("cool-ink-{key}").into()),
+                    gpui::Animation::new(std::time::Duration::from_millis(left)),
+                    move |d, k| {
+                        let k = super::motion::ease_out(start + (1. - start) * k);
+                        d.text_color(super::activity::blend(from, to, k))
+                    },
+                )
+                .into_any_element()
+        }
+        _ => inner.into_any_element(),
+    };
     let mut row =
         super::button::KeyRow::new(SharedString::from(format!("tool-{key}")), aria, inner).w_full();
     if has_body {

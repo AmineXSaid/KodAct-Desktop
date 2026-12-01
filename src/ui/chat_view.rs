@@ -7,9 +7,8 @@ use std::time::Duration;
 use std::time::Instant;
 
 use gpui::{
-    div, font, list, prelude::*, px, Animation, AnimationExt, Context, Entity, FollowMode,
-    FontWeight, IntoElement, ListAlignment, ListState, Render, SharedString, StyledText, Task,
-    TextRun, Window,
+    div, list, prelude::*, px, Animation, AnimationExt, Context, Entity, FollowMode,
+    FontWeight, IntoElement, ListAlignment, ListState, Render, SharedString, Task, Window,
 };
 
 use super::activity::Activity;
@@ -954,45 +953,6 @@ pub(super) fn elapsed(seconds: u64) -> String {
     }
 }
 
-/// The step's words with a light passing over them, as on Claude's own
-/// working line: the words rest in the muted ink, and a narrow band of
-/// light runs left to right, each letter catching it as it passes: white
-/// at night, a pale shine on paper.
-pub(super) fn shimmer(label: &str, sweep: f32, t: &crate::theme::Theme) -> StyledText {
-    let n = label.chars().count().max(1) as f32;
-    let base = t.colors.text_muted;
-    let strength = if t.is_dark { 1. } else { 0.6 };
-    let mut runs = vec![];
-    for (i, ch) in label.chars().enumerate() {
-        let x = (i as f32 + 0.5) / n;
-        let lift = (-((x - sweep) / 0.09).powi(2)).exp() * strength;
-        let mut f = font(t.font_sans.clone());
-        f.weight = FontWeight::MEDIUM;
-        runs.push(TextRun {
-            len: ch.len_utf8(),
-            font: f,
-            color: mix(base, gpui::white(), lift),
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        });
-    }
-    StyledText::new(label.to_string()).with_runs(runs)
-}
-
-/// `a` moved `k` (0..1) of the way to `b`, in RGB.
-fn mix(a: gpui::Hsla, b: gpui::Hsla, k: f32) -> gpui::Hsla {
-    let (a, b) = (a.to_rgb(), b.to_rgb());
-    let l = |x: f32, y: f32| x + (y - x) * k;
-    gpui::Rgba {
-        r: l(a.r, b.r),
-        g: l(a.g, b.g),
-        b: l(a.b, b.b),
-        a: l(a.a, b.a),
-    }
-    .into()
-}
-
 /// About how many tokens the reply in progress has written: its words,
 /// thoughts and what its calls returned, at four characters a token (the
 /// engine reports the true count when the turn ends).
@@ -1059,9 +1019,9 @@ fn waiting_line(t: &crate::theme::Theme, detail: Option<String>) -> gpui::AnyEle
         .into_any_element()
 }
 
-/// KodAct's working line, as Claude Code's: the ember mark (`activity.rs`),
-/// the step in words with a light sweeping across them, then for how long
-/// and about how much it has written.
+/// KodAct's working line: the ember mark (`activity.rs`), the step in bold
+/// words, then for how long and about how much it has written. The mark
+/// alone moves: the words hold still so they can be read.
 fn working_line(
     t: &crate::theme::Theme,
     activity: Activity,
@@ -1070,7 +1030,6 @@ fn working_line(
     since: Instant,
     written: usize,
 ) -> gpui::AnyElement {
-    let theme = t.clone();
     let text = label.to_string();
     div()
         .id("working-line")
@@ -1095,11 +1054,8 @@ fn working_line(
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .font_weight(FontWeight::MEDIUM)
-                .with_animation(
-                    SharedString::from(format!("working-{label}")),
-                    Animation::new(Duration::from_millis(2200)).repeat(),
-                    move |d, delta| d.child(shimmer(&text, -0.3 + delta * 1.6, &theme)),
-                ),
+                .text_color(t.colors.text_strong)
+                .child(text),
         )
         .child(
             div()

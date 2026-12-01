@@ -495,48 +495,47 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
         Some(c) if crate::state::is_agent_tool(&c.target) && agents_running > 0 => {
             super::agent_roster::Counts { running: agents_running, ..roster }.run_line()
         }
-        Some(c) => step_label(c),
+        // A live run names its kinds of work ("Editing, testing"); the step
+        // itself is on the rail, and the working line says what runs now.
+        Some(c) => live_words(&all).unwrap_or_else(|| step_label(c)),
         None if only_agents => roster.run_line(),
         // The newest run at work says what it is doing, not what it did.
         None if newest => live_words(&all).unwrap_or_else(|| words.clone()),
         None => words.clone(),
     };
-    let header_icon: AnyElement = if let Some(c) = live_step {
-        if crate::state::is_agent_tool(&c.target) {
-            super::activity::heat(
-                t,
-                f32::from(t.size.icon_xs),
-                format!("work-turn-{chat}-{msg}-{start}"),
-            )
-        } else {
-            super::tasks::status_icon(
-                ToolStatus::Running,
-                t,
-                format!("work-spin-{chat}-{msg}-{start}").into(),
-            )
+    // The chevron leads, and turns a quarter when the group opens (200ms,
+    // out). No status mark: "working" shows on the working line and the
+    // sidebar row only (SPEC §1); a failure or a stop has its count chip.
+    use gpui::AnimationExt as _;
+    let chevron: AnyElement = {
+        let key = format!("wg-chev-{chat}-{msg}-{start}");
+        let to = if open { 0.25 } else { 0. };
+        let base = icon("icons/chevron-right.svg", t.size.icon_xs, t.colors.text_subtle);
+        match super::motion::changed_at(&key, open as u64, t.motion_ms) {
+            Some(_) if !super::motion::reduced_motion() => {
+                let from = 0.25 - to;
+                base.with_animation(
+                    SharedString::from(format!("{key}-{open}")),
+                    gpui::Animation::new(std::time::Duration::from_millis(super::motion::played(
+                        t.motion_ms,
+                    )))
+                    .with_easing(gpui::ease_out_quint()),
+                    move |s, k| {
+                        s.with_transformation(gpui::Transformation::rotate(gpui::percentage(
+                            from + (to - from) * k,
+                        )))
+                    },
+                )
+                .into_any_element()
+            }
+            _ => base
+                .with_transformation(gpui::Transformation::rotate(gpui::percentage(to)))
+                .into_any_element(),
         }
-    } else if failed > 0 {
-        div()
-            .size(t.size.icon_xs)
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(div().size(px(6.)).rounded(px(3.)).bg(t.extra.danger))
-            .into_any_element()
-    } else if stopped > 0 || all.iter().any(|c| stalled_agent(c, &cx.agents)) {
-        div()
-            .size(t.size.icon_xs)
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(div().size(px(6.)).rounded(px(3.)).bg(t.extra.warning))
-            .into_any_element()
-    } else {
-        // Crisp vector check stroke in muted ink: never a pixelated filled white disc.
-        icon("icons/check.svg", t.size.icon_xs, t.colors.text_subtle).into_any_element()
     };
+    // Its size on the right in the data face: the change it made, else how
+    // long it took.
+    let took: u64 = all.iter().filter_map(|c| c.took).map(|d| d.as_secs()).sum();
 
     let header_inner = div()
         .flex()
@@ -547,7 +546,7 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
         .text_size(t.text.body_sm)
         .text_color(t.colors.text_muted)
         .hover(move |s| s.text_color(strong))
-        .child(header_icon)
+        .child(chevron)
         .child(
             // The summary keeps its words; the paths after it give way first
             // ("Looked at 4 images, ran a com…" lost them to the paths).
@@ -558,11 +557,8 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
-                .font_weight(if live_step.is_some() {
-                    gpui::FontWeight::MEDIUM
-                } else {
-                    gpui::FontWeight::NORMAL
-                })
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(t.colors.text)
                 .child(header_title.clone()),
         )
         .when_some(touched, |d, paths| {
@@ -605,18 +601,17 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                     .child(format!("{stopped} stopped")),
             )
         })
-        .when(adds + dels > 0 && live_step.is_none(), |d| {
-            d.child(message::diff_counts(adds, dels, t))
+        .when(adds + dels > 0, |d| d.child(message::diff_counts(adds, dels, t)))
+        .when(adds + dels == 0 && took > 0 && !live, |d| {
+            d.child(
+                div()
+                    .flex_none()
+                    .font_family(t.font_mono.clone())
+                    .text_size(t.size.text_meta)
+                    .text_color(t.colors.text_subtle)
+                    .child(super::chat_view::elapsed(took)),
+            )
         })
-        .child(icon(
-            if open {
-                "icons/chevron-down.svg"
-            } else {
-                "icons/chevron-right.svg"
-            },
-            t.size.icon_xs,
-            t.colors.text_subtle,
-        ))
         .when_some(pictures.filter(|_| !open), |d, th| {
             d.child(div().flex_1()).child(th)
         });
@@ -679,16 +674,27 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
     });
 
     let grouped = group_steps(blocks, &shown);
-    let mut step_rows: Vec<(super::heat_rail::Node, usize, AnyElement)> = Vec::new();
+    // Each step's node, and when it landed while it cools: a step is noted
+    // under its own key, so one that lands and joins a run of done steps
+    // ("Read 4 files") still cools on that row.
+    let node_of = |i: usize| match &blocks[i] {
+        Block::Tool(c) if c.status == ToolStatus::Running && message::awaits_you(blocks, i) => {
+            super::heat_rail::Node::Waiting
+        }
+        Block::Tool(c) => super::heat_rail::Node::of(c.status),
+        _ => super::heat_rail::Node::Done,
+    };
+    let landed_of = |i: usize| super::heat_rail::landed(&format!("{chat}-{msg}-{i}"), node_of(i), t);
+    let mut step_rows: Vec<(super::heat_rail::Node, usize, Option<std::time::Instant>, AnyElement)> =
+        Vec::new();
     for entry in grouped {
         match entry {
             GroupedStep::Single(i) => {
+                // Noted before the row draws, so its label cools from the
+                // first frame too.
+                let landed = landed_of(i);
                 if let Some(el) = render_step_row(blocks, i, cx, t) {
-                    let node = match &blocks[i] {
-                        Block::Tool(c) => super::heat_rail::Node::of(c.status),
-                        _ => super::heat_rail::Node::Done,
-                    };
-                    step_rows.push((node, i, el));
+                    step_rows.push((node_of(i), i, landed, el));
                 }
             }
             GroupedStep::Group { kind, indices } => {
@@ -806,7 +812,8 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                         )
                     })
                     .into_any_element();
-                step_rows.push((super::heat_rail::Node::Done, first_i, el));
+                let landed = indices.iter().filter_map(|&i| landed_of(i)).max();
+                step_rows.push((super::heat_rail::Node::Done, first_i, landed, el));
             }
         }
     }
@@ -818,14 +825,27 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
             // Steps hang on the bare rail: no box round them.
             .mt(t.space.xs)
             .relative()
-            .when(live, |d| {
-                d.child(super::heat_rail::live_line(
-                    t.space.sm,
-                    SharedString::from(format!("rail-line-{chat}-{msg}")),
-                    t,
-                ))
+            .children({
+                // The group's glow: live while it runs, then cooling off the
+                // line once it ends (`landed` remembers it was live).
+                let node = if live {
+                    super::heat_rail::Node::Working
+                } else {
+                    super::heat_rail::Node::Done
+                };
+                let ending = super::heat_rail::landed(&format!("group-{chat}-{msg}-{start}"), node, t);
+                (live || ending.is_some())
+                    .then(|| {
+                        super::heat_rail::live_line(
+                            t.space.sm,
+                            ending,
+                            SharedString::from(format!("rail-line-{chat}-{msg}")),
+                            t,
+                        )
+                    })
+                    .flatten()
             })
-            .children(step_rows.into_iter().enumerate().map(|(n, (node, i, row))| {
+            .children(step_rows.into_iter().enumerate().map(|(n, (node, i, landed, row))| {
                 div()
                     .flex()
                     .pl(t.space.sm)
@@ -834,7 +854,8 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                         n == 0,
                         n + 1 == count,
                         live,
-                        SharedString::from(format!("rail-{chat}-{msg}-{i}")),
+                        landed,
+                        &format!("{chat}-{msg}-{i}"),
                         t,
                     ))
                     .child(
