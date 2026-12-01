@@ -55,7 +55,7 @@ pub struct Node {
 }
 
 /// The hub's width, and where the node column starts.
-const HUB_W: f32 = 78.;
+const HUB_W: f32 = 96.;
 const HUB_H: f32 = 34.;
 const GAP: f32 = 14.;
 /// One node's row, and the space between rows.
