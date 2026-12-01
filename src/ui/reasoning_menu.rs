@@ -229,7 +229,10 @@ pub fn menu(
         )
         .child(rows)
         .child(div().mx(px(12.)).mt(px(4.)).h(px(1.)).bg(t.colors.border))
-        .child(check_again);
+        .child(check_again)
+        // How long it may think, whatever the level: the budget.
+        .child(div().mx(px(12.)).mt(px(4.)).h(px(1.)).bg(t.colors.border))
+        .child(div().px(px(12.)).py(px(8.)).child(super::session_panel::thinking(t, state, s)));
     // Above its chip, its right edge on the chip's: the chip sits at the
     // composer's right, beside the model's.
     div().absolute().top_0().right_0().child(

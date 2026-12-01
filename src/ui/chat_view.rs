@@ -387,10 +387,42 @@ fn waiting_on(c: &Chat) -> Option<String> {
             line.to_string()
         }
     };
+    // What it is about: the command's first two words, the file's name, or
+    // the page's host; never the why.
+    let what = info.row.and_then(|r| match blocks.get(r) {
+        Some(Block::Tool(call)) => Some(match call.kind {
+            ToolKind::Bash => call
+                .target
+                .split_whitespace()
+                .take(2)
+                .collect::<Vec<_>>()
+                .join(" "),
+            ToolKind::Edit | ToolKind::Write | ToolKind::Read => call
+                .target
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or_default()
+                .to_string(),
+            ToolKind::Web => call
+                .target
+                .split("://")
+                .nth(1)
+                .unwrap_or(&call.target)
+                .split('/')
+                .next()
+                .unwrap_or_default()
+                .to_string(),
+            _ => String::new(),
+        }),
+        _ => None,
+    });
     Some(match info.questions.first() {
         Some(q) => format!("question · {}", clip(&q.text)),
-        None if !detail.trim().is_empty() => format!("permission · {}", clip(detail)),
-        None => format!("permission · {}", clip(title)),
+        None => match what.filter(|w| !w.is_empty()) {
+            Some(w) => format!("permission · {}", clip(&w)),
+            None if !detail.trim().is_empty() => format!("permission · {}", clip(detail)),
+            None => format!("permission · {}", clip(title)),
+        },
     })
 }
 
@@ -415,7 +447,7 @@ fn headline(c: &Chat, about: Option<&str>) -> Option<String> {
                     .items
                     .into_iter()
                     .find(|x| x.state == super::todo_card::TodoState::Active)
-                    .map(|x| x.text),
+                    .map(|x| x.doing.unwrap_or(x.text)),
             ),
             _ => None,
         }),
@@ -679,7 +711,7 @@ impl Render for ChatView {
                         },
                         place: s
                             .chat_remote(chat.id)
-                            .map(|r| (r.target.label().into(), r.target.icon())),
+                            .map(|r| (r.target.short().into(), r.target.icon())),
                         thumbs: s.card_thumbs.clone(),
                         pages: s.card_pages.clone(),
                         drawn: s.card_drawn.clone(),

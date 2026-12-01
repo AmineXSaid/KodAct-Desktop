@@ -868,17 +868,17 @@ impl Render for Composer {
             let s = self.state.read(cx);
             s.chat().and_then(|c| {
                 let list = s.queued.get(&c.id).filter(|q| !q.is_empty())?;
-                let collapsed = s.ui_toggles.contains("queued-collapsed");
-                Some(super::queued::render(
-                    &t, &state, c.id, list, collapsed, has_goal,
-                ))
+                Some(super::queued::render(&t, &state, c.id, list, has_goal))
             })
         };
         let goal = {
             let s = self.state.read(cx);
             s.current
                 .and_then(|c| s.goals.get(&c))
-                .map(|g| super::goal_bar::render(&t, &state, g, s.busy()))
+                .map(|g| {
+                    let waiting = s.current.is_some_and(|c| s.waiting_on_you(c));
+                    super::goal_bar::render(&t, &state, g, s.busy(), waiting)
+                })
         };
         // The list opens at the word being completed: where the caret was
         // when its sign was typed (the input's last layout), kept while the
@@ -971,7 +971,6 @@ impl Render for Composer {
             .min_w_0()
             .flex_shrink(1.)
             .aria_label(SharedString::from(format!("Model: {model_name}")))
-            .child(icon("icons/model.svg", t.size.icon_sm, t.colors.text_muted))
             .when(!self.narrow, |d| {
                 d.child(
                     div()
@@ -1315,16 +1314,17 @@ impl Render for Composer {
                             .flex_col()
                             .bg(t.extra.composer_bg)
                             .border_1()
+                            // As the mock's box: a hairline at rest and while
+                            // it waits on you (the card says so), ember while
+                            // work runs. Only Bypass tints it: it skips every ask.
                             .border_color(if working {
                                 t.extra.live.opacity(0.45)
-                            } else if busy && waiting {
-                                t.extra.accent.opacity(0.45)
+                            } else if mode == crate::modes::ModeId::Bypass {
+                                tint.map_or(t.extra.composer_edge, |c| c.opacity(0.55))
+                            } else if focused {
+                                t.extra.border_strong
                             } else {
-                                tint.map(|c| c.opacity(0.55)).unwrap_or(if focused {
-                                    t.extra.border_strong
-                                } else {
-                                    t.extra.composer_edge
-                                })
+                                t.extra.composer_edge
                             })
                             .rounded(t.size.composer_radius)
                             .shadow(t.elevation_grain())

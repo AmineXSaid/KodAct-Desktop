@@ -73,7 +73,11 @@ pub fn trigger(
 ) -> impl IntoElement {
     let s = state.read(cx);
     let (mode, open) = (s.mode, s.modes_open);
-    let fg = tint(t, mode).unwrap_or(t.colors.text);
+    // Muted ink as the mock's chip; the louder modes keep their tint.
+    let fg = match mode {
+        ModeId::AcceptEdits | ModeId::Manual | ModeId::DontAsk => t.colors.text_muted,
+        _ => tint(t, mode).unwrap_or(t.colors.text_muted),
+    };
     let state = state.clone();
     super::button::selector(t, "mode-trigger", open)
         .aria_label("Permission mode")
@@ -87,7 +91,6 @@ pub fn trigger(
                 .text_ellipsis()
                 .child(mode.label()),
         )
-        .child(super::button::chevron(t, open))
         // Not over its own open menu.
         .when(!open, |d| {
             let tip: SharedString = format!(

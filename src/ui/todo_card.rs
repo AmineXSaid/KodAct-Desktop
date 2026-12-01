@@ -28,6 +28,9 @@ pub enum TodoState {
 pub struct Todo {
     pub state: TodoState,
     pub text: String,
+    /// What the task is called while it is being done ("Running the tests"),
+    /// when the model gave it (`activeForm`).
+    pub doing: Option<String>,
 }
 
 /// One version of the list.
@@ -58,10 +61,16 @@ impl TodoList {
                 } else {
                     (TodoState::Pending, line)
                 };
+                // The backend keeps the working form after a unit separator.
+                let (text, doing) = match text.split_once('\u{1f}') {
+                    Some((t, d)) => (t, Some(d.trim().to_string()).filter(|d| !d.is_empty())),
+                    None => (text, None),
+                };
                 let text = text.trim();
                 (!text.is_empty()).then(|| Todo {
                     state,
                     text: text.to_string(),
+                    doing,
                 })
             })
             .collect();
@@ -332,9 +341,9 @@ mod tests {
         assert_eq!(
             list.items,
             vec![
-                Todo { state: TodoState::Done, text: "Read the budget sheet".into() },
-                Todo { state: TodoState::Active, text: "Update and recalculate".into() },
-                Todo { state: TodoState::Pending, text: "Write the memo".into() },
+                Todo { state: TodoState::Done, text: "Read the budget sheet".into(), doing: None },
+                Todo { state: TodoState::Active, text: "Update and recalculate".into(), doing: None },
+                Todo { state: TodoState::Pending, text: "Write the memo".into(), doing: None },
             ]
         );
     }

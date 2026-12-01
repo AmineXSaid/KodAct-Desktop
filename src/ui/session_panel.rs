@@ -21,13 +21,15 @@
 use gpui::{div, prelude::*, px, relative, AnyElement, Entity, FontWeight, Hsla, SharedString};
 
 use super::icon;
-use crate::context::{short, ContextUsage};
+use crate::context::ContextUsage;
 use crate::state::{AppState, Block, Message, ToolKind, ToolStatus};
 use crate::theme::Theme;
 
 /// A file the chat changed, with its first change in the transcript.
 struct Changed {
     name: SharedString,
+    /// As the card lists it: the folder and the name ("ui/markdown.rs").
+    label: SharedString,
     adds: usize,
     dels: usize,
     at: (usize, usize),
@@ -67,9 +69,12 @@ fn changes(messages: &[Message]) -> Vec<Changed> {
                         .next()
                         .unwrap_or(&c.target)
                         .to_string();
+                    let parts: Vec<&str> = c.target.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
+                    let label = parts[parts.len().saturating_sub(2)..].join("/");
                     out.push((
                         c.target.clone(),
                         Changed {
+                            label: label.into(),
                             name: name.into(),
                             adds,
                             dels,
@@ -151,22 +156,27 @@ fn used(messages: &[Message]) -> Used {
 
 /// The colour a part of the context takes in the bar and its legend.
 fn part_colour(name: &str, t: &Theme) -> Hsla {
+    // As the mock's bar: system quiet, tools blue, memory violet, the
+    // conversation in body ink.
     match name {
-        "Messages" => t.colors.sky,
-        "System prompt" => t.colors.marigold,
-        "Built-in tools" => t.extra.success,
-        "MCP tools" => t.extra.accent,
+        "Messages" => t.colors.text,
+        n if n.starts_with("System") => t.colors.text_subtle,
+        n if n.contains("tools") || n.starts_with("Tools") => t.extra.ctx_tools,
+        n if n.starts_with("Memory") => t.extra.ctx_memory,
         "Skills" => t.extra.skill,
-        "Memory files" => t.extra.memory,
         _ => t.colors.text_muted,
     }
 }
 
-fn pct(n: u64, of: u64) -> String {
-    if of == 0 {
-        return "-".into();
+/// Tokens as the card reads them: "8.1k", "122k".
+fn kilo(n: u64) -> String {
+    if n >= 100_000 {
+        format!("{}k", (n + 500) / 1000)
+    } else if n >= 1_000 {
+        format!("{:.1}k", n as f64 / 1e3)
+    } else {
+        n.to_string()
     }
-    format!("{:.1}%", n as f64 * 100. / of as f64)
 }
 
 /// A card: its name and a chevron (a click folds it), then its body.
@@ -176,6 +186,8 @@ fn card(
     (glyph, name): (&'static str, &'static str),
     gist: Option<String>,
     folded: bool,
+    // Something at the header's end that says the card in a glance (counts).
+    trail: Option<AnyElement>,
     body: AnyElement,
 ) -> AnyElement {
     let hover = t.colors.hover;
@@ -221,7 +233,8 @@ fn card(
                 // its body says it.
                 .child(div().flex_1())
                 // (The Environment card says where it runs open or folded.)
-                .children(gist.filter(|_| folded || name == "Environment").map(|g| {
+                .children(trail)
+                .children(gist.filter(|_| folded || matches!(name, "Environment" | "Context" | "Used in this chat")).map(|g| {
                     div()
                         .min_w_0()
                         .overflow_hidden()
@@ -249,51 +262,6 @@ fn card(
             d.child(div().px(t.space.md).pb(t.space.md).child(body))
         })
         .into_any_element()
-}
-
-/// A row: an icon in a fixed slot, the words, and something at its end.
-fn row(
-    t: &Theme,
-    glyph: &'static str,
-    words: impl Into<SharedString>,
-    end: Option<AnyElement>,
-) -> gpui::Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(t.space.sm)
-        .min_h(t.size.menu_row)
-        .text_size(t.text.body_sm)
-        .text_color(t.colors.text)
-        .child(icon(glyph, t.size.icon_sm, t.colors.text_muted))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .child(words.into()),
-        )
-        .children(end)
-}
-
-/// A small icon button at a row's end.
-fn end_button(
-    t: &Theme,
-    id: impl Into<gpui::ElementId>,
-    glyph: &'static str,
-    tip: &'static str,
-) -> gpui::Stateful<gpui::Div> {
-    let hover = t.colors.hover;
-    div()
-        .id(id)
-        .p(px(3.))
-        .rounded(t.radius.small)
-        .cursor_pointer()
-        .hover(move |d| d.bg(hover))
-        .tooltip(move |w, cx| gpui::component::tooltip::Tooltip::new(tip).build(w, cx))
-        .child(icon(glyph, t.size.icon_sm, t.colors.text_muted))
 }
 
 /// The Environment card's body, as a key-value grid: where the agent runs,
@@ -341,7 +309,7 @@ fn environment(
             .child(words)
             .into_any_element()
     };
-    let runs_on = s.chat_remote(chat).map_or("This computer".to_string(), |r| r.target.label());
+    let runs_on = s.chat_remote(chat).map_or("This computer".to_string(), |r| r.target.dotted());
     let folder_tip: SharedString = match folder {
         Some(p) => format!("{} · move the chat to another project", p.name).into(),
         None => "Move the chat to another project".into(),
@@ -458,7 +426,7 @@ pub const BUDGETS: [(Option<u32>, &str); 5] = [
 
 /// How long the model may think before it answers: KodAct CLI's
 /// `set_max_thinking_tokens`, for every chat from its next request.
-fn thinking(t: &Theme, state: &Entity<AppState>, s: &AppState) -> AnyElement {
+pub(super) fn thinking(t: &Theme, state: &Entity<AppState>, s: &AppState) -> AnyElement {
     let mut seg = super::button::Segmented::new("session-thinking", "Thinking budget");
     for (tokens, label) in BUDGETS {
         let st = state.clone();
@@ -551,7 +519,11 @@ fn used_card(
     }
     if shell_runs > 0 {
         // Where its commands run: the remote's name, or this computer.
-        let place = s.chat_remote(c.id).map(|r| r.target.label());
+        let place = s.chat_remote(c.id).map(|r| match r.target {
+            crate::remote::Target::Wsl(_) => "wsl",
+            crate::remote::Target::Ssh(_) => "ssh",
+            crate::remote::Target::Container { .. } => "container",
+        });
         nodes.push(Node {
             kind: Kind::Shell,
             name: match &place {
@@ -666,90 +638,8 @@ fn used_card(
         .into_any_element()
 }
 
-/// The gist of what a chat used: "2 skills · 1 server · 3 agents".
-fn used_gist(u: &Used, agents: usize) -> Option<String> {
-    let part = |n: usize, one: &str, many: &str| match n {
-        0 => None,
-        1 => Some(format!("1 {one}")),
-        n => Some(format!("{n} {many}")),
-    };
-    let parts: Vec<String> = [
-        part(u.skills.len(), "skill", "skills"),
-        part(u.mcp.len(), "server", "servers"),
-        part(agents, "agent", "agents"),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    (!parts.is_empty()).then(|| parts.join(" · "))
-}
-
-/// The chat's MCP servers, as its KodAct CLI reports them: each one's
-/// state and tools, and a restart for one that failed.
-fn mcp(
-    t: &Theme,
-    state: &Entity<AppState>,
-    servers: Option<&Vec<crate::backend::McpServer>>,
-) -> AnyElement {
-    let Some(servers) = servers.filter(|s| !s.is_empty()) else {
-        return div()
-            .text_size(t.text.body_sm)
-            .text_color(t.colors.text_muted)
-            .child(match servers {
-                Some(_) => "No MCP servers in this chat. Add one in Settings → MCP servers.",
-                None => "KodAct reports its MCP servers once the chat is running.",
-            })
-            .into_any_element();
-    };
-    let mut list = div().flex().flex_col();
-    for (i, srv) in servers.iter().enumerate() {
-        let (glyph, words) = match srv.status.as_str() {
-            "connected" => (
-                "icons/circle-check.svg",
-                format!(
-                    "{}: {} tool{}",
-                    srv.name,
-                    srv.tools,
-                    if srv.tools == 1 { "" } else { "s" }
-                ),
-            ),
-            "failed" => (
-                "icons/circle-x.svg",
-                format!(
-                    "{}: failed{}",
-                    srv.name,
-                    srv.error
-                        .as_deref()
-                        .map(|e| format!(", {e}"))
-                        .unwrap_or_default()
-                ),
-            ),
-            "disabled" => ("icons/circle-slash.svg", format!("{}: off", srv.name)),
-            _ => ("icons/clock.svg", format!("{}: starting", srv.name)),
-        };
-        let restart = (srv.status != "connected").then(|| {
-            let (st, name) = (state.clone(), srv.name.clone());
-            end_button(
-                t,
-                SharedString::from(format!("session-mcp-restart-{i}")),
-                "icons/refresh-cw.svg",
-                "Start it again",
-            )
-            .on_click(move |_, _, cx| {
-                let name = name.clone();
-                st.update(cx, |s, cx| s.mcp_reconnect(name, cx))
-            })
-            .into_any_element()
-        });
-        list = list.child(row(t, glyph, words, restart));
-    }
-    list.into_any_element()
-}
-
-fn context(t: &Theme, state: &Entity<AppState>, s: &AppState, u: &ContextUsage) -> AnyElement {
+fn context(t: &Theme, u: &ContextUsage) -> AnyElement {
     let window = u.window.max(1);
-    let used = u.used();
-    let hover = t.colors.hover;
     // The bar: each part in its colour, the compaction buffer quieter, the
     // free space the track itself.
     let mut parts: Vec<(Hsla, u64)> = u
@@ -805,7 +695,7 @@ fn context(t: &Theme, state: &Entity<AppState>, s: &AppState, u: &ContextUsage) 
                     .justify_end()
                     .text_size(t.text.caption)
                     .text_color(t.colors.text_muted)
-                    .child(short(n)),
+                    .child(kilo(n)),
             )
             .child(
                 div()
@@ -820,101 +710,13 @@ fn context(t: &Theme, state: &Entity<AppState>, s: &AppState, u: &ContextUsage) 
                     } else {
                         t.colors.text
                     })
-                    .child(pct(n, window)),
+                    .child(format!("{:.0}%", n as f64 * 100. / window as f64)),
             )
-    };
-    // The lists behind the parts, each opened by a click.
-    let list = |key: &'static str, label: &'static str, rows: &[(String, u64)]| {
-        let open = s.session_folded.contains(&key);
-        let st = state.clone();
-        div()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .id(SharedString::from(format!("session-list-{key}")))
-                    .flex()
-                    .items_center()
-                    .gap(t.space.xs)
-                    .min_h(px(22.))
-                    .px(px(2.))
-                    .rounded(t.radius.button)
-                    .cursor_pointer()
-                    .hover(move |d| d.bg(hover))
-                    .text_size(t.text.body_sm)
-                    .text_color(t.colors.text_muted)
-                    .child(icon(
-                        if open {
-                            "icons/chevron-down.svg"
-                        } else {
-                            "icons/chevron-right.svg"
-                        },
-                        t.size.icon_xs,
-                        t.colors.text_subtle,
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(label),
-                    )
-                    .child(
-                        div()
-                            .text_size(t.text.caption)
-                            .child(rows.len().to_string()),
-                    )
-                    .on_click(move |_, _, cx| st.update(cx, |s, cx| s.fold_session_card(key, cx))),
-            )
-            .when(open, |d| {
-                d.children(rows.iter().map(|(name, n)| {
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(t.space.sm)
-                        .min_h(px(20.))
-                        .pl(t.space.lg)
-                        .text_size(t.text.caption)
-                        .text_color(t.colors.text_muted)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .font_family(t.font_mono.clone())
-                                .child(name.clone()),
-                        )
-                        .child(short(*n))
-                }))
-            })
     };
     div()
         .flex()
         .flex_col()
         .gap(t.space.sm)
-        .child(
-            div()
-                .flex()
-                .items_baseline()
-                .justify_between()
-                .child(
-                    div()
-                        .text_size(t.text.body_sm)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(t.colors.text_strong)
-                        .child(format!("{} used", pct(used, window).replace(".0%", "%"))),
-                )
-                .child(
-                    div()
-                        .text_size(t.text.caption)
-                        .text_color(t.colors.text_muted)
-                        .child(format!("{} / {}", short(used), short(u.window))),
-                ),
-        )
         .child(bar)
         .child(
             div()
@@ -933,33 +735,12 @@ fn context(t: &Theme, state: &Entity<AppState>, s: &AppState, u: &ContextUsage) 
                         true,
                     ))
                 })
-                .child(legend(t.colors.border, "Free space".into(), u.free(), true)),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .pt(t.space.xs)
-                .border_t_1()
-                .border_color(t.colors.border)
-                .when(!u.tools.is_empty(), |d| {
-                    d.child(list("list:tools", "Tools", &u.tools))
-                })
-                .when(!u.memory_files.is_empty(), |d| {
-                    d.child(list("list:memory", "Memory files", &u.memory_files))
-                })
-                .when(!u.skills.is_empty(), |d| {
-                    d.child(list("list:skills", "Skills", &u.skills))
-                }),
         )
         .into_any_element()
 }
 
 fn changed(t: &Theme, state: &Entity<AppState>, files: &[Changed], pr: bool) -> AnyElement {
     let hover = t.colors.hover;
-    let (adds, dels) = files
-        .iter()
-        .fold((0, 0), |(a, d), f| (a + f.adds, d + f.dels));
     if files.is_empty() {
         return div()
             .text_size(t.text.body_sm)
@@ -971,33 +752,6 @@ fn changed(t: &Theme, state: &Entity<AppState>, files: &[Changed], pr: bool) -> 
         .flex()
         .flex_col()
         .gap(px(2.))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(t.space.sm)
-                .min_h(t.size.menu_row)
-                .child(icon("icons/file-code.svg", t.size.icon_sm, t.colors.text_muted))
-                .child(super::message::diff_counts(adds, dels, t))
-                .child(div().flex_1())
-                .when(pr, |d| {
-                    let st = state.clone();
-                    d.child(
-                        super::button::Button::secondary("session-pr", "Create PR")
-                            .compact()
-                            .on_click(move |_, _, cx| {
-                                st.update(cx, |s, cx| {
-                                    s.send(
-                                        "Commit these changes on a new branch, push it, and open a pull request \
-                                         with gh: a clear title, and a summary of what changed and why."
-                                            .into(),
-                                        cx,
-                                    )
-                                })
-                            }),
-                    )
-                }),
-        )
         .children(files.iter().enumerate().map(|(i, f)| {
             let (st, (m, b)) = (state.clone(), f.at);
             div()
@@ -1025,12 +779,32 @@ fn changed(t: &Theme, state: &Entity<AppState>, files: &[Changed], pr: bool) -> 
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        .child(f.name.clone()),
+                        .child(f.label.clone()),
                 )
                 .child(super::message::diff_counts(f.adds, f.dels, t))
                 // To where it changed, in the conversation.
                 .on_click(move |_, _, cx| st.update(cx, |s, cx| s.jump_to_block(m, b, cx)))
         }))
+        // Create PR, across the card's foot, once the work is done.
+        .when(pr, |d| {
+            let st = state.clone();
+            d.child(
+                div().pt(t.space.sm).child(
+                    super::button::Button::secondary("session-pr", "Create PR")
+                        .with_icon("icons/git-pull-request.svg")
+                        .on_click(move |_, _, cx| {
+                            st.update(cx, |s, cx| {
+                                s.send(
+                                    "Commit these changes on a new branch, push it, and open a pull request \
+                                     with gh: a clear title, and a summary of what changed and why."
+                                        .into(),
+                                    cx,
+                                )
+                            })
+                        }),
+                ),
+            )
+        })
         .into_any_element()
 }
 
@@ -1055,8 +829,6 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
         .map(|r| r.len())
         .filter(|n| *n > 0)
         .unwrap_or(did.agents.len());
-    let servers = s.mcp_servers.get(&chat);
-    let mcp_empty = servers.map_or(true, |v| v.is_empty());
     let context_empty = usage.is_none();
     // What the wiring would show: the model, the shell, servers, skills, agents.
     let ran_shell = c.messages.iter().any(|m| match m {
@@ -1070,6 +842,12 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
         && did.mcp.is_empty()
         && did.skills.is_empty()
         && agents == 0;
+    // What the wiring draws: the model, the shell, each server, skill and agent.
+    let nodes = usize::from(s.active_profile().is_some())
+        + usize::from(ran_shell)
+        + did.mcp.len()
+        + did.skills.len()
+        + agents;
     let changes_empty = files.is_empty();
     let none_yet = |empty: bool, gist: Option<String>| {
         if empty {
@@ -1078,18 +856,6 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
             gist
         }
     };
-    let servers_gist = servers.filter(|v| !v.is_empty()).map(|v| {
-        let up = v.iter().filter(|m| m.status == "connected").count();
-        if up == v.len() {
-            format!("{up} up")
-        } else {
-            format!("{up} of {} up", v.len())
-        }
-    });
-    let thinking_gist = BUDGETS
-        .iter()
-        .find(|(b, _)| *b == s.thinking_budget)
-        .map(|(_, l)| l.to_string());
     let v = super::variant();
     let cards = div()
         .flex()
@@ -1099,11 +865,9 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
             t,
             state,
             ("icons/cpu.svg", "Environment"),
-            Some(
-                s.chat_remote(chat)
-                    .map_or("This computer".to_string(), |r| r.target.label()),
-            ),
+            Some(s.chat_remote(chat).map_or("This computer".to_string(), |r| r.target.short())),
             folded("Environment", false),
+            None,
             environment(t, state, s, chat, c.project),
         ))
         .child(card(
@@ -1112,11 +876,12 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
             ("icons/gauge.svg", "Context"),
             none_yet(
                 context_empty,
-                usage.map(|u| format!("{} used", pct(u.used(), u.window))),
+                usage.map(|u| format!("{} / {}", kilo(u.used()), kilo(u.window))),
             ),
             folded("Context", context_empty),
+            None,
             match usage {
-                Some(u) => context(t, state, s, u),
+                Some(u) => context(t, u),
                 None => div()
                     .text_size(t.text.body_sm)
                     .text_color(t.colors.text_muted)
@@ -1127,39 +892,25 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
         .child(card(
             t,
             state,
-            ("icons/lightbulb.svg", "Thinking"),
-            thinking_gist,
-            folded("Thinking", false),
-            thinking(t, state, s),
-        ))
-        .child(card(
-            t,
-            state,
-            ("icons/server.svg", "MCP servers"),
-            none_yet(mcp_empty, servers_gist),
-            folded("MCP servers", mcp_empty),
-            mcp(t, state, servers),
-        ))
-        .child(card(
-            t,
-            state,
             ("icons/layers.svg", "Used in this chat"),
-            none_yet(used_empty, used_gist(&did, agents)),
+            none_yet(used_empty, Some(nodes.to_string())),
             folded("Used in this chat", used_empty),
+            None,
             used_card(t, state, s, c, &did, runs),
         ))
         .child(card(
             t,
             state,
             ("icons/file-pen.svg", "Changes"),
-            none_yet(
-                changes_empty,
-                (!files.is_empty()).then(|| {
-                    format!("{} file{}", files.len(), if files.len() == 1 { "" } else { "s" })
-                }),
-            ),
+            None,
             folded("Changes", changes_empty),
-            changed(t, state, &files, in_folder && !s.busy()),
+            (!files.is_empty()).then(|| {
+                let (adds, dels) = files
+                    .iter()
+                    .fold((0, 0), |(a, d), f| (a + f.adds, d + f.dels));
+                super::message::diff_counts(adds, dels, t).into_any_element()
+            }),
+            changed(t, state, &files, in_folder),
         ));
     div()
         .p(t.space.md)
@@ -1182,7 +933,7 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
 /// KodAct CLI has counted it for the chat.
 pub fn context_readout(s: &AppState, chat: usize) -> Option<String> {
     let u = s.context_usage.get(&chat)?;
-    Some(pct(u.used(), u.window).replace(".0%", "%"))
+    Some(format!("{:.0}%", u.used() as f64 * 100. / u.window.max(1) as f64))
 }
 
 #[cfg(test)]
@@ -1237,7 +988,5 @@ mod tests {
             ]
         );
         assert_eq!(u.agents, vec![("Find the parser".to_string(), 1)]);
-        assert_eq!(used_gist(&u, 1).as_deref(), Some("1 skill · 2 servers · 1 agent"));
-        assert_eq!(used_gist(&Used::default(), 0), None);
     }
 }

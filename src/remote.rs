@@ -82,6 +82,22 @@ impl Target {
         }
     }
 
+    /// The target as the Session card says where a chat runs: "WSL · Ubuntu-24.04".
+    pub fn dotted(&self) -> String {
+        self.label().replacen(": ", " · ", 1)
+    }
+
+    /// The same without the version, for a header: "WSL · Ubuntu".
+    pub fn short(&self) -> String {
+        let d = self.dotted();
+        match d.rsplit_once('-') {
+            Some((head, tail)) if tail.chars().all(|c| c.is_ascii_digit() || c == '.') => {
+                head.to_string()
+            }
+            _ => d,
+        }
+    }
+
     /// The icon that goes with it.
     pub fn icon(&self) -> &'static str {
         match self {

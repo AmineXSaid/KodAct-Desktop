@@ -7,7 +7,7 @@ use gpui::{
     div, prelude::*, px, AnyElement, Entity, SharedString,
     };
 
-use super::icon;
+use super::{icon, message};
 use crate::state::{AppState, Block, Message, ToolKind, ToolStatus};
 use crate::theme::{self, Theme};
 
@@ -21,6 +21,11 @@ pub struct Task {
     pub label: String,
     /// An agent you stopped (its status reads Declined, like a denial).
     pub stopped: bool,
+    /// Counted in the pill's steps: the calls that act or run (edits, writes,
+    /// commands, searches, sub-agents). Reads, skill loads, MCP lookups and
+    /// the task list only inform, and a command still waiting for your OK
+    /// has not run yet, so none of those count.
+    pub counts: bool,
 }
 
 /// The tasks of the newest turn, in order.
@@ -43,7 +48,13 @@ pub fn tasks(messages: &[Message]) -> Vec<Task> {
                         (Some(n), ToolKind::Other) => format!("{} · {n}", t.shown_target()),
                         _ => format!("{} {}", t.kind.verb(t.status), t.shown_target()),
                     };
+                    let counts = match t.kind {
+                        ToolKind::Read => false,
+                        ToolKind::Other => crate::state::is_agent_tool(&t.target),
+                        _ => true,
+                    } && !message::awaits_you(blocks, block);
                     out.push(Task {
+                        counts,
                         msg: i,
                         block,
                         kind: t.kind,
@@ -101,7 +112,7 @@ fn summary(
         let word = if waiting { "waiting" } else { "running" };
         return format!("{running} {word} · {all} {noun}");
     }
-    let done = all - failed - denied - stopped;
+    let done = all.saturating_sub(failed + denied + stopped);
     let mut parts = vec![];
     if done > 0 {
         parts.push(format!("{done} done"));
@@ -172,7 +183,14 @@ pub fn render(
         return None;
     }
     let waiting = working && s.current.is_some_and(|c| s.waiting_on_you(c));
-    let summary = summary(list.len(), running, waiting, failed, denied, stopped);
+    let summary = summary(
+        list.iter().filter(|t| t.counts).count(),
+        running,
+        waiting,
+        failed,
+        denied,
+        stopped,
+    );
     // A raised pill over the transcript's corner (Signal): the strike mark
     // while work runs, what the turn's tasks came to, and its list below.
     let raised = t.extra.selected;

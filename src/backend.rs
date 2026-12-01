@@ -1604,7 +1604,11 @@ pub fn tool_call(name: &str, input: &Value) -> ToolCall {
                         Some("in_progress") => "[~]",
                         _ => "[ ]",
                     };
-                    format!("{mark} {}", t["content"].as_str().unwrap_or_default())
+                    let doing = t["activeForm"]
+                        .as_str()
+                        .filter(|_| t["status"] == "in_progress")
+                        .map_or(String::new(), |d| format!("\u{1f}{d}"));
+                    format!("{mark} {}{doing}", t["content"].as_str().unwrap_or_default())
                 })
                 .collect();
             (
@@ -2042,7 +2046,8 @@ mod tests {
             Goal {
                 condition: "tests pass".into(),
                 status: GoalStatus::Working,
-                reason: None
+                reason: None,
+                checks: 0,
             }
         );
         let paused = goal(

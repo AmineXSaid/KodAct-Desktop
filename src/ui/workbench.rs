@@ -423,7 +423,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                     item(
                         PanelTab::Session,
                         "Session",
-                        "icons/panel-right.svg",
+                        "icons/rows-3.svg",
                         v.session_readout.clone(),
                         false,
                         "",
@@ -431,7 +431,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                     item(
                         PanelTab::Plan,
                         "Plan",
-                        "icons/route.svg",
+                        "icons/square-check.svg",
                         of(done, todos.len()),
                         false,
                         "1",
@@ -439,7 +439,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                     item(
                         PanelTab::Agents,
                         "Agents",
-                        "icons/boxes.svg",
+                        "icons/bot.svg",
                         of(v.agents.len() - running, v.agents.len()),
                         running > 0,
                         "2",
@@ -447,7 +447,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                     item(
                         PanelTab::Files,
                         "Files",
-                        "icons/folder.svg",
+                        "icons/file.svg",
                         (!files.is_empty()).then(|| files.len().to_string()),
                         false,
                         "3",

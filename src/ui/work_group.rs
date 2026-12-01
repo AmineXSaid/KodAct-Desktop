@@ -101,6 +101,29 @@ fn calls<'a>(
         .collect()
 }
 
+/// What a run at work is doing, in a few words: "Editing, testing".
+fn live_words(calls: &[&ToolCall]) -> Option<String> {
+    let mut parts: Vec<&str> = vec![];
+    for c in calls {
+        let word = match c.kind {
+            ToolKind::Edit | ToolKind::Write => "editing",
+            ToolKind::Bash if c.target.contains("test") => "testing",
+            ToolKind::Bash => "running",
+            ToolKind::Read => "reading",
+            ToolKind::Search => "searching",
+            ToolKind::Web | ToolKind::WebSearch => "browsing",
+            ToolKind::Other => continue,
+        };
+        if !parts.contains(&word) {
+            parts.push(word);
+        }
+    }
+    let text = parts.join(", ");
+    let mut chars = text.chars();
+    let first = chars.next()?;
+    Some(first.to_uppercase().collect::<String>() + chars.as_str())
+}
+
 /// The run in words: "Edited 6 files, read 3 files, ran 2 commands". Files
 /// count once however often they were touched; what failed or was skipped
 /// counts apart.
@@ -416,7 +439,15 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
     let calls = calls(blocks, &run, streaming);
     let all: Vec<&ToolCall> = calls.iter().map(|(_, c)| *c).collect();
     // Collapsed by default unless Detailed mode is active (or toggled open).
-    let open = cx.detailed != cx.open_groups.contains(&run.start);
+    // The newest run of a reply at work stays open while it works (and while
+    // only a card waiting on you follows it); a click folds it.
+    let newest = streaming
+        && blocks[run.end..].iter().all(|b| {
+            matches!(b, Block::Permission { .. })
+                || matches!(b, Block::Tool(c) if c.status == ToolStatus::Running)
+        });
+    let toggled = cx.open_groups.contains(&run.start);
+    let open = if newest { !toggled } else { cx.detailed != toggled };
     let failed = calls
         .iter()
         .filter(|(i, c)| c.status == ToolStatus::Failed && !message::recovered(blocks, *i))
@@ -466,6 +497,8 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
         }
         Some(c) => step_label(c),
         None if only_agents => roster.run_line(),
+        // The newest run at work says what it is doing, not what it did.
+        None if newest => live_words(&all).unwrap_or_else(|| words.clone()),
         None => words.clone(),
     };
     let header_icon: AnyElement = if let Some(c) = live_step {

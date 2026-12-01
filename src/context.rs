@@ -284,6 +284,7 @@ impl ContextUsage {
     }
 
     /// What is left, after the parts and the compaction buffer.
+    #[cfg(test)]
     pub fn free(&self) -> u64 {
         self.window
             .saturating_sub(self.total)

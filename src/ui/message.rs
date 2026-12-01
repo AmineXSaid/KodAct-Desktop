@@ -927,7 +927,14 @@ fn assistant_row(
         *b += files;
         return false;
     }
-    if denied_call(blocks, at) || folded_answer(blocks, at) || asked_call(blocks, at) {
+    // A command that waits on you has no row: its card shows it.
+    let waiting_command = matches!(&blocks[at], Block::Tool(c) if c.kind == ToolKind::Bash)
+        && awaits_you(blocks, at);
+    if denied_call(blocks, at)
+        || folded_answer(blocks, at)
+        || asked_call(blocks, at)
+        || waiting_command
+    {
         // A denied call never ran: its denial says all there is. An
         // allowed one shows once, its row carrying the answer.
         *b += 1;
@@ -1567,6 +1574,8 @@ pub(super) fn tool_outcome(call: &ToolCall) -> Option<String> {
                 ToolKind::Read if lines > 0 => {
                     Some(format!("{lines} line{}", if lines == 1 { "" } else { "s" }))
                 }
+                // A test run says what passed, as the runner sums it up.
+                ToolKind::Bash if test_passed(trimmed).is_some() => test_passed(trimmed),
                 ToolKind::Bash if lines > 0 => Some(format!(
                     "exit 0 · {lines} line{}",
                     if lines == 1 { "" } else { "s" }
@@ -3076,7 +3085,18 @@ fn permission(
                 })
                 .on_click(toggle(cx, b))
         });
-    let always = crate::state::always_label(info.offer.as_deref());
+    // "Always allow" and the rule it adds, in mono: `cargo bench *`.
+    let (always, always_rule) = match info.offer.as_deref() {
+        Some(rule) => {
+            let (tool, content) = rule.split_once('(').unwrap_or((rule, ""));
+            let content = content.trim_end_matches(')');
+            match (tool, content.strip_suffix(":*")) {
+                ("Bash", Some(c)) => ("Always allow".to_string(), Some(format!("{c} *"))),
+                _ => (crate::state::always_label(Some(rule)), None),
+            }
+        }
+        None => (crate::state::always_label(None), None),
+    };
     let always_tip = match (&info.offer, info.scope) {
         (Some(rule), Some(scope)) => format!("Adds the rule {rule}, {scope}."),
         (Some(rule), None) => format!("Adds the rule {rule}."),
@@ -3167,6 +3187,7 @@ fn permission(
                     .when(!info.every_time, |d| {
                         d.child(
                             Button::secondary(id("always"), always)
+                                .note(always_rule.unwrap_or_default())
                                 .hint(ASK_KEYS.1)
                                 .describe(always_tip)
                                 .tooltip(true)
@@ -3263,8 +3284,25 @@ const ASK_FOLD: usize = 4;
 /// always allow, deny (`composer.rs`, `workspace.rs`).
 pub const ASK_KEYS: (&str, &str, &str) = ("Enter", "Shift Enter", "Esc");
 
+/// "3 passed" from a test runner's summary ("test result: ok. 3 passed; …").
+fn test_passed(out: &str) -> Option<String> {
+    let line = out.lines().rev().find(|l| l.contains("test result:"))?;
+    let n = line
+        .split(|c: char| c == '.' || c == ';')
+        .map(str::trim)
+        .find_map(|p| p.strip_suffix(" passed"))?;
+    Some(format!("{n} passed"))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_test_run_says_what_passed() {
+        let out = "running 3 tests\ntest a ... ok\n\ntest result: ok. 3 passed; 0 failed; finished in 1.92s";
+        assert_eq!(super::test_passed(out).as_deref(), Some("3 passed"));
+        assert_eq!(super::test_passed("Compiling kodact"), None);
+    }
+
     #[test]
     fn a_change_starts_where_the_result_snippet_numbers_it() {
         use crate::state::{DiffKind, DiffLine};

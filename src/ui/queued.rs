@@ -1,8 +1,6 @@
-//! Docked panel above the composer holding messages sent while KodAct works.
-//!
-//! Styled after Antigravity's Queued Messages bar: header with queue count badge,
-//! `"Sends after agent finishes working"`, collapsible item list, attachment tiles,
-//! and inline **Send now**, **Edit**, and **Remove** actions.
+//! Docked rows above the composer holding messages sent while KodAct works:
+//! one slim row each, with its place in the queue, its words, "Sends after
+//! KodAct finishes", and **Send now**, **Edit** and **Remove**.
 
 use gpui::{div, img, prelude::*, px, AnyElement, Entity, FontWeight, ObjectFit, SharedString};
 
@@ -17,91 +15,19 @@ pub fn render(
     state: &Entity<AppState>,
     chat: usize,
     queued: &[Queued],
-    collapsed: bool,
     // Under the goal's tab: square at the top, so the two stack as one.
     under_tab: bool,
 ) -> AnyElement {
     if queued.is_empty() {
         return div().into_any_element();
     }
-    let collapse_state = state.clone();
-    let count = queued.len();
-    let hover = t.colors.hover;
-    let subtitle = if count == 1 {
-        "Sends after agent finishes working"
+    let subtitle = if queued.len() == 1 {
+        "Sends after KodAct finishes"
     } else {
-        "Send in order after agent finishes working"
+        "Send in order after KodAct finishes"
     };
-
-    let header = div()
-        .id("queued-dock-header")
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(t.space.sm)
-        .px(t.space.md)
-        .py(t.space.xs + px(2.))
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .on_click(move |_, _, app| {
-            collapse_state.update(app, |s, cx| {
-                s.toggle_ui("queued-collapsed".to_string(), Some(chat), cx)
-            });
-        })
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap(t.space.sm)
-                .child(
-                    div()
-                        .flex_none()
-                        .text_size(t.text.body_sm)
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.colors.text_strong)
-                        .child("Queued Messages"),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .min_w(px(18.))
-                        .h(px(18.))
-                        .px(px(5.))
-                        .rounded(t.radius.pill)
-                        .bg(t.colors.hover)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(t.text.caption)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(t.colors.text)
-                        .child(count.to_string()),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .text_size(t.text.caption)
-                        .text_color(t.colors.text_muted)
-                        .child(subtitle),
-                ),
-        )
-        .child(icon(
-            if collapsed {
-                "icons/chevron-down.svg"
-            } else {
-                "icons/chevron-up.svg"
-            },
-            t.size.icon_sm,
-            t.colors.text_subtle,
-        ));
-
     // A tray on the box's top edge (Signal), a step in from its sides and a
-    // shade under the box, open at its foot.
+    // shade under the box, open at its foot: a slim row per message.
     div()
         .flex_none()
         .mx(t.space.md)
@@ -111,19 +37,25 @@ pub fn render(
         .border_color(t.colors.border)
         .when(!under_tab, |d| d.rounded_t(t.radius.card))
         .overflow_hidden()
-        .child(header)
-        .when(!collapsed, |d| {
-            d.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .children(queued.iter().map(|q| row(t, state, chat, q))),
-            )
-        })
+        .flex()
+        .flex_col()
+        .children(
+            queued
+                .iter()
+                .enumerate()
+                .map(|(i, q)| row(t, state, chat, q, i + 1, subtitle)),
+        )
         .into_any_element()
 }
 
-fn row(t: &Theme, state: &Entity<AppState>, chat: usize, q: &Queued) -> AnyElement {
+fn row(
+    t: &Theme,
+    state: &Entity<AppState>,
+    chat: usize,
+    q: &Queued,
+    n: usize,
+    subtitle: &'static str,
+) -> AnyElement {
     let id = |name: &str| SharedString::from(format!("queued-{name}-{}", q.uuid));
     let (send_now, edit, remove) = (state.clone(), state.clone(), state.clone());
     let (uuid_send, uuid_edit, uuid_remove) = (q.uuid.clone(), q.uuid.clone(), q.uuid.clone());
@@ -135,17 +67,37 @@ fn row(t: &Theme, state: &Entity<AppState>, chat: usize, q: &Queued) -> AnyEleme
             if q.attachments.len() == 1 { "" } else { "s" }
         )
     } else {
-        text.to_string()
+        text.lines().next().unwrap_or_default().to_string()
     };
 
     div()
         .flex()
-        .items_start()
-        .gap(t.space.sm)
-        .px(t.space.md)
-        .py(t.space.sm)
-        .border_t_1()
-        .border_color(t.colors.border)
+        .items_center()
+        .gap(t.space.md)
+        .h(px(36.))
+        .pl(t.space.md)
+        .pr(t.space.sm)
+        .when(n > 1, |d| d.border_t_1().border_color(t.colors.border))
+        .text_size(t.text.body_sm)
+        .text_color(t.colors.text_muted)
+        // The place in the queue, as a small cap.
+        .child(
+            div()
+                .flex_none()
+                .size(px(18.))
+                .rounded(t.radius.small)
+                .bg(t.colors.surface)
+                .border_1()
+                .border_color(t.extra.border_strong)
+                .flex()
+                .items_center()
+                .justify_center()
+                .font_family(t.font_mono.clone())
+                .text_size(t.text.caption)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(t.colors.text_strong)
+                .child(n.to_string()),
+        )
         .when(!q.attachments.is_empty(), |d| {
             d.child(attachment_tiles(t, &q.attachments))
         })
@@ -153,11 +105,17 @@ fn row(t: &Theme, state: &Entity<AppState>, chat: usize, q: &Queued) -> AnyEleme
             div()
                 .flex_1()
                 .min_w_0()
-                .text_size(t.text.body_sm)
-                .line_height(gpui::relative(1.42))
-                .text_color(t.colors.text)
-                .line_clamp(3)
+                .truncate()
+                .text_color(t.colors.text_strong)
                 .child(preview_text),
+        )
+        .child(
+            div()
+                .flex_none()
+                .whitespace_nowrap()
+                .text_size(t.text.caption)
+                .text_color(t.colors.text_subtle)
+                .child(subtitle),
         )
         .child(
             div()
@@ -166,7 +124,7 @@ fn row(t: &Theme, state: &Entity<AppState>, chat: usize, q: &Queued) -> AnyEleme
                 .items_center()
                 .gap(px(2.))
                 .child(
-                    Button::icon(id("send"), "icons/arrow-right.svg", "Send now")
+                    Button::ghost(id("send"), "Send now")
                         .compact()
                         .on_click(move |_, _, app| {
                             send_now.update(app, |s, cx| {
@@ -175,7 +133,7 @@ fn row(t: &Theme, state: &Entity<AppState>, chat: usize, q: &Queued) -> AnyEleme
                         }),
                 )
                 .child(
-                    Button::icon(id("edit"), "icons/pencil.svg", "Edit")
+                    Button::ghost(id("edit"), "Edit")
                         .compact()
                         .on_click(move |_, window, app| {
                             edit.update(app, |s, cx| {
@@ -185,7 +143,7 @@ fn row(t: &Theme, state: &Entity<AppState>, chat: usize, q: &Queued) -> AnyEleme
                         }),
                 )
                 .child(
-                    Button::icon(id("remove"), "icons/trash.svg", "Remove")
+                    Button::icon(id("remove"), "icons/x.svg", "Remove")
                         .compact()
                         .on_click(move |_, _, app| {
                             remove.update(app, |s, cx| {

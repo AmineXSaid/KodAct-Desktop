@@ -333,6 +333,8 @@ pub struct Goal {
     pub status: GoalStatus,
     /// What the last check said: what is missing, or why it is met.
     pub reason: Option<String>,
+    /// How many checks have run, when KodAct says (0: not reported).
+    pub checks: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -368,6 +370,7 @@ impl Goal {
             condition,
             status,
             reason,
+            checks: 0,
         })
     }
 }
@@ -2032,7 +2035,7 @@ pub struct AppState {
     /// Their avatar (`avatars.rs`): chosen on the first-run screen, else one
     /// given at random and kept.
     pub avatar: SharedString,
-    avatar_saved: bool,
+    pub avatar_saved: bool,
     /// This launch began on the first-run screen.
     first_run: bool,
     /// The first-run screen is showing (also reopened to change the name).
@@ -2687,7 +2690,19 @@ impl AppState {
             project: first.name.clone(),
             project_dir,
             launch_dir: launch,
-            remote_ready: Default::default(),
+            // The demo's WSL folder counts as connected (nothing connects).
+            remote_ready: demo_mode()
+                .then(|| {
+                    let provisioned = crate::remote::Provisioned {
+                        forge: String::new(),
+                        plugin: String::new(),
+                    };
+                    std::collections::HashMap::from([(
+                        crate::remote::Target::Wsl("Ubuntu-24.04".into()),
+                        provisioned,
+                    )])
+                })
+                .unwrap_or_default(),
             remote_busy: None,
             remote_failed: None,
             remote_lost: None,
@@ -10889,16 +10904,6 @@ fix everything under 8, render it again to check, then tell me the scores before
         cx.notify();
     }
 
-    pub fn fold_session_card(&mut self, card: &'static str, cx: &mut Context<Self>) {
-        match self.session_folded.iter().position(|c| *c == card) {
-            Some(i) => {
-                self.session_folded.remove(i);
-            }
-            None => self.session_folded.push(card),
-        }
-        cx.notify();
-    }
-
     /// Record that a title/footer menu closed on mouse-down outside at `at`.
     pub fn dismiss_title_menu(
         &mut self,
@@ -13137,6 +13142,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                         condition,
                         status: GoalStatus::Working,
                         reason: Some("Not met yet: the change isn't tested.".into()),
+                        checks: 0,
                     },
                 );
             }
@@ -13149,6 +13155,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                     condition: "200-block chat scrolls at 120 fps on Windows".into(),
                     status: GoalStatus::Working,
                     reason: Some("Not met yet: the Windows CI job hasn't run.".into()),
+                    checks: 2,
                 },
             );
             self.queued.entry(id).or_default().push(Queued {
@@ -16018,7 +16025,10 @@ impl AppState {
                     .find(|b| matches!(b, Block::Tool(_)))
                 {
                     t.status = ToolStatus::Done;
-                    t.output = output.into();
+                    // A call that streamed its output keeps it.
+                    if !output.is_empty() || t.output.is_empty() {
+                        t.output = output.into();
+                    }
                     t.diff = diff;
                 }
             }
@@ -16068,6 +16078,28 @@ impl AppState {
             (Step::Context(tokens), _) => {
                 self.context_usage
                     .insert(chat, crate::context::ContextUsage::demo_scene(tokens));
+            }
+            (Step::Open, Some(blocks)) => {
+                if let Some(Block::Tool(t)) = blocks
+                    .iter_mut()
+                    .rev()
+                    .find(|b| matches!(b, Block::Tool(_)))
+                {
+                    t.open = true;
+                }
+            }
+            (Step::Backdate(id, secs), _) => {
+                let took = Duration::from_secs(secs);
+                if let Some(run) = self
+                    .agents
+                    .get_mut(&chat)
+                    .and_then(|runs| runs.iter_mut().find(|r| r.id == id))
+                {
+                    let end = run.ended.unwrap_or_else(std::time::Instant::now);
+                    if let Some(start) = end.checked_sub(took) {
+                        run.started = start;
+                    }
+                }
             }
             (Step::ShowSession, _) => {
                 if self.doc.is_none() && self.current == Some(chat) {
@@ -16249,6 +16281,10 @@ enum Step {
     Hold(u64),
     /// The side panel shows the Session tab again.
     ShowSession,
+    /// The last call's row opens, to show its change or its output.
+    Open,
+    /// The agent with this id is shown to have taken this many seconds.
+    Backdate(&'static str, u64),
 }
 
 impl Step {
@@ -16263,7 +16299,7 @@ impl Step {
             Step::Out(_) => 280,
             Step::Context(_) | Step::Headline(_) => 0,
             Step::Hold(ms) => *ms,
-            Step::ShowSession => 0,
+            Step::ShowSession | Step::Backdate(..) | Step::Open => 0,
             Step::Asked(..) => 450,
             Step::Use(..) => 500,
             Step::File(..) | Step::Remember(_) => 300,
@@ -16330,7 +16366,7 @@ fn demo_scroll_jank() -> Vec<Step> {
             "Read",
             json!({"file_path": "src/ui/markdown.rs"}),
             numbered(
-                211,
+                212,
                 &[
                     "    fn layout(&mut self, width: Pixels, cx: &mut App) -> Layout {",
                     "        if let Some(code) = self.code.as_ref() {",
@@ -16381,6 +16417,8 @@ fn demo_scroll_jank() -> Vec<Step> {
         agent("rt", "repro-test", "Write a test that scrolls 200 code blocks and fails over the frame budget."),
         finish("tf", "layout is 71% of each frame"),
         finish("rt", "fails today"),
+        Step::Backdate("tf", 58),
+        Step::Backdate("rt", 31),
         Step::ShowSession,
     ]);
     s.extend(words(
@@ -16390,6 +16428,16 @@ fn demo_scroll_jank() -> Vec<Step> {
     let rows = |prefix: &str, n: usize| (0..n).map(|i| format!("    {prefix} {i};")).collect::<Vec<_>>().join("\n");
     s.extend([
         Step::Use("Skill", json!({"skill": "rust-perf"}), String::new()),
+        Step::Use(
+            "mcp__github__get_workflow_run",
+            json!({"owner": "kodact", "repo": "kodact-desktop", "run_id": 4811}),
+            "Run 4811: the baseline job passed.".into(),
+        ),
+        Step::Use(
+            "Edit",
+            json!({"file_path": "src/ui/markdown.rs", "old_string": rows("old", 8), "new_string": rows("let cache", 46)}),
+            "The file was updated.".into(),
+        ),
         Step::Use(
             "Edit",
             json!({"file_path": "src/ui/chat_view.rs", "old_string": rows("old", 4), "new_string": rows("let row", 12)}),
@@ -16413,23 +16461,22 @@ fn demo_scroll_jank() -> Vec<Step> {
         ),
         Step::Context(84_400),
     ]);
-    // The change: its first rows as the mock shows them, the rest of its 48
-    // additions and 9 removals after.
-    let mut change = diff(&[
+    // The change the live group shows: the mock's three rows exactly.
+    let change = diff(&[
         (DiffKind::Del, "let lines = shape_code(&self.text, width, cx);"),
         (DiffKind::Add, "let key = (self.text_hash, width.round() as u32);"),
         (DiffKind::Add, "let lines = self.shaped.get_or_insert(key, || shape_code(&self.text, width, cx));"),
     ]);
-    change.extend((1..9).map(|i| DiffLine { kind: DiffKind::Del, text: format!("self.shaped_{i}.clear();").into() }));
-    change.extend((1..47).map(|i| DiffLine { kind: DiffKind::Add, text: format!("self.shaped_cache.note({i});").into() }));
     s.extend([
         Step::ToolStart(ToolKind::Edit, "src/ui/markdown.rs".into(), None),
         Step::ToolDone("The file was updated.".into(), change),
+        Step::Open,
         Step::ToolStart(
             ToolKind::Bash,
             "cargo test --test scroll_repro".into(),
-            Some("Run the repro".into()),
+            None,
         ),
+        Step::Open,
     ]);
     for line in [
         "   Compiling kodact v0.9.0 (/home/dev/src/kodact-desktop)",
@@ -16476,7 +16523,7 @@ fn demo_scroll_jank() -> Vec<Step> {
                 {"content": "Trace where frame time goes", "status": "completed"},
                 {"content": "Cache shaped code lines", "status": "completed"},
                 {"content": "Benchmark against the baseline", "status": "completed"},
-                {"content": "Run the Windows CI job", "status": "in_progress"}
+                {"content": "Run the Windows CI job", "status": "in_progress", "activeForm": "Watching Windows CI"}
             ]}),
             String::new(),
         ),

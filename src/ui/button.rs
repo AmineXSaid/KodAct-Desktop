@@ -153,6 +153,8 @@ pub struct Button {
     selected: bool,
     /// A key that does the same, after the label in its own colour, quieter.
     hint: Option<SharedString>,
+    /// Code after the label, in mono and quieter ("Always allow cargo bench *").
+    note: Option<SharedString>,
     /// An icon-only button as an outlined square, not a pill (the composer's +).
     outlined: bool,
     on_click: Option<OnClick>,
@@ -172,12 +174,18 @@ impl Button {
             loading: false,
             selected: false,
             hint: None,
+            note: None,
             outlined: false,
             on_click: None,
         }
     }
 
     /// Show the key that presses this button (`Enter`, `Esc`) after its label.
+    pub fn note(mut self, code: impl Into<SharedString>) -> Self {
+        self.note = Some(code.into());
+        self
+    }
+
     pub fn hint(mut self, key: impl Into<SharedString>) -> Self {
         self.hint = Some(key.into());
         self
@@ -400,6 +408,15 @@ impl RenderOnce for Button {
             .children(lead)
             .when_some(self.label, |d, l| {
                 d.child(div().min_w_0().whitespace_nowrap().text_ellipsis().child(l))
+            })
+            .when_some(self.note.filter(|n| !n.is_empty()), |d, code| {
+                d.child(
+                    div()
+                        .font_family(t.font_mono.clone())
+                        .text_size(t.text.caption)
+                        .opacity(0.7)
+                        .child(code),
+                )
             })
             // The key that presses it, a cap that takes the label's colour.
             .when_some(self.hint, |d, k| {

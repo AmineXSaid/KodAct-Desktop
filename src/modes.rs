@@ -122,7 +122,7 @@ impl ModeId {
     pub fn icon(self) -> &'static str {
         match self {
             ModeId::Manual => "icons/hand.svg",
-            ModeId::AcceptEdits => "icons/code-xml.svg",
+            ModeId::AcceptEdits => "icons/pencil.svg",
             ModeId::Auto => "icons/zap.svg",
             ModeId::Plan => "icons/scroll-text.svg",
             ModeId::Bypass => "icons/route.svg",

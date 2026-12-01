@@ -73,7 +73,9 @@ pub fn render(
                         t.size.icon_xs,
                         t.colors.text_muted,
                     ))
-                    .child(s.branch.clone()),
+                    .child(s.branch.clone())
+                    // How far it is from its upstream: "↑1".
+                    .children(drift(s)),
             )
         })
         .child(div().flex_1())
@@ -175,4 +177,18 @@ pub fn banner(s: &AppState, state: Entity<AppState>, t: &Theme) -> Option<AnyEle
             )
             .into_any_element(),
     )
+}
+
+/// "↑1 ↓2" for the current project's branch against its upstream, when the
+/// repository has been read; nothing when level.
+fn drift(s: &AppState) -> Option<String> {
+    let (_, repo) = s.repo.as_ref().filter(|(id, _)| *id == s.current_project)?;
+    let r = repo.as_ref().as_ref()?;
+    let d = [(r.ahead, "↑"), (r.behind, "↓")]
+        .iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, sign)| format!("{sign}{n}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!d.is_empty()).then_some(d)
 }

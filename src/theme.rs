@@ -658,6 +658,10 @@ pub struct ExtraColors {
     pub mode_bypass: Hsla, // Bypass permissions
     // A skill named in the composer (`/code-review`): bold, in its own colour.
     pub skill: Hsla,
+    /// The Context card's swatches for tools and memory (the mock's soft
+    /// blue and violet); system takes the quiet ink, messages the body ink.
+    pub ctx_tools: Hsla,
+    pub ctx_memory: Hsla,
     // A model's ping chip: answered fast, fair, slow (never red).
     pub ping_fast_bg: Hsla,
     pub ping_fast_fg: Hsla,
@@ -745,6 +749,8 @@ impl ExtraColors {
                 mode_plan: rgb(0x428fdc).into(),
                 mode_bypass: rgb(0xec5941).into(),
                 skill: rgb(0xb4a2ff).into(),
+                ctx_tools: rgb(0x8ab0d6).into(),
+                ctx_memory: rgb(0xb8a3d6).into(),
                 ping_fast_bg: hsla(148. / 360., 0.78, 0.29, 0.22),
                 ping_fast_fg: rgb(0x91d4a8).into(),
                 ping_fair_bg: hsla(30. / 360., 0.04, 0.92, 0.1),
@@ -833,6 +839,8 @@ impl ExtraColors {
                 mode_plan: rgb(0x1f75cb).into(),
                 mode_bypass: rgb(0xa32c12).into(),
                 skill: rgb(0x5a44c0).into(),
+                ctx_tools: rgb(0x8ab0d6).into(),
+                ctx_memory: rgb(0xb8a3d6).into(),
                 ping_fast_bg: rgb(0xc3e6cd).into(),
                 ping_fast_fg: rgb(0x306440).into(),
                 ping_fair_bg: rgb(0xdcdbd9).into(),
