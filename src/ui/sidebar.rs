@@ -1175,39 +1175,15 @@ pub fn rail(
         )
 }
 
-/// A chat's status, in a fixed slot at its row's end: the strike mark
-/// turning while it works, a breathing accent dot when it needs you, a
+/// A chat's status, in a fixed slot at its row's end: the mark in depth
+/// orbiting while it works, swaying in the mark's colour when it needs you, a
 /// warning when it ended on an error, the link colour's dot when a reply is
 /// unread, a faint ring at rest.
 pub fn status_mark(status: ChatStatus, id: usize, t: &crate::theme::Theme) -> gpui::AnyElement {
     let dot = || div().size(px(7.)).rounded(t.radius.pill);
     let inner: gpui::AnyElement = match status {
         ChatStatus::Working => super::activity::heat(t, 14., ("chat-working", id)),
-        // Needs you: a rose dot with a slow ping, a ring growing off it from
-        // 0 to 6px and fading (1.8s, out). Still under reduced motion.
-        ChatStatus::NeedsYou if super::motion::reduced_motion() => {
-            dot().bg(t.extra.accent).into_any_element()
-        }
-        ChatStatus::NeedsYou => {
-            let ping = t.extra.accent.opacity(0.55);
-            dot()
-                .bg(t.extra.accent)
-                .with_animation(
-                    ("chat-needs", id),
-                    Animation::new(Duration::from_millis(super::motion::played(1800))).repeat(),
-                    move |d, k| {
-                        let k = super::motion::ease_out(k);
-                        d.shadow(vec![gpui::BoxShadow {
-                            color: ping.opacity(ping.a * (1. - k)),
-                            offset: gpui::point(px(0.), px(0.)),
-                            blur_radius: px(0.),
-                            spread_radius: px(6. * k),
-                            inset: false,
-                        }])
-                    },
-                )
-                .into_any_element()
-        }
+        ChatStatus::NeedsYou => super::activity3d::waiting(t, 14., ("chat-needs", id)),
         ChatStatus::Error => {
             icon("icons/triangle-alert.svg", t.size.icon_xs, t.extra.danger).into_any_element()
         }

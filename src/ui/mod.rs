@@ -1,6 +1,7 @@
 //! The window's views. `workspace` composes them; each file is one component.
 
 pub mod activity;
+pub mod activity3d;
 pub mod add_menu;
 pub mod agent_jumper;
 pub mod agent_roster;
