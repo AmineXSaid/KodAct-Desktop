@@ -281,8 +281,6 @@ impl Render for Sidebar {
         let q = s.search.to_lowercase();
         let name: SharedString = s.user_name.clone().unwrap_or_else(|| "Welcome".into());
         let avatar = s.avatar.clone();
-        // The demo shows initials, as the mock; a saved picture shows otherwise.
-        let own_picture = s.avatar_saved && !crate::state::demo_mode();
         let hover = t.colors.hover;
         let projects_open = matches!(s.screen, Screen::Projects | Screen::Project(_));
         let loading = s.loading;
@@ -970,32 +968,8 @@ impl Render for Sidebar {
                             .cursor_pointer()
                             .hover(move |st| st.bg(hover))
                             .when(account_open, |d| d.bg(hover))
-                            .child(if own_picture {
-                                super::avatar_image(&avatar, 24., window).into_any_element()
-                            } else {
-                                // No picture of your own: your initials on a raised disc.
-                                let initials: String = name
-                                    .chars()
-                                    .filter(|c| c.is_alphanumeric())
-                                    .take(2)
-                                    .flat_map(char::to_uppercase)
-                                    .collect();
-                                div()
-                                    .flex_none()
-                                    .size(px(26.))
-                                    .rounded_full()
-                                    .bg(t.colors.surface)
-                                    .border_1()
-                                    .border_color(t.extra.border_strong)
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .text_size(t.text.caption)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(t.colors.text_body)
-                                    .child(initials)
-                                    .into_any_element()
-                            })
+                            // Your picture, as you chose it (or the one given you).
+                            .child(super::avatar_image(&avatar, 26., window))
                             .child(
                                 div()
                                     .flex_1()
