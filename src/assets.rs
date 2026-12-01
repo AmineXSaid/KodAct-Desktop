@@ -182,12 +182,12 @@ pub struct Assets;
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         // GPUI's SVG renderer loads these two paths into the font list
-        // diagrams draw text with: both are Anthropic Sans Text.
-        if matches!(
-            path,
-            "fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf" | "fonts/lilex/Lilex-Regular.ttf"
-        ) {
-            return Ok(crate::fonts::text_regular().map(Cow::Owned));
+        // diagrams draw text with: Inter, and JetBrains Mono for code.
+        if path == "fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf" {
+            return Ok(Some(Cow::Owned(crate::fonts::text_regular())));
+        }
+        if path == "fonts/lilex/Lilex-Regular.ttf" {
+            return Ok(Some(Cow::Owned(crate::fonts::mono_regular())));
         }
         if path.starts_with("kodact/") {
             // The mark's strokes, drawn from its geometry (`ui/kodact_mark.rs`).

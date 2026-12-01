@@ -280,7 +280,6 @@ impl Render for Sidebar {
         let s = self.state.read(cx);
         let q = s.search.to_lowercase();
         let name: SharedString = s.user_name.clone().unwrap_or_else(|| "Welcome".into());
-        let avatar = s.avatar.clone();
         let hover = t.colors.hover;
         let projects_open = matches!(s.screen, Screen::Projects | Screen::Project(_));
         let loading = s.loading;
@@ -968,8 +967,30 @@ impl Render for Sidebar {
                             .cursor_pointer()
                             .hover(move |st| st.bg(hover))
                             .when(account_open, |d| d.bg(hover))
-                            // Your picture, as you chose it (or the one given you).
-                            .child(super::avatar_image(&avatar, 26., window))
+                            // Your initials on a raised disc, as the mock's `.av`:
+                            // 26px, a line2 ring inside it, 600 10.5 in t2.
+                            .child({
+                                let initials: String = name
+                                    .chars()
+                                    .filter(|c| c.is_alphanumeric())
+                                    .take(2)
+                                    .flat_map(char::to_uppercase)
+                                    .collect();
+                                div()
+                                    .flex_none()
+                                    .size(px(26.))
+                                    .rounded_full()
+                                    .bg(t.extra.selected)
+                                    .border_1()
+                                    .border_color(t.extra.key_line)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(t.size.key_text)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(t.colors.text_body)
+                                    .child(initials)
+                            })
                             .child(
                                 div()
                                     .flex_1()

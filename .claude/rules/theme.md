@@ -12,9 +12,10 @@ light/dark switching must keep working (`ui::set_theme`).
 
 There is one look (`theme::Look::Calm`, Calmly smooth): its colours
 (`Look::tint`, light and dark) and its form (`Look::form`: corners, row and
-title-bar height, chat text). It keeps its rule (pills to press, rounded cards to
-hold) and passes `palette_check.rs` and the button tests in both modes.
-Every face is Anthropic Sans (`fonts.rs`): never name or bundle another.
+title-bar height, chat text). Controls have 8px corners, cards 12, the composer 16, pills only for badges;
+it passes `palette_check.rs` and the button tests in both modes. The faces
+are the Signal mock's, bundled in `assets/fonts` (`fonts.rs`): Inter for every
+word, JetBrains Mono for code, paths, counts and keys. Name no other.
 
 After changing a token, regenerate `.interface-design/system.md` with
 `UPDATE_SYSTEM_MD=1 cargo test system_md` (the test fails while it is stale),

@@ -27,9 +27,9 @@ Two shapes: rounded for everything that holds content (cards and fields 12px, ro
 Scale: 1px (a line's ends), 4px (key caps), 4px (rows and squarer buttons), 4px (cards, tool rows, menus), 4px (fields), 4px (the composer), pill (buttons, chips, icon buttons, segments, the send button, switches, badges, avatars)
 
 ### Typography
-Interface: Anthropic Sans Text in 400 and 600 only, bundled (OFL); headings in 600
-Display: Anthropic Sans Display 600 (the greeting, headings)
-Code: Anthropic Sans Text
+Interface: Inter in 400 and 600 only, bundled (OFL); headings in 600
+Display: Inter 600 (the greeting, headings)
+Code: JetBrains Mono
 Scale: 12 caption, 13 UI and chat, 14 input, 18 subheading, 20 heading, 32 greeting, 36 home heading
 Weights: 400, 500 (labels, buttons), 600 (headings, the project name)
 Prose line height: 1.5333333
@@ -97,7 +97,7 @@ One look, Calmly smooth, in light and dark (`window.json` keeps the mode). Every
 |---|---|---|
 | Canvas / session / accent | `#f0f0ef` / `#f8f8f7` / `#7a1f3d` | `#0e0e0f` / `#0b0b0c` / `#e0889f` |
 
-Faces (UI / display / code / replies): Anthropic Sans Text / Anthropic Sans Display / Anthropic Sans Text / Anthropic Sans Text. Corners button · card · field · composer · pressed: 8 · 12 · 12 · 16 · 8. Row · title bar · chat: 30 · 40 · 14.
+Faces (UI / display / code / replies): Inter / Inter / JetBrains Mono / Inter. Corners button · card · field · composer · pressed: 8 · 12 · 12 · 16 · 8. Row · title bar · chat: 30 · 40 · 15.
 
 ### Terminal
 The dock's 16 colours, on `stage` (`palette_check.rs` holds them to AA).

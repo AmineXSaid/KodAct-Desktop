@@ -115,8 +115,8 @@ impl Look {
             corners: (8., 12., 12., 16., 8.),
             row: 30.,
             titlebar: 40.,
-            // Denser, as Claude Code sets a reply: a third more on screen.
-            chat: (15., 24.),
+            // A reply as the mock sets it: 15 on 23 (`.p`).
+            chat: (15., 23.),
             heading: (32., 36.),
             motion_ms: 200,
         }
@@ -217,12 +217,12 @@ pub struct Theme {
     pub text: TypeScale,
     pub space: Space,
     pub radius: Radius,
-    pub font_sans: SharedString, // Anthropic Sans Text: every word the app sets (`fonts.rs`)
+    pub font_sans: SharedString, // Inter: every word the app sets (`fonts.rs`)
     pub motion_ms: u64,          // 200ms ease for hovers/transitions
     // KodAct additions (see the section at the end of the tokens).
-    pub font_mono: SharedString, // code, paths, commands: Anthropic Sans Text too
-    pub font_code_inline: SharedString, // a name in prose: the same face
-    pub font_display: SharedString, // large lines (the greeting, headings): Anthropic Sans Display
+    pub font_mono: SharedString, // JetBrains Mono: code, paths, commands, counts, keys
+    pub font_code_inline: SharedString, // a name in prose: JetBrains Mono
+    pub font_display: SharedString, // large lines (the greeting, headings): Inter
     pub display_weight: FontWeight, // 600: headings are set in the heavier of the two cuts
     pub font_reading: SharedString, // a reply's prose: the interface face
     pub extra: ExtraColors,
@@ -277,8 +277,8 @@ impl Theme {
             },
             font_sans: crate::fonts::TEXT.into(),
             motion_ms: 200,
-            font_mono: crate::fonts::TEXT.into(),
-            font_code_inline: crate::fonts::TEXT.into(),
+            font_mono: crate::fonts::MONO.into(),
+            font_code_inline: crate::fonts::MONO.into(),
             font_display: crate::fonts::DISPLAY.into(),
             display_weight: FontWeight::SEMIBOLD,
             font_reading: crate::fonts::TEXT.into(),
@@ -330,9 +330,8 @@ impl Theme {
         let z = &mut self.size;
         z.composer_radius = px(composer);
         (z.row, z.titlebar) = (px(f.row), px(f.titlebar));
-        // Anthropic Sans runs large (a tall x-height): a step smaller, so a
-        // reply reads at the size the look meant.
-        let (size, line) = ((f.chat.0 - BRAND_STEP).max(13.), f.chat.1 - BRAND_STEP);
+        // A reply at the look's size and leading (Signal: 15 on 23, in Inter).
+        let (size, line) = f.chat;
         z.chat_text = px(size);
         z.line_height_chat = line / size;
         (z.greeting, z.home_heading) = (px(f.heading.0), px(f.heading.1));
@@ -992,9 +991,6 @@ impl CodeColors {
     }
 }
 
-/// How much smaller a reply is set when Anthropic Sans draws it.
-const BRAND_STEP: f32 = 1.;
-
 /// The app's fixed dimensions.
 #[derive(Clone, Copy)]
 pub struct Sizes {
@@ -1214,6 +1210,13 @@ pub fn app_root(t: &Theme) -> Div {
         .bg(t.colors.canvas)
         .text_color(t.colors.text)
         .font_family(t.font_sans.clone())
+        // As the mock's body: Inter's straight-sided figures and single-storey
+        // forms (cv11, ss01), and tabular numbers so counts and times line up.
+        .font_features(gpui::FontFeatures(std::sync::Arc::new(vec![
+            ("cv11".into(), 1),
+            ("ss01".into(), 1),
+            ("tnum".into(), 1),
+        ])))
         .text_size(t.text.body_sm)
 }
 

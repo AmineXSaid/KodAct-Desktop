@@ -1,20 +1,32 @@
-//! Which faces KodAct draws with: Anthropic Sans, and nothing else.
+//! Which faces KodAct draws with, as the Signal mock sets them: Inter for
+//! every word, JetBrains Mono for code, paths, counts and keys.
 //!
-//! Its Text cut sets every word (interface, replies, code, the terminal,
-//! diagrams); its Display cut sets the large lines. The app bundles no
-//! font. Anthropic Sans is read from the `fonts` folder beside the app,
-//! where the installer puts it (`installer/private-fonts`, a personal
-//! build's, never committed), from KodAct's `fonts` folder next to its
-//! settings, and from the system.
+//! Both are bundled (`assets/fonts`, SIL Open Font License 1.1, their
+//! licences beside them), so the app and the mock set the same glyphs on
+//! every computer. Fonts in the `fonts` folder beside the app or in
+//! KodAct's own folder are loaded too.
 
 use std::path::{Path, PathBuf};
 
 use gpui::App;
 
-/// Every word but the large lines.
-pub const TEXT: &str = "Anthropic Sans Text";
-/// The greeting and headings.
-pub const DISPLAY: &str = "Anthropic Sans Display";
+/// Every word: the interface, replies, headings.
+pub const TEXT: &str = "Inter";
+/// The greeting and headings: Inter too.
+pub const DISPLAY: &str = "Inter";
+/// Code, paths, commands, counts, times and key caps.
+pub const MONO: &str = "JetBrains Mono";
+
+/// The bundled faces: Inter 400/500/600/700, JetBrains Mono 400/500/600.
+const BUNDLED: [&[u8]; 7] = [
+    include_bytes!("../assets/fonts/Inter-Regular.ttf"),
+    include_bytes!("../assets/fonts/Inter-Medium.ttf"),
+    include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/Inter-Bold.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-Medium.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-SemiBold.ttf"),
+];
 
 /// A user font file larger than this is skipped, and at most this many are read.
 const MAX_FILE: u64 = 16 * 1024 * 1024;
@@ -59,7 +71,7 @@ pub fn app_dir() -> Option<PathBuf> {
         .map(|d| d.join("fonts"))
 }
 
-/// Where Anthropic Sans is read from, in order: beside the app (the
+/// Where more fonts are read from, in order: beside the app (the
 /// installer's copy), KodAct's own folder, and in a development build the
 /// checkout's `installer/private-fonts`.
 pub fn dirs() -> Vec<PathBuf> {
@@ -70,9 +82,12 @@ pub fn dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// At start, before the theme: load the fonts folders, and say so when
-/// Anthropic Sans is nowhere (the system then substitutes its own face).
+/// At start, before the theme: the bundled faces, then the fonts folders.
 pub fn choose(cx: &App) {
+    let bundled = BUNDLED.iter().map(|b| std::borrow::Cow::Borrowed(*b)).collect();
+    if let Err(e) = cx.text_system().add_fonts(bundled) {
+        eprintln!("could not load the bundled fonts: {e}");
+    }
     for dir in dirs() {
         let files = read_dir_fonts(&dir);
         if !files.is_empty() {
@@ -84,35 +99,17 @@ pub fn choose(cx: &App) {
             }
         }
     }
-    let available = cx.text_system().all_font_names();
-    for want in [TEXT, DISPLAY] {
-        if !has(&available, want) {
-            eprintln!(
-                "fonts: {want} is not installed; put Anthropic Sans in {:?}",
-                user_dir()
-            );
-        }
-    }
 }
 
-/// Whether the text system has `family` (any case).
-pub fn has(available: &[String], family: &str) -> bool {
-    available.iter().any(|n| n.eq_ignore_ascii_case(family))
+/// Inter Regular, for the diagram renderer, which reads its faces as bytes
+/// (`assets.rs`).
+pub fn text_regular() -> Vec<u8> {
+    BUNDLED[0].to_vec()
 }
 
-/// The regular Text cut's file, for the diagram renderer, which reads its
-/// faces as bytes (`assets.rs`).
-pub fn text_regular() -> Option<Vec<u8>> {
-    dirs().into_iter().find_map(|d| {
-        let entries = std::fs::read_dir(&d).ok()?;
-        let path = entries.filter_map(|e| e.ok()).map(|e| e.path()).find(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .map(str::to_ascii_lowercase)
-                .is_some_and(|n| n.starts_with("anthropicsans-text-regular"))
-        })?;
-        std::fs::read(path).ok()
-    })
+/// JetBrains Mono Regular, the diagram renderer's mono face.
+pub fn mono_regular() -> Vec<u8> {
+    BUNDLED[4].to_vec()
 }
 
 #[cfg(test)]
@@ -120,14 +117,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn anthropic_sans_is_the_only_face_and_none_is_bundled() {
-        assert!(has(&["anthropic sans text".to_string()], TEXT));
-        assert!(!has(&["Segoe UI".to_string()], TEXT));
-        // The app carries no font of its own.
-        assert!(
-            !std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts")).exists()
-        );
-        assert!(!include_str!("assets.rs").contains("assets/fonts/"));
+    fn the_mocks_faces_are_bundled_with_their_licences() {
+        assert_eq!((TEXT, MONO), ("Inter", "JetBrains Mono"));
+        for b in BUNDLED {
+            // A TrueType file: its version tag, then tables.
+            assert_eq!(&b[..4], &[0, 1, 0, 0]);
+        }
+        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts"));
+        assert!(dir.join("Inter-OFL.txt").exists() && dir.join("JetBrainsMono-OFL.txt").exists());
     }
 
     #[test]

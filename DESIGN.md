@@ -32,22 +32,22 @@ colors:
   warning-dark: "#ffc85a"
 typography:
   prose:
-    fontFamily: "Anthropic Sans Text"
+    fontFamily: "Inter"
     fontSize: "15px"
     fontWeight: 400
     lineHeight: 1.533
   ui:
-    fontFamily: "Anthropic Sans Text"
+    fontFamily: "Inter"
     fontSize: "13px"
     fontWeight: 400
   caption:
-    fontFamily: "Anthropic Sans Text"
+    fontFamily: "Inter"
     fontSize: "12px"
     fontWeight: 400
   code:
-    fontFamily: "Anthropic Sans Text"
+    fontFamily: "JetBrains Mono"
   code-inline:
-    fontFamily: "Anthropic Sans Text"
+    fontFamily: "JetBrains Mono"
 rounded:
   button: "4px"
   card: "4px"
@@ -91,7 +91,7 @@ An Operate surface: an app for long agent sessions, judged against Claude Deskto
 
 ## Typography
 
-One sans for interface and prose (Anthropic Sans Text), in regular and semibold; replies at 15px on 23px lines. Code in Anthropic Sans Text; a name in prose (a file, a command) in Anthropic Sans Text, in a deep sky ink on a soft pill of its hue; a link in a reply in burgundy ink. Small text is sentence case: no uppercase labels and no label above a heading.
+One sans for interface and prose (Inter), in regular and semibold; replies at 15px on 23px lines. Code in JetBrains Mono; a name in prose (a file, a command) in JetBrains Mono, in a deep sky ink on a soft pill of its hue; a link in a reply in burgundy ink. Small text is sentence case: no uppercase labels and no label above a heading.
 
 ## Layout
 
