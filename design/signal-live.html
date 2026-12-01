@@ -112,10 +112,27 @@ kbd{font:500 10.5px/15px var(--mono);color:var(--t4);border:1px solid var(--line
 .runchip.wait{color:var(--sig);background:var(--sigwash)}
 .runchip.idle{color:var(--t3);background:var(--hover)}
 .tright{margin-left:auto;display:flex;align-items:center;gap:4px;height:100%}
-.needs{display:flex;align-items:center;gap:6px;height:24px;padding:0 9px 0 7px;border-radius:999px;background:var(--sigwash);color:var(--sig);font-size:12px;font-weight:500;
+.needs{flex:none;white-space:nowrap;display:flex;align-items:center;gap:6px;height:24px;padding:0 9px 0 7px;border-radius:999px;background:var(--sigwash);color:var(--sig);font-size:12px;font-weight:500;
   opacity:0;scale:.92;pointer-events:none;transition:opacity var(--d-base) var(--e-out),scale var(--d-base) var(--e-out)}
 .needs.on{opacity:1;scale:1;pointer-events:auto}
-.needs.on .bell{animation:ring 1.6s var(--e-out) .1s 2}
+.needs.ringing .bell{animation:ring 1.6s var(--e-out) .1s 2}
+.needs kbd{color:inherit;border-color:color-mix(in srgb,var(--sig) 40%,transparent);background:none;margin-left:2px}
+.inbox{position:absolute;top:44px;right:150px;z-index:42;width:400px;border-radius:12px;background:var(--raised);box-shadow:var(--hi),0 0 0 1px var(--line2),var(--pop);overflow:hidden;transform-origin:70% 0;animation:inboxIn var(--d-base) var(--e-out) both}
+.inbox[hidden]{display:none}
+@keyframes inboxIn{from{opacity:0;scale:.97;translate:0 -4px}}
+.inbox .ih{display:flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-bottom:1px solid var(--line);font-size:12.5px;font-weight:500;color:var(--t1)}
+.inbox .ih small{margin-left:auto;font-weight:400;color:var(--t4);font-size:12px}
+.ask{padding:12px 14px;border-bottom:1px solid var(--line);display:grid;gap:8px}
+.ask:last-child{border-bottom:0}
+.ask .who{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--t3)}
+.ask .who b{color:var(--t2);font-weight:500}
+.ask .who .r{margin-left:auto;font:11px var(--mono);color:var(--t4)}
+.ask .qq{font-size:13.5px;color:var(--t1);line-height:20px}
+.ask .acts{display:flex;flex-wrap:wrap;gap:6px}
+.ask .btn{height:28px;font-size:12.5px}
+.ask.out{animation:askOut var(--d-base) var(--e-in) forwards}
+@keyframes askOut{to{opacity:0;translate:12px 0}}
+.inbox .zero{padding:22px 14px;text-align:center;color:var(--t4);font-size:12.5px}
 @keyframes ring{0%,40%,100%{rotate:0}8%{rotate:16deg}16%{rotate:-12deg}24%{rotate:8deg}32%{rotate:-4deg}}
 .bell{transform-origin:50% 10%}
 .pal{display:flex;align-items:center;gap:8px;height:26px;padding:0 5px 0 9px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--t4);box-shadow:var(--hi);min-width:228px;transition:border-color var(--d-fast),color var(--d-fast)}
@@ -204,15 +221,17 @@ kbd{font:500 10.5px/15px var(--mono);color:var(--t4);border:1px solid var(--line
 .col{max-width:680px;margin:0 auto}
 
 /* turn_map.rs · the heat ribbon: one tick per block of the turn, coloured by heat; the thumb is your view. Click to jump. */
-.ribbon{position:absolute;top:18px;bottom:18px;right:8px;width:10px;z-index:3;cursor:pointer}
-.ribbon::before{content:"";position:absolute;left:4px;top:0;bottom:0;width:2px;border-radius:2px;background:var(--line)}
-.ribbon .seg{position:absolute;left:3px;width:4px;min-height:3px;border-radius:2px;background:var(--t4);transition:background var(--d-cool) var(--e-out),box-shadow var(--d-cool)}
+.ribbon{position:absolute;top:18px;bottom:18px;right:4px;width:18px;z-index:3;cursor:pointer}
+.ribbon:hover::before{background:var(--line2)}
+.ribbon::before{content:"";position:absolute;left:8px;top:0;bottom:0;width:2px;border-radius:2px;background:var(--line);transition:background var(--d-fast)}
+.ribbon .seg{position:absolute;left:7px;width:4px;min-height:3px;border-radius:2px;background:var(--t4);transition:background var(--d-cool) var(--e-out),box-shadow var(--d-cool)}
 .ribbon .seg.h-you{background:var(--t3)}
 .ribbon .seg.h-done{background:var(--line3)}
 .ribbon .seg.h-live{background:var(--ember);box-shadow:0 0 6px var(--ember)}
 .ribbon .seg.h-need{background:var(--sig);box-shadow:0 0 6px var(--sig)}
-.ribbon .thumb{position:absolute;left:0;width:10px;border-radius:4px;box-shadow:inset 0 0 0 1px var(--line3);background:var(--hover);transition:top 80ms linear}
+.ribbon .thumb{position:absolute;left:4px;width:10px;border-radius:4px;box-shadow:inset 0 0 0 1px var(--line3);background:var(--hover);transition:top 80ms linear}
 .ribbon:hover .thumb{box-shadow:inset 0 0 0 1px var(--t4)}
+.ribbon:hover .seg{width:6px;left:6px}
 .rtip{position:absolute;right:24px;z-index:6;translate:0 -50%;padding:4px 8px;border-radius:6px;background:var(--raised);box-shadow:var(--hi),0 0 0 1px var(--line2),var(--lift);font-size:11.5px;color:var(--t1);white-space:nowrap;pointer-events:none;opacity:0;transition:opacity var(--d-fast)}
 .rtip.on{opacity:1}
 
@@ -283,7 +302,23 @@ code{font:12.5px var(--mono);color:var(--t1);background:var(--card);box-shadow:i
 .diff{margin:2px 0 8px;border-radius:9px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--line);background:var(--sunk);font:12px/20px var(--mono)}
 .diff .h,.term .h{display:flex;gap:8px;align-items:center;height:30px;padding:0 10px;border-bottom:1px solid var(--line);color:var(--t3);font:11.5px var(--mono);background:var(--card)}
 .diff .h .r,.term .h .r{margin-left:auto;display:flex;gap:8px;align-items:center;color:var(--t4)}
-.diff .l{padding:0 10px;white-space:pre;overflow:hidden;text-overflow:ellipsis;color:var(--t3)}
+.diff .l{position:relative;padding:0 10px;white-space:pre;overflow:hidden;text-overflow:ellipsis;color:var(--t3);cursor:pointer}
+.diff .l:hover{box-shadow:inset 2px 0 0 var(--t4)}
+.diff .l::after{content:"Comment";position:absolute;right:8px;top:2px;height:16px;padding:0 6px;border-radius:4px;font:500 10.5px/16px var(--sans);color:var(--t2);background:var(--raised);box-shadow:inset 0 0 0 1px var(--line2);opacity:0;transition:opacity var(--d-fast)}
+.diff .l:hover::after{opacity:1}
+.dc{display:grid;gap:8px;padding:10px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--card);font-family:var(--sans);animation:arrive var(--d-base) var(--e-out) both}
+.dc textarea{width:100%;height:52px;resize:none;border:0;outline:0;border-radius:7px;padding:7px 9px;background:var(--sunk);box-shadow:inset 0 0 0 1px var(--line2);color:var(--t1);font:13px/19px var(--sans)}
+.dc textarea:focus{box-shadow:inset 0 0 0 1px var(--line3),0 0 0 3px var(--sigwash)}
+.dc .row{display:flex;gap:6px;justify-content:flex-end}
+.dc .btn{height:26px;font-size:12px}
+.dc.saved{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;color:var(--t2)}
+.dc.saved .av{width:20px;height:20px;font-size:9px;flex:none}
+.review{display:flex;align-items:center;gap:8px;height:34px;padding:0 6px 0 12px;margin:0 12px;background:var(--card);box-shadow:0 0 0 1px var(--line);font-size:12.5px;color:var(--t2);position:relative;z-index:1;animation:arrive var(--d-base) var(--e-out) both}
+.review[hidden]{display:none}
+.review b{color:var(--t1);font-weight:500}
+.review .sp{flex:1}
+.review button{height:24px;padding:0 8px;border-radius:6px;color:var(--t3);font-size:12px}
+.review button:hover{background:var(--hover);color:var(--t1)}
 .diff .l .n{display:inline-block;width:30px;color:var(--t4);user-select:none}
 .diff .a{background:color-mix(in srgb,var(--add) 10%,transparent);color:var(--t1)}
 .diff .d{background:color-mix(in srgb,var(--del) 10%,transparent)}
@@ -304,8 +339,8 @@ code{font:12.5px var(--mono);color:var(--t1);background:var(--card);box-shadow:i
 /* todo_card.rs */
 .todo{margin:6px 0 16px;border-radius:12px;background:var(--card);box-shadow:var(--hi),0 0 0 1px var(--line);overflow:hidden}
 .todo .h{display:flex;align-items:center;gap:8px;padding:10px 14px 2px;font-size:12px;color:var(--t3);font-weight:500}
-.todo .h .r{margin-left:auto;font:11px var(--mono);color:var(--t4)}
-.todo ul{list-style:none;padding:2px 14px 8px}
+.todo .h .r{margin-left:auto;font:11px var(--mono);color:var(--t4);height:22px;margin-right:-6px}
+.todo ul{list-style:none;padding:2px 14px 10px}
 .todo li{display:flex;align-items:center;gap:10px;height:28px;font-size:13.5px;color:var(--t2);transition:color var(--d-base)}
 .todo li.d{color:var(--t4)}
 .todo li.d .tx{text-decoration:line-through;text-decoration-color:var(--line3)}
@@ -377,6 +412,13 @@ code{font:12.5px var(--mono);color:var(--t1);background:var(--card);box-shadow:i
 .working.stopped b{color:var(--t2)}
 .working .btn{height:26px;margin-left:4px}
 
+/* goal_check.rs · the turn's result read against the /goal */
+.verify{margin:6px 0 16px;border-radius:12px;background:var(--card);box-shadow:var(--hi),0 0 0 1px var(--line);padding:4px 14px 8px;animation:arrive var(--d-base) var(--e-out) both}
+.verify .h{display:flex;align-items:center;height:34px;font-size:12px;font-weight:500;color:var(--t3)}
+.verify .h .r{margin-left:auto;font:11px var(--mono);color:var(--t4);font-weight:400}
+.crit{display:grid;grid-template-columns:14px minmax(0,1fr) auto;align-items:center;gap:10px;min-height:30px;font-size:13.5px;color:var(--t1)}
+.crit .ev{font:11.5px var(--mono);color:var(--t4)}
+.crit.now .ev{color:var(--ember)}
 /* changed_files.rs */
 .cf{margin:8px 0 16px;border-radius:12px;background:var(--card);box-shadow:var(--hi),0 0 0 1px var(--line);overflow:hidden;animation:arrive var(--d-base) var(--e-out) both}
 .cf .h{display:flex;align-items:center;gap:8px;height:42px;padding:0 8px 0 14px;font-size:13px;color:var(--t1);font-weight:500;border-bottom:1px solid var(--line)}
@@ -416,7 +458,7 @@ code{font:12.5px var(--mono);color:var(--t1);background:var(--card);box-shadow:i
 .queued .a button{height:24px;padding:0 8px;border-radius:6px;color:var(--t3);font-size:12px;transition:background var(--d-fast),color var(--d-fast)}
 .queued .a button:hover{background:var(--hover);color:var(--t1)}
 .composer{position:relative;z-index:2;border-radius:16px;background:var(--raised);box-shadow:var(--hi),0 0 0 1px var(--line2),0 16px 40px -18px rgba(0,0,0,.6);padding:10px 10px 8px 14px;transition:box-shadow var(--d-base)}
-.composer.live{box-shadow:var(--hi),0 0 0 1px color-mix(in srgb,var(--ember) 38%,var(--line2)),0 16px 40px -18px rgba(0,0,0,.6)}
+
 .composer:focus-within{box-shadow:var(--hi),0 0 0 1px var(--line3),0 0 0 4px var(--sigwash),0 16px 40px -18px rgba(0,0,0,.6)}
 .composer textarea{display:block;width:100%;resize:none;border:0;outline:0;background:none;color:var(--t1);font:15px/23px var(--sans);height:46px;padding:2px 0 0;caret-color:var(--sig)}
 .composer textarea::placeholder{color:var(--t4)}
@@ -476,7 +518,15 @@ code{font:12.5px var(--mono);color:var(--t1);background:var(--card);box-shadow:i
 .ctxl i{width:8px;height:8px;border-radius:2px}
 .ctxl .v{font:11px var(--mono);color:var(--t2);text-align:right;font-variant-numeric:tabular-nums}
 .ctxl .pc{font:11px var(--mono);color:var(--t4);text-align:right;width:30px;font-variant-numeric:tabular-nums}
-/* Used in this chat · the wiring */
+/* Used in this chat · a scan list; the row that is called right now warms */
+.uses{display:grid;padding:0 6px 8px}
+.use{display:grid;grid-template-columns:52px minmax(0,1fr) auto 28px;align-items:center;gap:8px;height:30px;padding:0 6px;border-radius:7px;font-size:12.5px;color:var(--t2);transition:background var(--d-cool) var(--e-out)}
+.use .k{font-size:11.5px;color:var(--t4)}
+.use .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.use .c{font:11px var(--mono);color:var(--t3);text-align:right}
+.use .w{font:11px var(--mono);color:var(--t4);text-align:right}
+.use.lit{background:var(--emberwash);transition-duration:var(--d-fast)}
+.use.lit .c{color:var(--ember)}
 .wire{position:relative;height:214px;margin:0 -2px}
 .wire svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .wire path.base{fill:none;stroke:var(--line2);stroke-width:1}
@@ -597,7 +647,8 @@ code{font:12.5px var(--mono);color:var(--t1);background:var(--card);box-shadow:i
   .perm .acts .sp{display:none}
   .lat .lt2,.status .term-s{display:none}
   .tasks{right:20px}
-  .cchip .ml,.working .r,.cf .h .ghost{display:none}
+  .cchip .ml,.working .r,.cf .h .ghost,.needs kbd{display:none}
+  .inbox{left:12px;right:12px;width:auto}
   .cf .h{white-space:nowrap}
 }
 @media (prefers-reduced-motion:reduce){
@@ -666,9 +717,9 @@ code{font:12.5px var(--mono);color:var(--t1);background:var(--card);box-shadow:i
       <svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><circle cx="2.2" cy="13.2" r="1.5" fill="var(--sig)"/><path d="M5 14.2 8.6 1.8" stroke="var(--t1)" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M14.5 3.5 10 8l4.5 4.5" stroke="var(--sig)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span class="wm">Kod<em>Act</em></span>
       <button class="tchip" data-toast="Projects open from the sidebar in the app"><svg class="i"><use href="#i-folder"/></svg><b>kodact-desktop</b><svg class="i s12"><use href="#i-down"/></svg></button>
-      <div class="tcenter"><span class="t">Fix Windows scroll jank</span><span class="runchip" id="runchip"><span class="strike"><i></i><i></i><i></i><i></i></span><span id="runchipT" class="num">Running · 6:12</span></span></div>
+      <div class="tcenter"><span class="t">Fix Windows scroll jank</span><svg class="i s12" style="color:var(--t4)"><use href="#i-down"/></svg></div>
       <div class="tright">
-        <button class="needs" id="needs" data-c="approvals.rs" data-jump="perm"><svg class="i s12 bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>1 needs you</button>
+        <button class="needs on" id="needs" data-c="inbox.rs" aria-haspopup="dialog" aria-expanded="false"><svg class="i s12 bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg><span id="needsN">1 needs you</span><kbd>Ctrl J</kbd></button>
         <button class="pal" id="palBtn" aria-label="Command palette"><svg class="i lensI"><use href="#i-search"/></svg><span>Commands, chats, models</span><kbd>Ctrl K</kbd></button>
         <button class="ib share" aria-label="Share" data-toast="Sharing a chat comes with the export work"><svg class="i"><use href="#i-share"/></svg></button>
         <button class="ib" id="panelBtn" aria-pressed="true" aria-label="Side panel (Ctrl \)"><svg class="i ai-panel" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><rect class="fill" x="15" y="3" width="6" height="18" rx="0" fill="currentColor" stroke="none" opacity=".18"/><path class="div" d="M15 3v18"/></svg></button>
@@ -688,9 +739,9 @@ code{font:12.5px var(--mono);color:var(--t1);background:var(--card);box-shadow:i
         <nav class="chats" aria-label="Chats">
           <div class="grp">Pinned</div>
           <button class="chat"><span class="st"><svg class="i s12" style="color:var(--t4)"><use href="#i-pin"/></svg></span><span class="t">Release checklist 0.9</span><span class="m">2d</span></button>
-          <div class="grp">Today<span class="n" id="liveCount">2 working</span></div>
+          <div class="grp">Today</div>
           <button class="chat on" id="cMain" aria-current="true"><span class="st" id="cMainSt"><span class="strike"><i></i><i></i><i></i><i></i></span></span><span class="t">Fix Windows scroll jank</span><span class="m num" id="cMainM">6m</span></button>
-          <button class="chat"><span class="st"><span class="strike" style="animation-delay:-.6s"><i style="animation-delay:-.5s"></i><i style="animation-delay:-.5s"></i><i style="animation-delay:-.5s"></i><i style="animation-delay:-.5s"></i></span></span><span class="t">PPTX export keeps fonts</span><span class="m">3m</span></button>
+          <button class="chat need" id="cPptx" data-act="inbox"><span class="st" id="cPptxSt"><span class="dot need"></span></span><span class="t">PPTX export keeps fonts</span><span class="m" id="cPptxM">asks</span></button>
           <button class="chat"><span class="st"><span class="dot okd"></span></span><span class="t">Theme tokens refactor</span><span class="m">1h</span></button>
           <button class="chat"><span class="st"><span class="dot idle"></span></span><span class="t">devbox: compose won't start</span><span class="m">2h</span></button>
           <div class="grp">Yesterday</div>
@@ -706,7 +757,6 @@ code{font:12.5px var(--mono);color:var(--t1);background:var(--card);box-shadow:i
 
       <!-- CHAT -->
       <main class="main" data-c="chat_view.rs">
-        <div class="tasks" id="tasksPill" data-c="tasks.rs"><span class="strike" id="tStrike"><i></i><i></i><i></i><i></i></span><b id="tRun">2 running</b><span id="tAll">· 9 steps</span></div>
         <div class="feedwrap">
           <div class="feed" id="feed"><div class="col" id="col">
 
@@ -729,15 +779,14 @@ code{font:12.5px var(--mono);color:var(--t1);background:var(--card);box-shadow:i
             <p class="p" data-heat="done" data-label="Reply · the cause">Found it. <code>MdBlock::layout</code> shapes every highlighted code block again on each frame, and nothing keeps the shaped lines. Caching them by <code>(text_hash, width)</code> should bring a 200-block chat back to 120 fps.</p>
 
             <div class="todo" data-heat="live" data-label="Plan · 3 of 5" data-c="todo_card.rs" id="todo">
-              <div class="h">Plan<span class="r num" id="todoR">3 of 5</span></div>
+              <div class="h">Plan<button class="r num mini" id="todoR" data-act="lens:plan">3 of 5</button></div>
               <ul id="todoList">
-                <li class="d"><span class="tk d"><svg class="i"><path pathLength="1" d="m5 12 5 5L20 7"/></svg></span><span class="tx">Reproduce in a test</span></li>
-                <li class="d"><span class="tk d"><svg class="i"><path pathLength="1" d="m5 12 5 5L20 7"/></svg></span><span class="tx">Trace where frame time goes</span></li>
-                <li class="d"><span class="tk d"><svg class="i"><path pathLength="1" d="m5 12 5 5L20 7"/></svg></span><span class="tx">Cache shaped code lines</span></li>
+                <li class="d"><span class="tk d"><svg class="i" viewBox="0 0 24 24"><path pathLength="1" d="m5 12 5 5L20 7"/></svg></span><span class="tx">Reproduce in a test</span></li>
+                <li class="d"><span class="tk d"><svg class="i" viewBox="0 0 24 24"><path pathLength="1" d="m5 12 5 5L20 7"/></svg></span><span class="tx">Trace where frame time goes</span></li>
+                <li class="d"><span class="tk d"><svg class="i" viewBox="0 0 24 24"><path pathLength="1" d="m5 12 5 5L20 7"/></svg></span><span class="tx">Cache shaped code lines</span></li>
                 <li class="l" id="td4"><span class="tk"><span class="strike"><i></i><i></i><i></i><i></i></span></span><span class="tx">Benchmark against the baseline</span></li>
                 <li id="td5"><span class="tk w"></span><span class="tx">Run the Windows CI job</span></li>
               </ul>
-              <button class="livebar" data-act="lens:plan"><span class="strike" id="lbS"><i></i><i></i><i></i><i></i></span><b id="lbT">Benchmark against the baseline</b><span class="r"><span class="prog"><i id="lbP" style="scale:.6 1"></i></span><span id="lbN" class="num">3/5</span><svg class="i s12"><use href="#i-right"/></svg></span></button>
             </div>
 
             <div class="wg open live" id="liveWg" data-heat="live" data-label="Editing, testing" data-c="work_group.rs · live">
@@ -768,7 +817,8 @@ code{font:12.5px var(--mono);color:var(--t1);background:var(--card);box-shadow:i
 
         <!-- DOCK -->
         <div class="dock"><div class="col">
-          <div class="goal" data-c="goal_bar.rs"><span class="gk">/goal</span><b>200-block chat scrolls at 120 fps on Windows</b><span class="r" id="goalR"><span class="checks" aria-hidden="true"><i class="ok"></i><i class="now"></i><i></i></span><span class="lbl" id="goalT">Check 2 of 3</span></span></div>
+          <div class="goal" data-c="goal_bar.rs"><span class="gk">/goal</span><b>200-block chat scrolls at 120 fps on Windows</b><span class="r" id="goalR"><span class="checks" aria-hidden="true"><i class="ok"></i><i></i><i></i></span><span class="lbl" id="goalT">1 of 3 met</span></span></div>
+          <div class="review" id="review" hidden data-c="review_bar.rs"><svg class="i s12" style="color:var(--t4)"><use href="#i-pen"/></svg><span><b id="revN">1 comment</b> on markdown.rs</span><span style="color:var(--t4)">· goes with your next message</span><span class="sp"></span><button data-act="sendrev">Send now</button><button data-act="droprev">Discard</button></div>
           <div class="queued" id="queued" data-c="queued.rs"><div class="in"><div class="row"><span class="q">1</span><span class="msg" id="qMsg">Also make sure the Linux build still passes</span><span class="when">Sends when KodAct finishes</span><span class="a"><button data-act="sendnow">Send now</button><button data-act="editq">Edit</button><button data-act="dropq" aria-label="Remove queued message"><svg class="i s12"><use href="#i-x"/></svg></button></span></div></div></div>
           <div class="composer live" id="composer" data-c="composer.rs">
             <label class="sr" for="ta">Message KodAct</label>
@@ -819,17 +869,15 @@ code{font:12.5px var(--mono);color:var(--t1);background:var(--card);box-shadow:i
             </div>
           </section>
           <section class="sc">
-            <div class="h"><svg class="i"><use href="#i-plug"/></svg>Used in this chat<span class="g">6</span></div>
-            <div class="b"><div class="wire" id="wire">
-              <svg aria-hidden="true"></svg>
-              <div class="wn" data-w="endpoint" style="right:0;top:7%"><span class="k">model</span>opus-5.5</div>
-              <div class="wn" data-w="github" style="right:0;top:24%"><span class="k">mcp</span>github</div>
-              <div class="wn" data-w="skill" style="right:0;top:41%"><span class="k">skill</span>rust-perf</div>
-              <div class="wn hub" data-w="hub"><span class="strike"><i></i><i></i><i></i><i></i></span>This chat</div>
-              <div class="wn" data-w="trace" style="right:0;top:59%"><span class="k">agent</span>trace-frames</div>
-              <div class="wn" data-w="bench" style="right:0;top:76%"><span class="k">agent</span>bench</div>
-              <div class="wn" data-w="shell" style="right:0;top:93%"><span class="k">shell</span>bash · wsl</div>
-            </div></div>
+            <div class="h"><svg class="i"><use href="#i-plug"/></svg>Used in this chat<span class="g">6 sources</span></div>
+            <div class="b uses" id="uses">
+              <div class="use" data-w="endpoint"><span class="k">Model</span><span class="nm">opus-5.5 · local</span><span class="c num">38 calls</span><span class="w">now</span></div>
+              <div class="use" data-w="shell"><span class="k">Shell</span><span class="nm">bash · WSL</span><span class="c num">6 runs</span><span class="w">2m</span></div>
+              <div class="use" data-w="trace"><span class="k">Agent</span><span class="nm">trace-frames</span><span class="c num">done</span><span class="w">5m</span></div>
+              <div class="use" data-w="bench"><span class="k">Agent</span><span class="nm">bench</span><span class="c num">not started</span><span class="w"></span></div>
+              <div class="use" data-w="skill"><span class="k">Skill</span><span class="nm">rust-perf</span><span class="c num">1 load</span><span class="w">6m</span></div>
+              <div class="use" data-w="github"><span class="k">MCP</span><span class="nm">github</span><span class="c num">0 calls</span><span class="w"></span></div>
+            </div>
           </section>
           <section class="sc">
             <div class="h"><svg class="i"><use href="#i-diff"/></svg>Changes<span class="g"><span class="add mono">+121</span><span class="del mono">−13</span></span></div>
@@ -844,9 +892,9 @@ code{font:12.5px var(--mono);color:var(--t1);background:var(--card);box-shadow:i
 
         <div class="pv plan" id="v-plan" hidden data-c="lens.rs · Plan">
           <section class="sc"><div class="h">Plan<span class="g num" id="planG">3 of 5 done</span></div><div class="b"><ul id="planList">
-            <li class="d"><span class="tk d"><svg class="i"><path pathLength="1" d="m5 12 5 5L20 7"/></svg></span>Reproduce in a test<span class="r">9:03</span></li>
-            <li class="d"><span class="tk d"><svg class="i"><path pathLength="1" d="m5 12 5 5L20 7"/></svg></span>Trace where frame time goes<span class="r">9:04</span></li>
-            <li class="d"><span class="tk d"><svg class="i"><path pathLength="1" d="m5 12 5 5L20 7"/></svg></span>Cache shaped code lines<span class="r">9:07</span></li>
+            <li class="d"><span class="tk d"><svg class="i" viewBox="0 0 24 24"><path pathLength="1" d="m5 12 5 5L20 7"/></svg></span>Reproduce in a test<span class="r">9:03</span></li>
+            <li class="d"><span class="tk d"><svg class="i" viewBox="0 0 24 24"><path pathLength="1" d="m5 12 5 5L20 7"/></svg></span>Trace where frame time goes<span class="r">9:04</span></li>
+            <li class="d"><span class="tk d"><svg class="i" viewBox="0 0 24 24"><path pathLength="1" d="m5 12 5 5L20 7"/></svg></span>Cache shaped code lines<span class="r">9:07</span></li>
             <li class="l" id="pl4"><span class="tk"><span class="strike"><i></i><i></i><i></i><i></i></span></span>Benchmark against the baseline<span class="r">now</span></li>
             <li id="pl5"><span class="tk w"></span>Run the Windows CI job<span class="r"></span></li>
           </ul></div></section>
@@ -892,6 +940,10 @@ code{font:12.5px var(--mono);color:var(--t1);background:var(--card);box-shadow:i
     </footer>
   </div>
 
+  <div class="inbox" id="inbox" role="dialog" aria-label="Needs you" hidden data-c="inbox.rs">
+    <div class="ih">Needs you<small>answers go straight to the chat</small></div>
+    <div id="asks"></div>
+  </div>
   <div class="scrim" id="scrim" hidden data-c="command_palette.rs">
     <div class="palette" role="dialog" aria-label="Command palette">
       <div class="in"><svg class="i s16" style="color:var(--t4)"><use href="#i-search"/></svg><input id="pq" placeholder="Run a command, open a chat, switch model…" autocomplete="off" aria-controls="pl"><kbd>Esc</kbd></div>
@@ -904,22 +956,21 @@ code{font:12.5px var(--mono);color:var(--t1);background:var(--card);box-shadow:i
 
   <div class="notes">
     <section class="note">
-      <h2>What changed, and where it lives</h2>
+      <h2>Where it goes past Orca, Traycer and Antigravity</h2>
       <table>
-        <tr><td>Cooling</td><td><code>heat_rail.rs</code>: a step that lands flashes hot, then cools to ink over 900 ms. The rail's glow fades the same way when a run ends. This is the one authored motion.</td></tr>
-        <tr><td>Heat ribbon</td><td><code>turn_map.rs</code>: a strip down the transcript's edge, one tick per block, coloured by heat. Rose shows where you're needed. Click a tick to jump there.</td></tr>
-        <tr><td>Permission</td><td><code>approvals.rs</code>: shows what the command touches and how long it runs. Y, A and N answer it. Once answered it folds into one line that says who allowed it.</td></tr>
-        <tr><td>Bench result</td><td><code>message.rs</code>: the agent's numbers drawn to scale against the 8.3 ms budget for 120 fps.</td></tr>
-        <tr><td>Animated icons</td><td>Send turns into Stop, copy draws a check, the bell rings once, the panel icon slides its divider, the gear turns, plus turns. All are 2px strokes on the token sizes.</td></tr>
-        <tr><td>Steering</td><td>Type while it works and Enter queues the message. Esc stops, Ctrl K opens the palette, Ctrl 1–5 switches the lens, Ctrl \ hides the panel.</td></tr>
+        <tr><td>One inbox, every chat</td><td><code>inbox.rs</code>: like Antigravity's inbox, but you answer in place. A permission takes Allow or Deny, a question takes its choices, and you never leave the chat you're in. Ctrl J opens it.</td></tr>
+        <tr><td>Checked against the goal</td><td><code>goal_check.rs</code>: like Traycer's verification, but each line of the <code>/goal</code> gets its evidence (a measurement, a diff size, a CI run). There's no separate plan tool to hand off to.</td></tr>
+        <tr><td>Comment on a diff line</td><td><code>review_bar.rs</code>: like Orca's annotations. Click any line in a diff, comments collect above the composer, and they go out with your next message or on Send now.</td></tr>
+        <tr><td>Heat, cooling, ribbon</td><td>Running work glows ember, a finished step cools to ink, and the ribbon on the right maps the turn. Rose marks where you're needed. None of the three has a map of a long turn.</td></tr>
+        <tr><td>One signal per job</td><td>"It's working" lives on the working line and the sidebar row. "It needs you" lives in the inbox badge and the card. Done lives in the goal check. Nothing repeats.</td></tr>
       </table>
     </section>
     <section class="note">
       <h2>What theme.rs gains</h2>
-      <p><span class="sw" style="background:#e9a35c"></span><b style="color:var(--t1)">ember</b> means work in progress and only that. <b style="color:var(--t1)">hot</b> is for the moment a step lands. <span class="sw" style="background:#e0889f;margin-left:6px"></span><b style="color:var(--t1)">Rose</b> means you: Send, the remote badge, and anything waiting for you. Finished work is ink, not green; green is only for added lines and passing tests.</p>
+      <p><span class="sw" style="background:#e9a35c"></span><b style="color:var(--t1)">ember</b> means work in progress and only that, and <b style="color:var(--t1)">hot</b> is for the instant a step lands. <span class="sw" style="background:#e0889f;margin-left:6px"></span><b style="color:var(--t1)">Rose</b> means you: Send, the remote badge, and anything waiting for you. Finished work is ink; green is only for added lines and passing tests.</p>
+      <p>Glow is kept for exactly two things: a live step's dot and a live rail. Everything else is flat, which narrows the gap with DESIGN.md's "no glows". That rule needs a one-line exception for heat.</p>
       <p>Motion tokens: tap 100, fast 120, base 200, slow 280 and cool 900 ms, with one ease-out <code>(.16, 1, .3, 1)</code> and one move curve. With reduced motion every duration drops to 1 ms and the loops stop, but every state change still shows.</p>
-      <p>On GPUI, the glows are <code>box_shadow</code> with a coloured blur, the wires, ribbon and rings are <code>canvas</code> paths, and the cooling and the icon morphs are <code>with_animation</code> on colour, offset and scale. Nothing needs backdrop blur.</p>
-      <p>Icons follow the useAnimations style (states that morph into each other), redrawn as plain SVG strokes so they port to GPUI. No Lottie runtime and no third-party licence needed.</p>
+      <p>Icons follow the useAnimations style (states that morph into each other), redrawn as plain 2px SVG strokes so they port to GPUI. There's no Lottie runtime.</p>
     </section>
   </div>
 </div>
@@ -953,16 +1004,15 @@ function show(v){lastView=v;if(win.classList.contains('nopanel'))setPanel(true);
 function setPanel(on){win.classList.toggle('nopanel',!on);$('#panelBtn').setAttribute('aria-pressed',String(on));if(on)setTimeout(()=>{placeUl();drawWire()},300)}
 
 /* ---------- Used in this chat: wiring ---------- */
-function drawWire(){const w=$('#wire');if(!w||!w.offsetParent)return;const svg=w.querySelector('svg');svg.innerHTML='';
+function drawWire(){return;const w=$('#wire');if(!w||!w.offsetParent)return;const svg=w.querySelector('svg');svg.innerHTML='';
   const W=w.getBoundingClientRect(),hub=w.querySelector('.hub').getBoundingClientRect();
   w.querySelectorAll('.wn:not(.hub)').forEach(n=>{const r=n.getBoundingClientRect();
     const x1=r.left-W.left,y1=r.top-W.top+r.height/2,x2=hub.right-W.left,y2=hub.top-W.top+hub.height/2,mx=(x1+x2)/2;
     const d=`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
     for(const c of ['base','run']){const p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',d);p.setAttribute('class',c);p.setAttribute('pathLength','1');p.dataset.w=n.dataset.w;svg.appendChild(p)}})}
-function pulse(k){const n=document.querySelector(`.wn[data-w="${k}"]`),hub=document.querySelector('.wn.hub');if(!n)return;
-  n.classList.add('lit');const p=document.querySelector(`#wire path.run[data-w="${k}"]`);
-  if(p&&!reduce){p.classList.remove('go');void p.getBoundingClientRect();p.classList.add('go')}
-  setTimeout(()=>hub&&hub.classList.add('lit'),T(800));setTimeout(()=>{n.classList.remove('lit');hub&&hub.classList.remove('lit')},T(1400))}
+function pulse(k,count,when){const n=document.querySelector(`.use[data-w="${k}"]`);if(!n)return;
+  const c=n.querySelector('.c');if(count!=null)c.textContent=count;else{const m=c.textContent.match(/^(\d+)(.*)$/);if(m)c.textContent=(+m[1]+1)+m[2]}
+  n.querySelector('.w').textContent=when||'now';n.classList.add('lit');clearTimeout(n._t);n._t=setTimeout(()=>n.classList.remove('lit'),T(700))}
 
 /* ---------- heat ribbon (turn_map.rs) ---------- */
 function paintRibbon(){const feed=$('#feed'),rb=$('#ribbon');if(!feed||!rb)return;
@@ -980,7 +1030,6 @@ const fmt=s=>s<60?s+'s':Math.floor(s/60)+'m '+String(s%60).padStart(2,'0')+'s';
 setInterval(()=>{const now=Date.now();
   $$('[data-since]').forEach(el=>{if(!el.dataset.base)el.dataset.base=now-(+el.dataset.since)*1000;const s=Math.floor((now-el.dataset.base)/1000);
     if(el.id==='wkR')el.textContent=fmt(s)+' · '+(1.8+s*0.04).toFixed(1)+'k tokens';else el.textContent=fmt(s)});
-  const rc=$('#runchipT');if(rc&&running){const s=Math.floor((now-t0)/1000);rc.textContent=(waitPerm?'Waiting · ':'Running · ')+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
   const l=$('#lat');if(l&&Math.random()<.5)l.textContent=38+Math.round(Math.random()*9)},1000);
 
 /* ---------- demo cursor ---------- */
@@ -993,7 +1042,7 @@ function cursorOff(){$('#cursor').classList.remove('on')}
 const feed=()=>$('#feed');
 function scrollEnd(){const f=feed();f.scrollTop=f.scrollHeight}
 function strike(cls=''){return `<span class="strike ${cls}"><i></i><i></i><i></i><i></i></span>`}
-const CHECK='<svg class="i"><path pathLength="1" d="m5 12 5 5L20 7"/></svg>';
+const CHECK='<svg class="i" viewBox="0 0 24 24"><path pathLength="1" d="m5 12 5 5L20 7"/></svg>';
 function land(step,label){step.classList.remove('live','wait','new');step.classList.add('done','cool');if(label)step.querySelector('.lbl').innerHTML=label}
 function addStep(rail,html,cls='live'){const d=document.createElement('div');d.className='step new '+cls;d.innerHTML=html;rail.appendChild(d);return d}
 function setWorking(text,meta,mode){const w=$('#working');if(!w)return;w.className='working'+(mode?' '+mode:'');
@@ -1003,7 +1052,7 @@ function todoAdvance(n){const li4=$('#td4'),li5=$('#td5');
   if(n>=4&&li4&&!li4.classList.contains('d')){li4.className='d';li4.querySelector('.tk').outerHTML='<span class="tk d draw">'+CHECK+'</span>';
     li5.className='l';li5.querySelector('.tk').outerHTML='<span class="tk">'+strike()+'</span>';
     const p4=$('#pl4'),p5=$('#pl5');p4.className='d';p4.querySelector('.tk').outerHTML='<span class="tk d draw">'+CHECK+'</span>';p4.querySelector('.r').textContent='9:10';p5.className='l';p5.querySelector('.tk').outerHTML='<span class="tk">'+strike()+'</span>';p5.querySelector('.r').textContent='now';
-    $('#todoR').textContent='4 of 5';$('#planG').textContent='4 of 5 done';$('#lbT').textContent='Run the Windows CI job';$('#lbN').textContent='4/5';$('#lbP').style.scale='.8 1';$('#rdP').textContent='4/5';$('#todo').dataset.label='Plan · 4 of 5'}}
+    $('#todoR').textContent='4 of 5';$('#planG').textContent='4 of 5 done';$('#rdP').textContent='4/5';$('#todo').dataset.label='Plan · 4 of 5'}}
 function ctxGrow(msgK){const total=8.1+17.6+11.9+msgK,pct=Math.round(total/200*100);
   $('#ctxMsg').style.flexBasis=(msgK/200*100)+'%';$('#ctxMv').textContent=msgK.toFixed(1)+'k';$('#ctxMp').textContent=Math.round(msgK/2)+'%';
   $('#ctxTok').textContent=Math.round(total)+'k / 200k';$('#ctxPc').textContent=pct+'%';$('#rdS').textContent=pct+'%';$('#ctxRing').style.strokeDashoffset=(44*(1-pct/100)).toFixed(1)}
@@ -1023,7 +1072,7 @@ async function start(){const g=++gen;running=true;waitPerm=null;t0=Date.now()-37
   await sleep(T(900));if(!alive())return;
   /* 1 · tests stream in */
   const out=$('#termOut');
-  for(const [c,txt] of TERM){if(!alive())return;const cur=out.querySelector('.cur');cur.insertAdjacentHTML('beforebegin',(c?`<span class="${c}">${txt}</span>`:txt)+'\n');out.scrollTop=out.scrollHeight;if(Math.random()<.4)pulse('shell');await sleep(T(c==='dim'?520:380))}
+  for(const [c,txt] of TERM){if(!alive())return;const cur=out.querySelector('.cur');cur.insertAdjacentHTML('beforebegin',(c?`<span class="${c}">${txt}</span>`:txt)+'\n');out.scrollTop=out.scrollHeight;if(Math.random()<.4)pulse('endpoint');await sleep(T(c==='dim'?520:380))}
   if(!alive())return;
   out.querySelector('.cur').remove();
   $('#term').classList.add('passed');$('#termR').innerHTML='<svg class="i s12"><use href="#i-check"/></svg>passed · 3.1s';
@@ -1033,8 +1082,8 @@ async function start(){const g=++gen;running=true;waitPerm=null;t0=Date.now()-37
   const rail=$('#liveRail');$('#lwT').textContent='Editing, testing, benchmarking';
   const sb=addStep(rail,'<svg class="i s12"><use href="#i-bot"/></svg><span class="lbl">Agent <span class="sub">'+strike()+'bench</span> reading benches/scroll.rs</span><span class="r" data-since="0">0s</span>');
   $('#agDot').classList.remove('off');$('#rdA').textContent='1/3';$('#benchMeta').textContent='general-purpose · started 9:09 · 1 tool';$('#benchPill').innerHTML=strike()+'bench';
-  $('#tRun').textContent='2 running';$('#tAll').textContent='· 11 steps';
-  setWorking('Agent bench is reading the benchmark',null);pulse('bench');scrollEnd();paintRibbon();
+  
+  setWorking('Agent bench is reading the benchmark',null);pulse('bench','reading');scrollEnd();paintRibbon();
   await sleep(T(1600));if(!alive())return;
   sb.classList.remove('live');sb.classList.add('wait');sb.querySelector('.lbl').innerHTML='Agent <span class="sub">'+strike('rose')+'bench</span> wants to run <span class="tag">cargo bench</span>';
   $('#liveWg').classList.remove('live');
@@ -1045,25 +1094,26 @@ async function start(){const g=++gen;running=true;waitPerm=null;t0=Date.now()-37
     <div class="facts"><span><svg class="i s12"><use href="#i-hdd"/></svg>Writes target/criterion only</span><span><svg class="i s12"><use href="#i-clock"/></svg>About 90 s</span><span><svg class="i s12"><use href="#i-lock"/></svg>Nothing leaves this machine</span></div>
     <div class="acts"><button class="btn pri" data-perm="once">Allow once <kbd>Y</kbd></button><button class="btn" data-perm="always">Always allow cargo bench <kbd>A</kbd></button><span class="sp"></span><button class="btn ghost" data-perm="deny">Deny <kbd>N</kbd></button></div>
   </div></div>`;
-  $('#needs').classList.add('on');$('#runchip').className='runchip wait';
+  
   const cm=$('#cMain');cm.classList.add('need');$('#cMainSt').innerHTML='<span class="dot need"></span>';$('#cMainM').textContent='you';
-  setWorking('Waiting for you','bench is paused until you answer','wait');$('#composer').classList.remove('live');
+  setWorking('Waiting for you','<kbd>Y</kbd> allow once · <kbd>N</kbd> deny','wait');$('#composer').classList.remove('live');
   scrollEnd();paintRibbon();
-  const answer=await new Promise(res=>{waitPerm=res;
-    setTimeout(()=>{if(waitPerm===res&&alive()){const b=document.querySelector('[data-perm="once"]');if(b){cursorTo(b,true);setTimeout(()=>{if(waitPerm===res)res('once')},T(1150))}}},T(4200))});
-  waitPerm=null;cursorOff();if(!alive())return;
+  addAsk('bench');
+  const answer=await new Promise(res=>{waitPerm=res});
+  waitPerm=null;removeAsk('bench');if(!alive())return;
   /* 3 · answered: the card folds into one line */
-  const perm=$('#perm');perm.classList.add('gone');$('#needs').classList.remove('on');$('#runchip').className='runchip';
+  const perm=$('#perm');perm.classList.add('gone');
   cm.classList.remove('need');$('#cMainSt').innerHTML=strike();$('#cMainM').textContent='7m';$('#composer').classList.add('live');
   await sleep(T(300));if(!alive())return;
   if(answer==='deny'){perm.outerHTML='<div class="permdone" data-heat="done" data-label="Denied cargo bench"><svg class="i s16" style="color:var(--t3)"><use href="#i-x"/></svg><span>Denied <b>cargo bench</b> · bench will report without numbers</span><span class="r">9:09</span></div>';
     land(sb,'Agent <span class="sub"><svg class="i s12"><use href="#i-x"/></svg>bench</span> stopped, no permission');sb.querySelector('.r').removeAttribute('data-since');
-    setWorking('Stopped before benchmarking','<button class="btn" data-act="replay">Replay</button>','stopped');running=false;$('#runchip').className='runchip idle';$('#runchipT').textContent='Stopped';setSend(false);paintRibbon();return}
-  perm.outerHTML=`<div class="permdone" data-heat="done" data-label="Allowed cargo bench"><svg class="i s16" style="color:var(--add)"><path pathLength="1" d="m5 12 5 5L20 7"/></svg><span>${answer==='always'?'Always allowed':'Allowed once'}: <b>cargo bench</b> · by you</span><span class="r">9:09</span></div>`;
+    setWorking('Stopped before benchmarking','<button class="btn" data-act="replay">Replay</button>','stopped');running=false;setSend(false);paintRibbon();return}
+  perm.outerHTML=`<div class="permdone" data-heat="done" data-label="Allowed cargo bench"><svg class="i s16" viewBox="0 0 24 24" style="color:var(--add)"><path pathLength="1" d="m5 12 5 5L20 7"/></svg><span>${answer==='always'?'Always allowed':'Allowed once'}: <b>cargo bench</b> · by you</span><span class="r">9:09</span></div>`;
   $('#liveWg').classList.add('live');sb.classList.remove('wait');sb.classList.add('live');
   sb.querySelector('.lbl').innerHTML='Agent <span class="sub">'+strike()+'bench</span> running <span class="tag">cargo bench --bench scroll</span>';
-  setWorking('Benchmarking · 120 frames, 200-block chat',null);pulse('shell');scrollEnd();paintRibbon();
-  for(let i=0;i<3;i++){await sleep(T(900));if(!alive())return;pulse(i%2?'bench':'shell')}
+  setWorking('Benchmarking · 120 frames, 200-block chat',null);pulse('shell');pulse('bench','running');scrollEnd();paintRibbon();
+  for(let i=0;i<3;i++){await sleep(T(900));if(!alive())return;pulse('endpoint')}
+  pulse('bench','done');
   /* 4 · the result lands */
   land(sb,'Agent <span class="sub"><svg class="i s12"><use href="#i-check"/></svg>bench</span> 26.3 ms → 7.9 ms per frame');sb.querySelector('.r').removeAttribute('data-since');sb.querySelector('.r').textContent='1m 31s';
   $('#liveWg').classList.remove('live');$('#lwT').textContent='Edited 1 file, ran 2 commands, 1 agent';heat($('#liveWg'),'done');
@@ -1095,12 +1145,45 @@ async function start(){const g=++gen;running=true;waitPerm=null;t0=Date.now()-37
     <button class="f in" style="animation-delay:80ms"><span class="fi">RS</span>chat_view.rs <small>src/ui</small><span class="r"><span><span class="add">+12</span> <span class="del">−4</span></span><span class="blocks"><i class="a"></i><i class="a"></i><i class="a"></i><i class="d"></i><i></i></span></span></button>
     <button class="f in" style="animation-delay:120ms"><span class="fi t">RS</span>scroll_repro.rs <small>tests</small><span class="r"><span><span class="add">+61</span></span><span class="blocks"><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i></span></span></button>
   </div>`);
-  $('.goal .checks').innerHTML='<i class="ok"></i><i class="ok"></i><i class="now"></i>';$('#goalT').textContent='Check 3 of 3';
-  setWorking('Watching Windows CI','github · run 4812 · about 6 min');pulse('github');$('#tRun').textContent='1 running';$('#tAll').textContent='· 12 steps';
+  $('.goal .checks').innerHTML='<i class="ok"></i><i class="ok"></i><i class="now"></i>';$('#goalT').textContent='2 of 3 met · CI running';
+  after.insertAdjacentHTML('beforeend',`<div class="verify" data-heat="live" data-label="Goal check · 2 of 3" data-c="goal_check.rs">
+    <div class="h">Checked against your goal<span class="r">2 of 3 met</span></div>
+    <div class="crit ok"><span class="tk d draw">${CHECK}</span><span>Median frame under 8.3 ms with 200 code blocks</span><span class="ev">7.9 ms · bench</span></div>
+    <div class="crit ok"><span class="tk d draw" style="animation-delay:90ms">${CHECK}</span><span>Change stays small: 2 source files and 1 test</span><span class="ev">+121 −13</span></div>
+    <div class="crit now"><span class="tk">${strike()}</span><span>Holds on Windows, not only in WSL</span><span class="ev">CI run 4812</span></div>
+  </div>`);
+  setWorking('Watching Windows CI','github · run 4812 · about 6 min');pulse('github','1 call');
   scrollEnd();paintRibbon();await sleep(T(2600));if(!alive())return;
   /* 7 · the queued message goes out */
   if($('#queued')&&!$('#queued').classList.contains('gone')){sendQueued()}
 }
+
+/* ---------- inbox (inbox.rs) ---------- */
+const ASKS={
+ pptx:{chat:'PPTX export keeps fonts',age:'3m',q:'The deck uses Söhne, which the export machine lacks. Embed the font files, or substitute the closest system font?',acts:[['Embed fonts','pri','embed'],['Substitute','','sub'],['Open chat','ghost','open']]},
+ bench:{chat:'Fix Windows scroll jank',age:'now',q:'Allow <b>bench</b> to run <code>cargo bench --bench scroll</code> in WSL?',acts:[['Allow once','pri','once','Y'],['Deny','ghost','deny','N']]}};
+let open=['pptx'];
+function renderAsks(){const box=$('#asks');if(!box)return;
+  box.innerHTML=open.length?open.map(id=>{const a=ASKS[id];return `<div class="ask" data-ask="${id}"><div class="who">${id==='bench'?strike('rose'):'<span class="dot need"></span>'}<b>${a.chat}</b><span class="r">${a.age}</span></div><div class="qq">${a.q}</div><div class="acts">${a.acts.map(([l,c,v,k])=>`<button class="btn ${c}" data-ans="${id}:${v}">${l}${k?` <kbd>${k}</kbd>`:''}</button>`).join('')}</div></div>`}).join(''):'<div class="zero">Nothing needs you. Chats keep working.</div>';
+  const n=open.length,b=$('#needs');$('#needsN').textContent=n+(n===1?' needs you':' need you');b.classList.toggle('on',n>0)}
+function addAsk(id){if(!open.includes(id))open.push(id);renderAsks();const b=$('#needs');b.classList.remove('ringing');void b.offsetWidth;b.classList.add('ringing')}
+function removeAsk(id){open=open.filter(x=>x!==id);renderAsks();if(!open.length)toggleInbox(false)}
+function toggleInbox(force){const ib=$('#inbox');const on=force==null?ib.hidden:force;ib.hidden=!on;$('#needs').setAttribute('aria-expanded',String(on));if(on)renderAsks()}
+function answer(id,v){const el=document.querySelector(`.ask[data-ask="${id}"]`);
+  const done=()=>{if(id==='bench'){if(waitPerm)waitPerm(v)}else{removeAsk(id);
+      if(v==='open'){toast('Opens PPTX export keeps fonts');return}
+      $('#cPptx').classList.remove('need');$('#cPptxSt').innerHTML=strike();$('#cPptxM').textContent='now';toast(v==='embed'?'Sent "Embed fonts" to PPTX export keeps fonts':'Sent "Substitute" to PPTX export keeps fonts')}};
+  if(el&&!reduce){el.classList.add('out');setTimeout(done,180)}else done()}
+
+/* ---------- diff comments (review_bar.rs) ---------- */
+let comments=0;
+function openComment(line){if(line.nextElementSibling&&line.nextElementSibling.classList.contains('dc'))return;
+  line.insertAdjacentHTML('afterend','<div class="dc"><label class="sr" for="dcT">Comment on this line</label><textarea id="dcT" placeholder="Comment on line '+line.querySelector('.n').textContent+'. KodAct reads it with your next message."></textarea><div class="row"><button class="btn ghost" data-act="dccancel">Cancel</button><button class="btn pri" data-act="dcsave">Comment</button></div></div>');
+  line.nextElementSibling.querySelector('textarea').focus()}
+function saveComment(dc){const v=dc.querySelector('textarea').value.trim();if(!v){dc.remove();return}
+  dc.className='dc saved';dc.innerHTML='<span class="av">YO</span><span></span>';dc.lastChild.textContent=v;comments++;
+  $('#review').hidden=false;$('#revN').textContent=comments+(comments===1?' comment':' comments')}
+function sendReview(){if(!comments)return;$('#review').hidden=true;toast((comments===1?'1 comment':comments+' comments')+' sent to KodAct');comments=0}
 
 /* ---------- queue + composer ---------- */
 function sendQueued(){const q=$('#queued');if(!q||q.classList.contains('gone'))return;const msg=$('#qMsg').textContent;q.classList.add('gone');
@@ -1109,17 +1192,17 @@ function queueMsg(text){const q=$('#queued');$('#qMsg').textContent=text;q.class
 function setSend(stop){const s=$('#send');s.classList.toggle('stop',stop);s.setAttribute('aria-label',stop?'Stop (Esc)':'Send (Enter)')}
 function stopRun(){if(!running)return;gen++;running=false;
   if(waitPerm){const p=$('#perm');if(p)p.classList.add('gone');waitPerm=null}
-  cursorOff();$('#needs').classList.remove('on');
+  removeAsk('bench');
   $$('.step.live,.step.wait').forEach(s=>{s.classList.remove('live','wait');s.classList.add('fail');const r=s.querySelector('.r');if(r){r.removeAttribute('data-since');r.textContent='stopped'}});
   $$('.wg.live').forEach(w=>w.classList.remove('live'));$('#composer').classList.remove('live');
   const cur=document.querySelector('#termOut .cur');if(cur)cur.remove();
-  $('#runchip').className='runchip idle';$('#runchipT').textContent='Stopped';$('#cMainSt').innerHTML='<span class="dot okd"></span>';$('#cMain').classList.remove('need');
+  $('#cMainSt').innerHTML='<span class="dot okd"></span>';$('#cMain').classList.remove('need');
   setWorking('Stopped by you','<button class="btn" data-act="replay">Continue</button>','stopped');setSend(false);paintRibbon()}
 
 /* ---------- command palette ---------- */
 const ICON={act:'i-cmd',chat:'i-layers',model:'i-dial',mode:'i-pen',view:'i-list'};
 const CMDS=[
- ['Actions','act',[['New chat','Ctrl N',()=>toast('New chat · Ctrl N')],['Toggle side panel','Ctrl \\',()=>setPanel(win.classList.contains('nopanel'))],['Stop KodAct','Esc',stopRun],['Replay this turn','',replay],['Switch light / dark','',toggleTheme],['Show component names','',toggleAnnot],['Focus the composer','',()=>$('#ta').focus()],['Ask a side question','/btw',()=>{$('#ta').value='/btw ';$('#ta').focus()}]]],
+ ['Actions','act',[['New chat','Ctrl N',()=>toast('New chat · Ctrl N')],['Toggle side panel','Ctrl \\',()=>setPanel(win.classList.contains('nopanel'))],['Stop KodAct','Esc',stopRun],['Open what needs you','Ctrl J',()=>toggleInbox(true)],['Replay this turn','',replay],['Switch light / dark','',toggleTheme],['Show component names','',toggleAnnot],['Focus the composer','',()=>$('#ta').focus()],['Ask a side question','/btw',()=>{$('#ta').value='/btw ';$('#ta').focus()}]]],
  ['Side panel','view',[['Session','Ctrl 1',()=>show('session')],['Plan','Ctrl 2',()=>show('plan')],['Agents','Ctrl 3',()=>show('agents')],['Files','Ctrl 4',()=>show('files')],['Browser','Ctrl 5',()=>show('browser')]]],
  ['Chats','chat',[['Fix Windows scroll jank','now'],['PPTX export keeps fonts','3m'],['Theme tokens refactor','1h'],['devbox: compose won\'t start','2h']]],
  ['Models','model',[['opus-5.5 · local','current'],['sonnet-5.5 · local',''],['haiku-5.5 · remote','']]],
@@ -1142,8 +1225,8 @@ $('#pq').addEventListener('input',()=>{sel=0;renderPal()});
 
 /* ---------- annotations, replay ---------- */
 function toggleAnnot(){const on=document.body.classList.toggle('annot');$('#bAnnot').setAttribute('aria-pressed',String(on))}
-function replay(){gen++;closePal();win.innerHTML=SNAP;win.classList.remove('nopanel');running=true;waitPerm=null;
-  requestAnimationFrame(()=>{show('session');paintRibbon();bindFeed();scrollEnd();start()})}
+function replay(){gen++;closePal();toggleInbox(false);open=['pptx'];comments=0;win.innerHTML=SNAP;win.classList.remove('nopanel');running=true;waitPerm=null;
+  requestAnimationFrame(()=>{renderAsks();show('session');paintRibbon();bindFeed();scrollEnd();start()})}
 
 /* ---------- events (delegated, survive replay) ---------- */
 document.addEventListener('click',e=>{
@@ -1151,6 +1234,10 @@ document.addEventListener('click',e=>{
   const lt=t.closest('.lt');if(lt){show(lt.dataset.v);return}
   const wgh=t.closest('.wgh');if(wgh){const wg=wgh.parentElement;const o=wg.classList.toggle('open');wgh.setAttribute('aria-expanded',String(o));setTimeout(paintRibbon,300);return}
   const pb=t.closest('[data-perm]');if(pb&&waitPerm){waitPerm(pb.dataset.perm);return}
+  const an=t.closest('[data-ans]');if(an){const [id,v]=an.dataset.ans.split(':');answer(id,v);return}
+  if(t.closest('#needs')){toggleInbox();return}
+  if(!t.closest('#inbox')&&!$('#inbox').hidden)toggleInbox(false);
+  const dl=t.closest('.diff .l');if(dl){openComment(dl);return}
   const it=t.closest('.palette .it');if(it){runPal(+it.dataset.i);return}
   if(t.id==='scrim'){closePal();return}
   const cp=t.closest('[data-copy]');if(cp){try{navigator.clipboard&&navigator.clipboard.writeText(cp.closest('.youmeta').previousElementSibling.textContent).catch(()=>{})}catch(_){}
@@ -1158,6 +1245,8 @@ document.addEventListener('click',e=>{
   const a=t.closest('[data-act]');if(a){const v=a.dataset.act;
     if(v==='palette')openPal();else if(v==='panel')setPanel(false);else if(v.startsWith('lens:'))show(v.slice(5));
     else if(v==='replay')replay();else if(v==='sendnow')sendQueued();else if(v==='dropq'){$('#queued').classList.add('gone');toast('Removed the queued message')}
+    else if(v==='inbox')toggleInbox(true);else if(v==='dccancel')a.closest('.dc').remove();else if(v==='dcsave')saveComment(a.closest('.dc'));
+    else if(v==='sendrev')sendReview();else if(v==='droprev'){$('#review').hidden=true;$$('.dc.saved').forEach(d=>d.remove());comments=0;toast('Comments discarded')}
     else if(v==='editq'){$('#ta').value=$('#qMsg').textContent;$('#queued').classList.add('gone');$('#ta').focus()}return}
   const j=t.closest('[data-jump]');if(j){const p=$('#perm');if(p)p.scrollIntoView({behavior:reduce?'auto':'smooth',block:'center'});return}
   if(t.closest('#panelBtn')){setPanel(win.classList.contains('nopanel'));return}
@@ -1175,13 +1264,15 @@ $('#bReplay').addEventListener('click',replay);
 $('#bTheme').addEventListener('click',toggleTheme);
 matchMedia('(prefers-color-scheme: light)').addEventListener('change',()=>{syncThemeBtn();drawWire()});
 
-function submit(){const ta=$('#ta');const v=ta.value.trim();if(!v)return;ta.value='';
+function submit(){const ta=$('#ta');const v=ta.value.trim();if(!v)return;ta.value='';if(comments)sendReview();
   if(running){queueMsg(v)}else{$('#after').insertAdjacentHTML('beforeend',`<div class="you" style="animation:arrive .2s both" data-heat="you" data-label="You">${v.replace(/[<&]/g,c=>c==='<'?'&lt;':'&amp;')}</div><div class="youmeta"><span class="tm num">now</span></div>`);scrollEnd();paintRibbon();toast('Sent. The engine runs in the app.')}}
 
 addEventListener('keydown',e=>{
   const k=e.key,mod=e.ctrlKey||e.metaKey,palOpen=!$('#scrim').hidden,inText=/INPUT|TEXTAREA/.test(document.activeElement.tagName);
   if(mod&&k.toLowerCase()==='k'){e.preventDefault();palOpen?closePal():openPal();return}
   if(palOpen){if(k==='Escape'){e.preventDefault();closePal()}else if(k==='ArrowDown'||k==='ArrowUp'){e.preventDefault();const n=flat.length;if(!n)return;sel=(sel+(k==='ArrowDown'?1:n-1))%n;renderPal()}else if(k==='Enter'){e.preventDefault();runPal(sel)}return}
+  if(mod&&k.toLowerCase()==='j'){e.preventDefault();toggleInbox();return}
+  if(k==='Escape'&&!$('#inbox').hidden){e.preventDefault();toggleInbox(false);return}
   if(mod&&k==='\\'){e.preventDefault();setPanel(win.classList.contains('nopanel'));return}
   if(mod&&/^[1-5]$/.test(k)){e.preventDefault();show(['session','plan','agents','files','browser'][+k-1]);return}
   if(k==='Escape'&&running){e.preventDefault();stopRun();return}
@@ -1198,7 +1289,7 @@ function bindFeed(){const f=$('#feed'),rb=$('#ribbon'),tip=$('#rtip');
 
 addEventListener('resize',()=>{placeUl();drawWire();paintRibbon()});
 $$('button[aria-label]').forEach(el=>{if(!el.title)el.title=el.getAttribute('aria-label')});
-const boot=()=>{show('session');bindFeed();paintRibbon();scrollEnd();start()};
+const boot=()=>{renderAsks();show('session');bindFeed();paintRibbon();scrollEnd();start()};
 (document.fonts&&document.fonts.ready?document.fonts.ready:Promise.resolve()).then(boot);
 })();
 </script>
