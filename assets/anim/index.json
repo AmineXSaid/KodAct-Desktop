@@ -1,0 +1,177 @@
+[
+ {
+  "file": "bell-ring.json",
+  "source": "notification3",
+  "interaction": "loop",
+  "frames": 60,
+  "fps": 29.9700012207031
+ },
+ {
+  "file": "inbox.json",
+  "source": "inbox",
+  "interaction": "hover-replay",
+  "frames": 34,
+  "fps": 30
+ },
+ {
+  "file": "copy.json",
+  "source": "copy",
+  "interaction": "hover",
+  "frames": 5,
+  "fps": 30
+ },
+ {
+  "file": "check.json",
+  "source": "checkmark",
+  "interaction": "loop",
+  "frames": 45,
+  "fps": 30
+ },
+ {
+  "file": "sidebar.json",
+  "source": "sidebar",
+  "interaction": "hover-replay",
+  "frames": 34,
+  "fps": 30
+ },
+ {
+  "file": "settings.json",
+  "source": "settings",
+  "interaction": "hover",
+  "frames": 50,
+  "fps": 30
+ },
+ {
+  "file": "plus-to-x.json",
+  "source": "plusToX",
+  "interaction": "click-toggle",
+  "frames": 30,
+  "fps": 30
+ },
+ {
+  "file": "trash.json",
+  "source": "trash2",
+  "interaction": "hover",
+  "frames": 5,
+  "fps": 30
+ },
+ {
+  "file": "edit.json",
+  "source": "edit",
+  "interaction": "hover",
+  "frames": 60,
+  "fps": 30
+ },
+ {
+  "file": "retry.json",
+  "source": "rotateCcw",
+  "interaction": "click-replay",
+  "frames": 40,
+  "fps": 30
+ },
+ {
+  "file": "refresh.json",
+  "source": "refresh",
+  "interaction": "click-replay",
+  "frames": 60,
+  "fps": 30
+ },
+ {
+  "file": "pull-request.json",
+  "source": "gitPullRequest",
+  "interaction": "hover-replay",
+  "frames": 40,
+  "fps": 30
+ },
+ {
+  "file": "terminal.json",
+  "source": "terminal",
+  "interaction": "loop",
+  "frames": 40,
+  "fps": 30
+ },
+ {
+  "file": "share.json",
+  "source": "share",
+  "interaction": "hover",
+  "frames": 75,
+  "fps": 30
+ },
+ {
+  "file": "sun.json",
+  "source": "sun",
+  "interaction": "hover-replay",
+  "frames": 40,
+  "fps": 30
+ },
+ {
+  "file": "moon.json",
+  "source": "moon",
+  "interaction": "hover-replay",
+  "frames": 40,
+  "fps": 30
+ },
+ {
+  "file": "arrow-down.json",
+  "source": "arrowDown",
+  "interaction": "loop",
+  "frames": 180,
+  "fps": 60
+ },
+ {
+  "file": "shield.json",
+  "source": "shield",
+  "interaction": "hover-replay",
+  "frames": 34,
+  "fps": 30
+ },
+ {
+  "file": "layers.json",
+  "source": "layers",
+  "interaction": "hover-replay",
+  "frames": 40,
+  "fps": 30
+ },
+ {
+  "file": "list.json",
+  "source": "list",
+  "interaction": "hover-replay",
+  "frames": 40,
+  "fps": 30
+ },
+ {
+  "file": "file.json",
+  "source": "file",
+  "interaction": "hover-replay",
+  "frames": 34,
+  "fps": 30
+ },
+ {
+  "file": "globe.json",
+  "source": "globe",
+  "interaction": "hover-loop",
+  "frames": 40,
+  "fps": 30
+ },
+ {
+  "file": "tag.json",
+  "source": "tag",
+  "interaction": "hover-replay",
+  "frames": 40,
+  "fps": 30
+ },
+ {
+  "file": "folder.json",
+  "source": "folder",
+  "interaction": "hover",
+  "frames": 8,
+  "fps": 30
+ },
+ {
+  "file": "maximize.json",
+  "source": "maximizeMinimize",
+  "interaction": "click-toggle",
+  "frames": 10,
+  "fps": 30
+ }
+]
