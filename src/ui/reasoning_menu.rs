@@ -51,7 +51,7 @@ pub fn trigger(
     super::button::selector(t, "reasoning-trigger", open)
         .flex_none()
         .aria_label(SharedString::from(format!("Reasoning: {text}")))
-        .child(icon("icons/reasoning.svg", t.size.icon_sm, t.colors.text_muted))
+        .child(icon("icons/gauge.svg", t.size.icon_sm, t.colors.text_muted))
         .child(div().text_color(fg).whitespace_nowrap().child(text))
         .child(super::button::chevron(t, open))
         .when(!open, |d| {
