@@ -162,16 +162,24 @@ pub fn menu(
     )
 }
 
-/// A clickable row's frame, with its hover.
+/// A clickable row's frame, with its smooth hover wash and press cushion.
 fn frame(t: &Theme, id: (&'static str, usize)) -> gpui::Stateful<gpui::Div> {
     let hover = t.colors.hover;
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .rounded(t.radius.button.min(px(10.)))
-        .cursor_pointer()
-        .hover(move |d| d.bg(hover))
+    let radius = t.radius.button.min(px(10.));
+    let key = gpui::SharedString::from(format!("add-row-{}-{}", id.0, id.1));
+    super::motion::soft_surface(
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .rounded(radius)
+            .cursor_pointer(),
+        key,
+        hover,
+        t.extra.press,
+        radius,
+        t,
+    )
 }
 
 fn on_run(

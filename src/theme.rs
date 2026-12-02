@@ -451,13 +451,24 @@ impl Theme {
     /// shadow under it and a breath of blur below that, as a key sits on a
     /// board. Pressed, it has none (the button goes down).
     pub fn elevation_button(&self) -> Vec<BoxShadow> {
+        self.elevation_button_at(1.)
+    }
+
+    /// `elevation_button` scaled by `lift` (`1.0` at rest, `0.0` fully pressed),
+    /// so pressing and releasing a button eases its shadow smoothly rather than
+    /// dropping it in a single frame.
+    pub fn elevation_button_at(&self, lift: f32) -> Vec<BoxShadow> {
+        let lift = lift.clamp(0., 1.);
+        if lift <= 0.01 {
+            return vec![];
+        }
         let d = self.is_dark;
         [(1., 1., 0.10, 0.45), (2., 4., 0.06, 0.25)]
             .into_iter()
             .map(|(y, blur, light, dark)| BoxShadow {
-                color: ink(if d { dark } else { light }),
-                offset: point(px(0.), px(y)),
-                blur_radius: px(blur),
+                color: ink((if d { dark } else { light }) * lift),
+                offset: point(px(0.), px(y * lift)),
+                blur_radius: px(blur * lift),
                 spread_radius: px(0.),
                 inset: false,
             })
@@ -468,8 +479,15 @@ impl Theme {
     /// shade deeper at the foot, so it reads as a pressable thing rather
     /// than a flat patch. Never enough to see as a gradient.
     pub fn button_face(&self, fill: Hsla) -> gpui::Background {
+        self.button_face_at(fill, 1.)
+    }
+
+    /// `button_face` with its top sheen and foot shade scaled by `lift` (`1.0`
+    /// at rest, `0.0` flat when pressed).
+    pub fn button_face_at(&self, fill: Hsla, lift: f32) -> gpui::Background {
+        let lift = lift.clamp(0., 1.);
         let shade = |by: f32| Hsla {
-            l: (fill.l + by).clamp(0., 1.),
+            l: (fill.l + by * lift).clamp(0., 1.),
             ..fill
         };
         gpui::linear_gradient(
@@ -477,6 +495,36 @@ impl Theme {
             gpui::linear_color_stop(shade(0.045), 0.),
             gpui::linear_color_stop(shade(-0.03), 1.),
         )
+    }
+
+    /// Mix two colours in RGBA at `k` (`0..=1`), preserving hue when fading
+    /// from or into a completely transparent stop (`a == 0`).
+    pub fn blend(from: Hsla, to: Hsla, k: f32) -> Hsla {
+        let k = k.clamp(0., 1.);
+        if k <= 0.001 {
+            return from;
+        }
+        if k >= 0.999 {
+            return to;
+        }
+        let (a, b) = (from.to_rgb(), to.to_rgb());
+        if a.a <= 0.001 {
+            return gpui::Rgba { a: b.a * k, ..b }.into();
+        }
+        if b.a <= 0.001 {
+            return gpui::Rgba {
+                a: a.a * (1. - k),
+                ..a
+            }
+            .into();
+        }
+        gpui::Rgba {
+            r: a.r + (b.r - a.r) * k,
+            g: a.g + (b.g - a.g) * k,
+            b: a.b + (b.b - a.b) * k,
+            a: a.a + (b.a - a.a) * k,
+        }
+        .into()
     }
 
     /// The backdrops of the welcome page's artifact cards: the palette's
@@ -1192,7 +1240,6 @@ pub struct Sizes {
     pub panel_out_ms: u64,          // 200 base: a side panel sliding back out
     pub toast_in_ms: u64,           // 200 base: a notice springing up from the foot
     // Signal, live: two durations outside the three (decision D4).
-    #[allow(dead_code)] // taken up by the Signal, live phases
     pub tap_ms: u64,                // 100: press feedback (a button scales to 0.97)
     #[allow(dead_code)] // taken up by the Signal, live phases
     pub cool_ms: u64,               // 900: the cooling, a step landing hot and cooling to ink
@@ -1611,6 +1658,8 @@ pub fn menu_row(
     id: impl Into<gpui::ElementId>,
     selected_item: bool,
 ) -> gpui::Stateful<Div> {
+    let id: gpui::ElementId = id.into();
+    let key = SharedString::from(format!("menu-row-{id:?}"));
     let hover = t.colors.hover;
     let row = div()
         .id(id)
@@ -1627,7 +1676,7 @@ pub fn menu_row(
     if selected_item {
         selected(t, row)
     } else {
-        row.hover(move |d| d.bg(hover))
+        crate::ui::motion::soft_surface(row, key, hover, t.extra.press, t.radius.button, t)
     }
 }
 

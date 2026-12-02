@@ -144,22 +144,32 @@ pub fn menu(
         let picked = mode == current;
         let st = state.clone();
         let row_fg = tint(t, mode).unwrap_or(t.colors.text);
-        rows = super::motion::cascade(rows, &mut n, "mode-in", t, 
-            div()
-                .id(SharedString::from(format!("mode-{}", mode.label())))
-                .mx(px(4.))
-                .px(px(8.))
-                .py(px(5.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .rounded(t.radius.button)
-                .cursor_pointer()
-                .when(picked, |d| d.bg(active_bg))
-                .hover(move |d| d.bg(active_bg))
+        let row_id = SharedString::from(format!("mode-{}", mode.label()));
+        let base_row = div()
+            .id(row_id.clone())
+            .mx(px(4.))
+            .px(px(8.))
+            .py(px(5.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .rounded(t.radius.button)
+            .cursor_pointer();
+        let base_row = if picked {
+            super::motion::press_listeners(base_row.relative().bg(active_bg), row_id)
+        } else {
+            super::motion::soft_surface(base_row, row_id, active_bg, t.extra.press, t.radius.button, t)
+        };
+        rows = super::motion::cascade(
+            rows,
+            &mut n,
+            "mode-in",
+            t,
+            base_row
                 .child(icon(mode.icon(), t.size.icon_lg, row_fg))
                 .child(
                     div()
+                        .relative()
                         .flex_1()
                         .min_w_0()
                         .flex()
@@ -170,7 +180,7 @@ pub fn menu(
                             m => m.description(),
                         })),
                 )
-                .child(div().w(px(14.)).flex_none().when(picked, |d| d.child(icon("icons/check.svg", t.size.icon_sm, t.colors.text))))
+                .child(div().relative().w(px(14.)).flex_none().when(picked, |d| d.child(icon("icons/check.svg", t.size.icon_sm, t.colors.text))))
                 .on_click(move |_, _, cx| st.update(cx, |s, cx| s.set_mode(mode, cx))),
         );
     }

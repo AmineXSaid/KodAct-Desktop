@@ -141,6 +141,13 @@ pub fn ease_move(k: f32) -> f32 {
     }
 }
 
+/// Poised release curve (`cubic-bezier(0.22, 1, 0.36, 1)`): immediate lift-off
+/// with a cushioned, non-bouncy settle for controls rebounding from a press
+/// and sliding segmented pills.
+pub fn ease_release(k: f32) -> f32 {
+    bezier(0.22, 1., 0.36, 1., k)
+}
+
 fn once(ms: u64) -> gpui::Animation {
     gpui::Animation::new(std::time::Duration::from_millis(played(ms)))
         .with_easing(gpui::ease_out_quint())
@@ -232,6 +239,79 @@ pub struct Tween {
 }
 
 impl Tween {
+    /// Step the interpolation at `now`, returning `(value, in_flight)`.
+    pub fn step_at(
+        &mut self,
+        target: bool,
+        enter_ms: u64,
+        exit_ms: u64,
+        enter_ease: fn(f32) -> f32,
+        exit_ease: fn(f32) -> f32,
+        now: std::time::Instant,
+    ) -> (f32, bool) {
+        let goal = if target { 1.0 } else { 0.0 };
+        if reduced_motion() {
+            self.target = target;
+            self.from = goal;
+            self.started = None;
+            self.last_value = goal;
+            return (goal, false);
+        }
+        if target != self.target {
+            self.from = self.last_value;
+            self.target = target;
+            self.started = Some(now);
+        }
+        let Some(started) = self.started else {
+            self.last_value = goal;
+            return (goal, false);
+        };
+        let dur_ms = played(if target { enter_ms } else { exit_ms }).max(1);
+        let raw =
+            (now.saturating_duration_since(started).as_secs_f32() / (dur_ms as f32 / 1000.0))
+                .clamp(0.0, 1.0);
+        let eased = if target {
+            enter_ease(raw)
+        } else {
+            exit_ease(raw)
+        };
+        let val = self.from + (goal - self.from) * eased;
+        self.last_value = val;
+        if raw >= 1.0 {
+            self.started = None;
+            self.from = goal;
+            self.last_value = goal;
+            (goal, false)
+        } else {
+            (val, true)
+        }
+    }
+
+    /// Current eased progress in `0.0..=1.0` with custom enter and exit curves,
+    /// requesting another frame while the transition is still in flight.
+    pub fn value_with(
+        &mut self,
+        target: bool,
+        enter_ms: u64,
+        exit_ms: u64,
+        enter_ease: fn(f32) -> f32,
+        exit_ease: fn(f32) -> f32,
+        window: &mut gpui::Window,
+    ) -> f32 {
+        let (val, moving) = self.step_at(
+            target,
+            enter_ms,
+            exit_ms,
+            enter_ease,
+            exit_ease,
+            std::time::Instant::now(),
+        );
+        if moving {
+            window.request_animation_frame();
+        }
+        val
+    }
+
     /// Current eased progress in `0.0..=1.0`, requesting another frame
     /// while the transition is still in flight.
     pub fn value(
@@ -241,42 +321,158 @@ impl Tween {
         exit_ms: u64,
         window: &mut gpui::Window,
     ) -> f32 {
-        let goal = if target { 1.0 } else { 0.0 };
+        self.value_with(
+            target,
+            enter_ms,
+            exit_ms,
+            ease_out,
+            |r| 1.0 - (1.0 - r).powi(4),
+            window,
+        )
+    }
+}
+
+/// Tactile hover and press-latch state for interactive controls (`button.rs`
+/// and soft rows). Holds sub-frame trackpad taps and keyboard activations for
+/// `tap_ms` (`100ms`) so quick clicks still cushion smoothly before settling
+/// back over `window_in_ms` (`200ms`).
+#[derive(Default)]
+pub struct Feel {
+    hovered: bool,
+    pressed: bool,
+    pressed_at: Option<std::time::Instant>,
+    released_at: Option<std::time::Instant>,
+    hover: Tween,
+    press: Tween,
+}
+
+impl Feel {
+    pub fn set_hover_at(&mut self, on: bool, now: std::time::Instant) -> bool {
+        let changed = self.hovered != on;
+        self.hovered = on;
+        if on != self.hover.target {
+            self.hover.from = self.hover.last_value;
+            self.hover.target = on;
+            self.hover.started = Some(now);
+        }
+        changed
+    }
+
+    pub fn set_hover(&mut self, on: bool) -> bool {
+        self.set_hover_at(on, std::time::Instant::now())
+    }
+
+    pub fn press_at(&mut self, now: std::time::Instant) {
+        self.pressed = true;
+        self.pressed_at = Some(now);
+        self.released_at = None;
+        if !self.press.target {
+            self.press.from = self.press.last_value;
+            self.press.target = true;
+            self.press.started = Some(now);
+        }
+    }
+
+    pub fn press(&mut self) {
+        self.press_at(std::time::Instant::now());
+    }
+
+    pub fn release_at(&mut self, now: std::time::Instant) {
+        if self.pressed {
+            self.pressed = false;
+            self.released_at = Some(now);
+        }
+    }
+
+    pub fn release(&mut self) {
+        self.release_at(std::time::Instant::now());
+    }
+
+    /// One-shot cushioned tap (such as pressing Enter or Space on a focused button).
+    pub fn tap(&mut self) {
+        let now = std::time::Instant::now();
+        self.pressed = false;
+        self.pressed_at = Some(now);
+        self.released_at = Some(now);
+        if !self.press.target {
+            self.press.from = self.press.last_value;
+            self.press.target = true;
+            self.press.started = Some(now);
+        }
+    }
+
+    pub fn is_idle(&self) -> bool {
+        !self.hovered
+            && !self.pressed
+            && self.pressed_at.is_none()
+            && self.released_at.is_none()
+            && self.hover.started.is_none()
+            && self.press.started.is_none()
+    }
+
+    /// Evaluate `(hover_k, press_k, moving)` at `now`.
+    pub fn step_at(
+        &mut self,
+        tap_ms: u64,
+        release_ms: u64,
+        in_ms: u64,
+        out_ms: u64,
+        now: std::time::Instant,
+    ) -> (f32, f32, bool) {
         if reduced_motion() {
-            self.target = target;
-            self.from = goal;
-            self.started = None;
-            self.last_value = goal;
-            return goal;
+            self.pressed_at = None;
+            self.released_at = None;
+            return (
+                if self.hovered { 1. } else { 0. },
+                if self.pressed { 1. } else { 0. },
+                false,
+            );
         }
-        if target != self.target {
-            self.from = self.last_value;
-            self.target = target;
-            self.started = Some(std::time::Instant::now());
+        let hold = std::time::Duration::from_millis(played(tap_ms).max(1));
+        let latched = self
+            .pressed_at
+            .is_some_and(|t0| now.saturating_duration_since(t0) < hold);
+        if !latched && !self.pressed {
+            let release_start = match (self.pressed_at.take(), self.released_at.take()) {
+                (Some(t0), Some(tr)) => Some(tr.max(t0 + hold)),
+                (Some(t0), None) => Some(t0 + hold),
+                (None, Some(tr)) => Some(tr),
+                (None, None) => None,
+            };
+            if let Some(at) = release_start.filter(|_| self.press.target) {
+                self.press.from = 1.0;
+                self.press.last_value = 1.0;
+                self.press.target = false;
+                self.press.started = Some(at);
+            }
         }
-        let Some(started) = self.started else {
-            self.last_value = goal;
-            return goal;
-        };
-        let dur_ms = played(if target { enter_ms } else { exit_ms }).max(1);
-        let raw = (started.elapsed().as_secs_f32() / (dur_ms as f32 / 1000.0)).clamp(0.0, 1.0);
-        // Entering: poised quintic ease-out; exiting: crisp quartic ease-out.
-        let eased = if target {
-            1.0 - (1.0 - raw).powi(5)
-        } else {
-            1.0 - (1.0 - raw).powi(4)
-        };
-        let val = self.from + (goal - self.from) * eased;
-        self.last_value = val;
-        if raw >= 1.0 {
-            self.started = None;
-            self.from = goal;
-            self.last_value = goal;
-            goal
-        } else {
+        let (hk, hm) = self.hover.step_at(self.hovered, in_ms, out_ms, ease_out, ease_out, now);
+        let (pk, pm) = self.press.step_at(
+            self.pressed || latched,
+            tap_ms,
+            release_ms,
+            ease_out,
+            ease_release,
+            now,
+        );
+        let moving = hm || pm || (latched && !self.pressed);
+        (hk, pk, moving)
+    }
+
+    /// Evaluate `(hover_k, press_k)` for the current frame, scheduling the next
+    /// animation frame while hover, press-latch, or release settle is active.
+    pub fn frame(&mut self, t: &crate::theme::Theme, window: &mut gpui::Window) -> (f32, f32) {
+        let (hk, pk, moving) = self.step_at(
+            t.size.tap_ms,
+            t.size.window_in_ms,
+            t.size.pop_in_ms,
+            t.size.menu_out_ms,
+            std::time::Instant::now(),
+        );
+        if moving {
             window.request_animation_frame();
-            val
         }
+        (hk, pk)
     }
 }
 
@@ -368,8 +564,8 @@ pub fn spotlight<E: gpui::Styled + gpui::IntoElement + 'static>(
 }
 
 /// A menu at its anchor (the title bar's, the sidebar's, a chat's): it
-/// glides 8–10px smoothly out from its anchor while fading in without clipping
-/// shadows; leaving, it settles 8px back toward its anchor while fading cleanly.
+/// glides 6px smoothly out from its anchor while fading in without clipping
+/// shadows; leaving, it settles 6px back toward its anchor while fading cleanly.
 /// `up`: it opens upward (anchored by its foot, so bottom margin moves it).
 pub fn unfold<E: gpui::Styled + gpui::IntoElement + 'static>(
     el: E,
@@ -390,9 +586,9 @@ pub fn unfold<E: gpui::Styled + gpui::IntoElement + 'static>(
             move |d, k| {
                 let d = d.opacity((1. - k).powf(1.25));
                 if up {
-                    d.mb(px(8. * (1. - k)))
+                    d.mb(px(8. - 6. * k))
                 } else {
-                    d.mt(px(-8. * k))
+                    d.mt(px(-6. * k))
                 }
             },
         )
@@ -404,9 +600,9 @@ pub fn unfold<E: gpui::Styled + gpui::IntoElement + 'static>(
             move |d, k| {
                 let d = d.opacity(k.powf(0.8));
                 if up {
-                    d.mb(px(8. * k))
+                    d.mb(px(8. - 6. * (1. - k)))
                 } else {
-                    d.mt(px(-10. * (1. - k)))
+                    d.mt(px(-6. * (1. - k)))
                 }
             },
         )
@@ -444,8 +640,8 @@ pub fn drop_menu(
 }
 
 /// A menu over the composer (the model, the mode, the design chips, the +):
-/// it glides 10px upward into place with quartic easing on open and settles back
-/// 8px toward its trigger on close. `lift` is its bottom margin at rest.
+/// it glides 6px upward into place with quartic easing on open and settles back
+/// 6px toward its trigger on close. `lift` is its bottom margin at rest.
 pub fn composer_menu(
     body: gpui::Stateful<gpui::Div>,
     id: &str,
@@ -461,14 +657,14 @@ pub fn composer_menu(
         body.with_animation(
             SharedString::from(format!("{id}-out")),
             menu_leave(t.size.menu_out_ms),
-            move |d, k| d.opacity((1. - k).powf(1.25)).mb(px(lift - 8. * k)),
+            move |d, k| d.opacity((1. - k).powf(1.25)).mb(px(lift - 6. * k)),
         )
         .into_any_element()
     } else {
         body.with_animation(
             SharedString::from(format!("{id}-in")),
             menu_once(t.size.pop_in_ms + 60),
-            move |d, k| d.opacity(k.powf(0.8)).mb(px(lift - 10. * (1. - k))),
+            move |d, k| d.opacity(k.powf(0.8)).mb(px(lift - 6. * (1. - k))),
         )
         .into_any_element()
     }
@@ -1026,30 +1222,199 @@ pub fn sidebar_slide(
         .into_any_element()
 }
 
-/// A row's hover wash easing in under its content, where `.hover()` would
-/// snap. Make it the row's first child; the row is `relative`.
-pub fn hover_wash(
-    id: impl Into<gpui::ElementId>,
-    color: gpui::Hsla,
+thread_local! {
+    static SURFACE_FEELS: std::cell::RefCell<std::collections::HashMap<String, Feel>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+#[derive(gpui::IntoElement)]
+struct SoftSurfaceLayer {
+    key: gpui::SharedString,
+    hovered_override: Option<bool>,
+    hover: gpui::Hsla,
+    press: gpui::Hsla,
+    radius: gpui::Pixels,
+    tap_ms: u64,
+    release_ms: u64,
+    in_ms: u64,
+    out_ms: u64,
+}
+
+impl gpui::RenderOnce for SoftSurfaceLayer {
+    fn render(self, window: &mut gpui::Window, _cx: &mut gpui::App) -> impl gpui::IntoElement {
+        use gpui::{div, prelude::*, px};
+        let (hk, pk, moving) = SURFACE_FEELS.with(|m| {
+            let mut m = m.borrow_mut();
+            if m.len() > 2048 {
+                m.retain(|_, f| !f.is_idle());
+            }
+            let f = m.entry(self.key.to_string()).or_default();
+            if let Some(h) = self.hovered_override {
+                f.set_hover(h);
+            }
+            f.step_at(
+                self.tap_ms,
+                self.release_ms,
+                self.in_ms,
+                self.out_ms,
+                std::time::Instant::now(),
+            )
+        });
+        if moving {
+            window.request_animation_frame();
+        }
+        if hk <= 0.001 && pk <= 0.001 {
+            return div().size_0().into_any_element();
+        }
+        let wash = crate::theme::Theme::blend(
+            crate::theme::Theme::blend(gpui::transparent_black(), self.hover, hk),
+            self.press,
+            pk,
+        );
+        let ix = px(1.0 * pk);
+        let iy = px(0.45 * pk);
+        let sink = px(0.35 * pk);
+        div()
+            .absolute()
+            .top(iy + sink)
+            .bottom((iy - sink).max(px(0.)))
+            .left(ix)
+            .right(ix)
+            .rounded(self.radius)
+            .bg(wash)
+            .into_any_element()
+    }
+}
+
+/// Attach left-button press and release listeners to a row or trigger so its
+/// `SoftSurfaceLayer` cushions on click without claiming `.on_hover`.
+pub fn press_listeners(
+    el: gpui::Stateful<gpui::Div>,
+    key: impl Into<gpui::SharedString>,
+) -> gpui::Stateful<gpui::Div> {
+    use gpui::{prelude::*, MouseButton};
+    let key: gpui::SharedString = key.into();
+    let (k_down, k_up, k_out) = (key.clone(), key.clone(), key);
+    el.on_mouse_down(MouseButton::Left, move |_, window, _| {
+        SURFACE_FEELS.with(|m| {
+            m.borrow_mut().entry(k_down.to_string()).or_default().press();
+        });
+        window.refresh();
+    })
+    .on_mouse_up(MouseButton::Left, move |_, window, _| {
+        SURFACE_FEELS.with(|m| {
+            if let Some(f) = m.borrow_mut().get_mut(k_up.as_ref()) {
+                f.release();
+            }
+        });
+        window.refresh();
+    })
+    .on_mouse_up_out(MouseButton::Left, move |_, window, _| {
+        SURFACE_FEELS.with(|m| {
+            if let Some(f) = m.borrow_mut().get_mut(k_out.as_ref()) {
+                f.release();
+            }
+        });
+        window.refresh();
+    })
+}
+
+/// A bidirectional hover and press wash layer for a `relative` row that already
+/// tracks its own `hovered` state (such as `sidebar.rs` chat rows).
+pub fn soft_wash_for(
+    key: impl Into<gpui::SharedString>,
+    hovered: bool,
+    hover: gpui::Hsla,
+    press: gpui::Hsla,
+    radius: gpui::Pixels,
     t: &crate::theme::Theme,
 ) -> gpui::AnyElement {
-    use gpui::{div, prelude::*, AnimationExt as _};
-    div()
-        .absolute()
-        .top_0()
-        .bottom_0()
-        .left_0()
-        .right_0()
-        .rounded(t.radius.button)
-        .bg(color)
-        .with_animation(id, once(t.motion_ms), |d, k| d.opacity(k))
-        .into_any_element()
+    use gpui::prelude::*;
+    SoftSurfaceLayer {
+        key: key.into(),
+        hovered_override: Some(hovered),
+        hover,
+        press,
+        radius,
+        tap_ms: t.size.tap_ms,
+        release_ms: t.size.window_in_ms,
+        in_ms: t.size.pop_in_ms,
+        out_ms: t.size.menu_out_ms,
+    }
+    .into_any_element()
+}
+
+/// Give a `Stateful<Div>` row, chip, or selector trigger a smooth bidirectional
+/// hover wash (`120ms` in, `140ms` out) and a cushioned `100ms` press / `200ms`
+/// settle layer underneath its children. Call before adding foreground children,
+/// and only on elements that do not set their own `.on_hover`.
+pub fn soft_surface(
+    el: gpui::Stateful<gpui::Div>,
+    key: impl Into<gpui::SharedString>,
+    hover: gpui::Hsla,
+    press: gpui::Hsla,
+    radius: gpui::Pixels,
+    t: &crate::theme::Theme,
+) -> gpui::Stateful<gpui::Div> {
+    use gpui::prelude::*;
+    let key: gpui::SharedString = key.into();
+    let k_hover = key.clone();
+    let el = press_listeners(el.relative(), key.clone()).on_hover(move |on, window, _| {
+        let changed = SURFACE_FEELS.with(|m| {
+            m.borrow_mut()
+                .entry(k_hover.to_string())
+                .or_default()
+                .set_hover(*on)
+        });
+        if changed {
+            window.refresh();
+        }
+    });
+    el.child(SoftSurfaceLayer {
+        key,
+        hovered_override: None,
+        hover,
+        press,
+        radius,
+        tap_ms: t.size.tap_ms,
+        release_ms: t.size.window_in_ms,
+        in_ms: t.size.pop_in_ms,
+        out_ms: t.size.menu_out_ms,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn quick_tap_latches_for_tap_ms_then_settles_smoothly() {
+        if reduced_motion() {
+            return;
+        }
+        let mut f = Feel::default();
+        let t0 = Instant::now();
+        f.press_at(t0);
+        let (_, pk0, m0) = f.step_at(100, 200, 120, 140, t0 + Duration::from_millis(20));
+        assert!(pk0 > 0.0 && pk0 < 1.0 && m0);
+
+        // Released after 25ms: the latch holds the press through 100ms.
+        f.release();
+        let (_, pk_mid, m_mid) = f.step_at(100, 200, 120, 140, t0 + Duration::from_millis(60));
+        assert!(pk_mid > pk0 && m_mid, "quick tap keeps cushioning inward");
+
+        let (_, pk_peak, m_peak) = f.step_at(100, 200, 120, 140, t0 + Duration::from_millis(99));
+        assert!(pk_peak > 0.99 && m_peak, "still scheduling next frame until latch expires");
+
+        // Past 100ms, the release settle eases smoothly back to rest over 200ms.
+        let (_, pk_rel, m_rel) = f.step_at(100, 200, 120, 140, t0 + Duration::from_millis(180));
+        assert!(pk_rel > 0.0 && pk_rel < 1.0 && m_rel);
+
+        let (_, pk_done, m_done) = f.step_at(100, 200, 120, 140, t0 + Duration::from_millis(320));
+        assert_eq!(pk_done, 0.0);
+        assert!(!m_done && f.is_idle());
+    }
 
     #[test]
     fn a_closing_panel_fades_before_its_width_closes() {

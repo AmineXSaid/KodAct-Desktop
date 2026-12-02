@@ -122,46 +122,54 @@ pub fn render(files: &[Changed], open: bool, cx: &ItemContext, t: &Theme) -> Any
     let rows = files[..shown].iter().enumerate().map(|(i, f)| {
         let name = f.name();
         let (st, b) = (cx.state.clone(), f.block);
-        div()
-            .id(SharedString::from(format!("edited-{chat}-{msg}-{i}")))
-            .flex()
-            .items_center()
-            .gap(t.space.sm)
-            .min_h(t.size.hit_sm + gpui::px(2.))
-            .px(t.space.md)
-            .cursor_pointer()
-            .hover(move |d| d.bg(hover))
-            .text_size(t.text.body_sm)
-            .child(badge(&f.path, name, t))
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .gap(t.space.sm)
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .child(
+        let row_id = SharedString::from(format!("edited-{chat}-{msg}-{i}"));
+        super::motion::soft_surface(
+            div()
+                .id(row_id.clone())
+                .flex()
+                .items_center()
+                .gap(t.space.sm)
+                .min_h(t.size.hit_sm + gpui::px(2.))
+                .px(t.space.md)
+                .cursor_pointer()
+                .text_size(t.text.body_sm),
+            row_id,
+            hover,
+            t.extra.press,
+            gpui::px(0.),
+            t,
+        )
+        .child(badge(&f.path, name, t))
+        .child(
+            div()
+                .relative()
+                .flex()
+                .items_baseline()
+                .gap(t.space.sm)
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(t.colors.text)
+                        .child(name.to_string()),
+                )
+                // Its folder, quiet beside it.
+                .when_some(f.folder(), |d, dir| {
+                    d.child(
                         div()
-                            .flex_none()
-                            .text_color(t.colors.text)
-                            .child(name.to_string()),
+                            .min_w_0()
+                            .text_ellipsis()
+                            .text_size(t.text.caption)
+                            .text_color(t.colors.text_subtle)
+                            .child(dir.to_string()),
                     )
-                    // Its folder, quiet beside it.
-                    .when_some(f.folder(), |d, dir| {
-                        d.child(
-                            div()
-                                .min_w_0()
-                                .text_ellipsis()
-                                .text_size(t.text.caption)
-                                .text_color(t.colors.text_subtle)
-                                .child(dir.to_string()),
-                        )
-                    }),
-            )
-            .child(counts(f.adds, f.dels, t))
-            .on_click(move |_, _, cx| st.update(cx, |s, cx| s.jump_to_block(msg, b, cx)))
+                }),
+        )
+        .child(counts(f.adds, f.dels, t).relative())
+        .on_click(move |_, _, cx| st.update(cx, |s, cx| s.jump_to_block(msg, b, cx)))
     });
     let (adds, dels) = files
         .iter()
@@ -195,28 +203,35 @@ pub fn render(files: &[Changed], open: bool, cx: &ItemContext, t: &Theme) -> Any
         )
         .child(div().flex().flex_col().py(t.space.xs).children(rows))
         .when(n > FIRST, |d| {
+            let all_id = SharedString::from(format!("edited-all-{chat}-{msg}"));
             d.child(
-                div()
-                    .id(SharedString::from(format!("edited-all-{chat}-{msg}")))
-                    .flex()
-                    .items_center()
-                    .px(t.space.md)
-                    .py(t.space.sm + gpui::px(2.))
-                    .border_t_1()
-                    .border_color(t.colors.border)
-                    .cursor_pointer()
-                    .hover(move |d| d.bg(hover))
-                    .text_size(t.text.body_sm)
-                    .text_color(t.colors.text)
-                    .child(div().flex_1().min_w_0().child(if open {
-                        "Show less".to_string()
-                    } else {
-                        format!("Show all {n}")
-                    }))
-                    .child(counts(adds, dels, t))
-                    .on_click(move |_, _, cx| {
-                        st.update(cx, |s, cx| s.toggle_edited(chat, msg, cx))
-                    }),
+                super::motion::soft_surface(
+                    div()
+                        .id(all_id.clone())
+                        .flex()
+                        .items_center()
+                        .px(t.space.md)
+                        .py(t.space.sm + gpui::px(2.))
+                        .border_t_1()
+                        .border_color(t.colors.border)
+                        .cursor_pointer()
+                        .text_size(t.text.body_sm)
+                        .text_color(t.colors.text),
+                    all_id,
+                    hover,
+                    t.extra.press,
+                    gpui::px(0.),
+                    t,
+                )
+                .child(div().relative().flex_1().min_w_0().child(if open {
+                    "Show less".to_string()
+                } else {
+                    format!("Show all {n}")
+                }))
+                .child(counts(adds, dels, t).relative())
+                .on_click(move |_, _, cx| {
+                    st.update(cx, |s, cx| s.toggle_edited(chat, msg, cx))
+                }),
             )
         })
         .into_any_element()

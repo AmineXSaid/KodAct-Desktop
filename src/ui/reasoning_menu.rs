@@ -87,8 +87,8 @@ fn row(
     picked: bool,
 ) -> gpui::Stateful<gpui::Div> {
     let active_bg = t.colors.hover;
-    div()
-        .id(id)
+    let base = div()
+        .id(id.clone())
         .mx(px(4.))
         .px(px(8.))
         .py(px(5.))
@@ -96,29 +96,34 @@ fn row(
         .items_center()
         .gap(px(10.))
         .rounded(t.radius.button)
-        .cursor_pointer()
-        .when(picked, |d| d.bg(active_bg))
-        .hover(move |d| d.bg(active_bg))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .text_color(t.colors.text_strong)
-                        .font_weight(if picked { FontWeight::MEDIUM } else { FontWeight::NORMAL })
-                        .child(name),
-                )
-                .child(div().text_size(t.text.caption).text_color(t.colors.text_subtle).child(note)),
-        )
-        .child(
-            div()
-                .w(px(14.))
-                .flex_none()
-                .when(picked, |d| d.child(icon("icons/check.svg", t.size.icon_sm, t.colors.text))),
-        )
+        .cursor_pointer();
+    let base = if picked {
+        super::motion::press_listeners(base.relative().bg(active_bg), id)
+    } else {
+        super::motion::soft_surface(base, id, active_bg, t.extra.press, t.radius.button, t)
+    };
+    base.child(
+        div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .text_color(t.colors.text_strong)
+                    .font_weight(if picked { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                    .child(name),
+            )
+            .child(div().text_size(t.text.caption).text_color(t.colors.text_subtle).child(note)),
+    )
+    .child(
+        div()
+            .relative()
+            .w(px(14.))
+            .flex_none()
+            .when(picked, |d| d.child(icon("icons/check.svg", t.size.icon_sm, t.colors.text))),
+    )
 }
 
 fn note(e: Effort) -> &'static str {

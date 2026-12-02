@@ -463,39 +463,50 @@ impl Render for Sidebar {
                     .filter(|p| !p.scratch)
                     .map(|p| p.name.clone());
                 let (state_menu, state_right) = (self.state.clone(), self.state.clone());
-                let row = div()
-                    .id(("chat", id))
-                    .group("row")
-                    .flex()
-                    .items_center()
-                    .gap(t.space.sm)
-                    .h(t.size.chat_row)
-                    .px(t.space.md)
-                    .text_size(t.text.body)
-                    .rounded(t.radius.button)
-                    .cursor_pointer()
-                    .text_color(if selected {
-                        t.colors.text_strong
-                    } else {
-                        t.colors.text_body
-                    })
-                    .relative()
-                    // The open chat: a soft fill, no coloured edge.
-                    .when(selected, |d| crate::theme::selected(&t, d))
-                    .when(!selected && row_hover == Some(id), |d| {
-                        d.child(super::motion::hover_wash(("chat-wash", id), hover, &t))
-                    })
-                    .on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                        let next = match (*on, this.row_hover) {
-                            (true, _) => Some(id),
-                            (false, Some(r)) if r == id => None,
-                            (false, other) => other,
-                        };
-                        if next != this.row_hover {
-                            this.row_hover = next;
-                            cx.notify();
-                        }
-                    }))
+                let wash_key = SharedString::from(format!("chat-wash-{id}"));
+                let row = super::motion::press_listeners(
+                    div()
+                        .id(("chat", id))
+                        .group("row")
+                        .flex()
+                        .items_center()
+                        .gap(t.space.sm)
+                        .h(t.size.chat_row)
+                        .px(t.space.md)
+                        .text_size(t.text.body)
+                        .rounded(t.radius.button)
+                        .cursor_pointer()
+                        .text_color(if selected {
+                            t.colors.text_strong
+                        } else {
+                            t.colors.text_body
+                        })
+                        .relative(),
+                    wash_key.clone(),
+                )
+                // The open chat: a soft fill, no coloured edge.
+                .when(selected, |d| crate::theme::selected(&t, d))
+                .when(!selected, |d| {
+                    d.child(super::motion::soft_wash_for(
+                        wash_key,
+                        row_hover == Some(id),
+                        hover,
+                        t.extra.press,
+                        t.radius.button,
+                        &t,
+                    ))
+                })
+                .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                    let next = match (*on, this.row_hover) {
+                        (true, _) => Some(id),
+                        (false, Some(r)) if r == id => None,
+                        (false, other) => other,
+                    };
+                    if next != this.row_hover {
+                        this.row_hover = next;
+                        cx.notify();
+                    }
+                }))
                     .map(|d| {
                         if editing {
                             // The title, editable: Enter or a click away keeps it, Esc puts it back.

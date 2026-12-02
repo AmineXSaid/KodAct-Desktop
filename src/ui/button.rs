@@ -281,13 +281,30 @@ impl Button {
     }
 }
 
+fn focus_ring(edge: Hsla) -> Vec<gpui::BoxShadow> {
+    vec![gpui::BoxShadow {
+        color: edge,
+        offset: gpui::point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(1.5),
+        inset: false,
+    }]
+}
+
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
         let focus = focus_handle(&self.id, window, cx);
+        let feel_id = ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), "feel".into());
+        let feel = window.use_keyed_state(feel_id, cx, |_, _| super::motion::Feel::default());
         let paint = self.variant.paint(&t);
         let icon_only = self.label.is_none();
         let inert = self.disabled || self.loading;
+        let (hover_k, press_k) = if inert {
+            (0., 0.)
+        } else {
+            feel.update(cx, |f, _| f.frame(&t, window))
+        };
         let (h, pad, icon_size, text) = match (self.size, icon_only) {
             (Size::Compact, true) => (t.size.hit_sm, px(0.), t.size.icon_sm, t.text.caption),
             (Size::Regular, true) => (t.size.hit, px(0.), t.size.icon, t.text.body_sm),
@@ -310,101 +327,94 @@ impl RenderOnce for Button {
         let fg = if self.disabled {
             t.colors.text_subtle
         } else if self.variant == Variant::Ghost && icon_only && !self.selected {
-            // An icon at rest is muted; it darkens with its wash on hover.
-            t.colors.text_muted
+            // An icon at rest is muted; it brightens smoothly with its wash on hover or press.
+            Theme::blend(t.colors.text_muted, paint.fg, hover_k.max(press_k))
         } else {
             paint.fg
         };
-        let bg = if self.selected {
-            paint.hover_bg
-        } else if self.disabled
+        let eff_hover = if self.selected { 1. } else { hover_k };
+        let hover_bg = paint.hover_bg;
+        let plate_bg = if self.disabled
             && matches!(
                 self.variant,
                 Variant::Primary | Variant::Danger | Variant::Accent
             )
         {
             t.colors.hover
-        } else {
+        } else if self.disabled {
             paint.bg
+        } else if self.variant == Variant::Ghost {
+            Theme::blend(
+                Theme::blend(paint.bg, hover_bg, eff_hover),
+                t.extra.press,
+                press_k,
+            )
+        } else if self.variant.filled() {
+            Theme::blend(paint.bg, hover_bg, eff_hover.max(press_k * 0.75))
+        } else {
+            Theme::blend(
+                Theme::blend(paint.bg, hover_bg, eff_hover),
+                over(t.extra.press, paint.bg),
+                press_k,
+            )
         };
-        let hover_bg = paint.hover_bg;
+        let border_col = if self.outlined && icon_only {
+            t.extra.key_line
+        } else {
+            paint.border.unwrap_or(t.colors.surface.opacity(0.))
+        };
+        let lift = if self.disabled || self.selected {
+            0.
+        } else {
+            1. - press_k
+        };
+        let ix = px((if icon_only { 0.9 } else { 1.1 }) * press_k);
+        let iy = px(0.5 * press_k);
+        let sink = px(0.45 * press_k);
+        let plate = div()
+            .absolute()
+            .top(iy + sink)
+            .bottom((iy - sink).max(px(0.)))
+            .left(ix)
+            .right(ix)
+            .rounded(radius)
+            .border_1()
+            .border_color(border_col)
+            .map(|d| {
+                // What you press has a face and sits a hair off its surface;
+                // pressed, its shadow and face sheen settle smoothly down.
+                if self.disabled || self.selected {
+                    d.bg(plate_bg)
+                } else if self.variant.filled() {
+                    d.bg(t.button_face_at(plate_bg, lift))
+                        .shadow(t.elevation_button_at(lift))
+                } else if self.variant.raised() {
+                    d.bg(plate_bg).shadow(t.elevation_button_at(lift))
+                } else {
+                    d.bg(plate_bg)
+                }
+            });
+
         let lead: Option<AnyElement> = if self.loading {
             Some(spinner(icon_size, fg, self.id.clone()))
         } else {
-            self.icon.map(|p| icon(p, icon_size, fg).into_any_element())
+            let s = 1. - 0.055 * press_k;
+            self.icon.map(|p| {
+                icon(p, icon_size, fg)
+                    .with_transformation(gpui::Transformation::scale(gpui::size(s, s)))
+                    .into_any_element()
+            })
         };
         let describe = self.describe.clone().or_else(|| self.label.clone());
         let tooltip = self.tooltip.then(|| describe.clone()).flatten();
-        div()
-            .id(self.id.clone())
-            .role(accesskit::Role::Button)
-            .when_some(describe, |d, l| d.aria_label(l))
-            .track_focus(&focus)
-            .tab_index(0)
-            .tab_stop(!self.disabled)
-            .flex_none()
+        let content = div()
+            .relative()
+            .top(sink)
+            .min_w_0()
             .flex()
             .items_center()
             .justify_center()
             .gap(t.space.tight)
-            .h(h)
-            .when(icon_only, |d| d.w(h))
-            .when(!icon_only, |d| d.px(pad))
-            .rounded(radius)
-            .border_1()
-            .border_color(if self.outlined && icon_only {
-                t.extra.key_line
-            } else {
-                paint.border.unwrap_or(t.colors.surface.opacity(0.))
-            })
-            .map(|d| {
-                // What you press has a face and sits a hair off its surface.
-                if self.disabled || self.selected {
-                    d.bg(bg)
-                } else if self.variant.filled() {
-                    d.bg(t.button_face(bg)).shadow(t.elevation_button())
-                } else if self.variant.raised() {
-                    d.bg(bg).shadow(t.elevation_button())
-                } else {
-                    d.bg(bg)
-                }
-            })
-            .text_size(text)
-            .text_color(fg)
-            // Labels on buttons are set in the heavier cut.
-            .when(
-                matches!(
-                    self.variant,
-                    Variant::Primary | Variant::Danger | Variant::Accent | Variant::Secondary
-                ) || (self.variant == Variant::Ghost && self.size != Size::Compact),
-                |d| d.font_weight(gpui::FontWeight::SEMIBOLD),
-            )
-            .focus_visible({
-                let edge = focus_edge(&t);
-                move |s| s.border_color(edge)
-            })
-            .when(!inert, |d| {
-                let lifted = self.variant.filled() || self.variant.raised();
-                let face = t.button_face(hover_bg);
-                let filled = self.variant.filled();
-                d.cursor_pointer()
-                    .hover(move |s| {
-                        if filled {
-                            s.bg(face)
-                        } else {
-                            s.bg(hover_bg)
-                        }
-                    })
-                    // Pressed, it goes down: flat, a shade deeper, no lift.
-                    .active(move |s| {
-                        if lifted {
-                            s.bg(hover_bg).shadow(vec![])
-                        } else {
-                            s.opacity(0.85)
-                        }
-                    })
-            })
-            .when(self.disabled, |d| d.cursor_default().opacity(0.7))
             .children(lead)
             .when_some(self.label, |d, l| {
                 d.child(div().min_w_0().whitespace_nowrap().text_ellipsis().child(l))
@@ -428,15 +438,93 @@ impl RenderOnce for Button {
                         .text_color(fg)
                         .opacity(0.55),
                 )
+            });
+
+        div()
+            .id(self.id.clone())
+            .role(accesskit::Role::Button)
+            .when_some(describe, |d, l| d.aria_label(l))
+            .track_focus(&focus)
+            .tab_index(0)
+            .tab_stop(!self.disabled)
+            .relative()
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(h)
+            .when(icon_only, |d| d.w(h))
+            .when(!icon_only, |d| d.px(pad))
+            .rounded(radius)
+            .text_size(text)
+            .text_color(fg)
+            // Labels on buttons are set in the heavier cut.
+            .when(
+                matches!(
+                    self.variant,
+                    Variant::Primary | Variant::Danger | Variant::Accent | Variant::Secondary
+                ) || (self.variant == Variant::Ghost && self.size != Size::Compact),
+                |d| d.font_weight(gpui::FontWeight::SEMIBOLD),
+            )
+            .focus_visible({
+                let edge = focus_edge(&t);
+                move |s| s.shadow(focus_ring(edge))
             })
+            .when(!inert, |d| {
+                let (f_hover, f_down, f_up, f_out) =
+                    (feel.clone(), feel.clone(), feel.clone(), feel.clone());
+                d.cursor_pointer()
+                    .on_hover(move |on, _, cx| {
+                        f_hover.update(cx, |s, cx| {
+                            if s.set_hover(*on) {
+                                cx.notify();
+                            }
+                        });
+                    })
+                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                        // A press never moves the keyboard focus here (the composer keeps it).
+                        window.prevent_default();
+                        f_down.update(cx, |s, cx| {
+                            s.press();
+                            cx.notify();
+                        });
+                    })
+                    .on_mouse_up(MouseButton::Left, move |_, _, cx| {
+                        f_up.update(cx, |s, cx| {
+                            s.release();
+                            cx.notify();
+                        });
+                    })
+                    .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
+                        f_out.update(cx, |s, cx| {
+                            s.release();
+                            cx.notify();
+                        });
+                    })
+            })
+            .when(inert, |d| {
+                d.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            })
+            .when(self.disabled, |d| d.cursor_default().opacity(0.7))
+            .child(plate)
+            .child(content)
             .when_some(tooltip, |d, tip| {
                 d.tooltip(move |window, cx| {
                     gpui::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                 })
             })
-            // A press never moves the keyboard focus here (the composer keeps it).
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .when_some(self.on_click.filter(|_| !inert), |d, f| d.on_click(f))
+            .when_some(self.on_click.filter(|_| !inert), |d, f| {
+                let f_tap = feel.clone();
+                d.on_click(move |ev, window, cx| {
+                    if matches!(ev, ClickEvent::Keyboard(_) | ClickEvent::Touch(_)) {
+                        f_tap.update(cx, |s, cx| {
+                            s.tap();
+                            cx.notify();
+                        });
+                    }
+                    f(ev, window, cx);
+                })
+            })
             .when(inert, |d| d.on_click(|_, _, cx| cx.stop_propagation()))
     }
 }
@@ -467,67 +555,204 @@ pub enum SendState {
     Busy,
 }
 
+#[derive(Default)]
+struct SendAnim {
+    feel: super::motion::Feel,
+    ready: super::motion::Tween,
+}
+
+/// The composer's send / stop button, `hit_lg` square, with smooth Ready bloom
+/// and cushioned press feedback.
+#[derive(IntoElement)]
+pub struct SendButton {
+    id: ElementId,
+    state: SendState,
+    on_click: OnClick,
+}
+
+impl RenderOnce for SendButton {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.theme().clone();
+        let size = t.size.hit_lg;
+        let radius = t.radius.control;
+        let anim_id = ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), "send-anim".into());
+        let anim = window.use_keyed_state(anim_id, cx, |_, _| SendAnim::default());
+        let active = self.state != SendState::Empty;
+        let (hover_k, press_k, ready_k) = anim.update(cx, |a, _| {
+            let (hk, pk) = if active {
+                a.feel.frame(&t, window)
+            } else {
+                a.feel.set_hover(false);
+                a.feel.release();
+                (0., 0.)
+            };
+            let rk = a.ready.value_with(
+                self.state == SendState::Ready,
+                t.size.window_in_ms,
+                t.size.pop_in_ms,
+                super::motion::ease_out,
+                super::motion::ease_out,
+                window,
+            );
+            (hk, pk, rk)
+        });
+        let ix = px(1.0 * press_k);
+        let iy = px(0.8 * press_k);
+        let sink = px(0.4 * press_k);
+        let base = div()
+            .id(self.id)
+            .role(accesskit::Role::Button)
+            .relative()
+            .size(size)
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(radius);
+
+        let wire_events = |d: gpui::Stateful<gpui::Div>| {
+            let (a_h, a_d, a_u, a_o, a_tap) = (
+                anim.clone(),
+                anim.clone(),
+                anim.clone(),
+                anim.clone(),
+                anim.clone(),
+            );
+            let on_click = self.on_click;
+            d.cursor_pointer()
+                .on_hover(move |on, _, cx| {
+                    a_h.update(cx, |s, cx| {
+                        if s.feel.set_hover(*on) {
+                            cx.notify();
+                        }
+                    });
+                })
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    window.prevent_default();
+                    a_d.update(cx, |s, cx| {
+                        s.feel.press();
+                        cx.notify();
+                    });
+                })
+                .on_mouse_up(MouseButton::Left, move |_, _, cx| {
+                    a_u.update(cx, |s, cx| {
+                        s.feel.release();
+                        cx.notify();
+                    });
+                })
+                .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
+                    a_o.update(cx, |s, cx| {
+                        s.feel.release();
+                        cx.notify();
+                    });
+                })
+                .on_click(move |ev, window, cx| {
+                    if matches!(ev, ClickEvent::Keyboard(_) | ClickEvent::Touch(_)) {
+                        a_tap.update(cx, |s, cx| {
+                            s.feel.tap();
+                            cx.notify();
+                        });
+                    }
+                    on_click(ev, window, cx);
+                })
+        };
+
+        match self.state {
+            // Stop: a soft disc with the ink square, never louder than the
+            // work it would stop.
+            SendState::Busy => {
+                let ink = t.colors.text;
+                let fill = Theme::blend(
+                    Theme::blend(ink.opacity(0.08), ink.opacity(0.14), hover_k),
+                    ink.opacity(0.18),
+                    press_k,
+                );
+                let sq = px(10. * (1. - 0.08 * press_k));
+                wire_events(
+                    base.aria_label("Stop the reply")
+                        .child(
+                            div()
+                                .absolute()
+                                .top(iy + sink)
+                                .bottom((iy - sink).max(px(0.)))
+                                .left(ix)
+                                .right(ix)
+                                .rounded(radius)
+                                .bg(fill),
+                        )
+                        .child(
+                            div()
+                                .relative()
+                                .top(sink)
+                                .size(sq)
+                                .rounded(px(2.))
+                                .bg(ink),
+                        )
+                        .tooltip(|window, cx| {
+                            gpui::component::tooltip::Tooltip::new("Stop (Esc)").build(window, cx)
+                        }),
+                )
+            }
+            SendState::Ready | SendState::Empty => {
+                let p = Variant::Accent.paint(&t);
+                let accent_bg = Theme::blend(p.bg, p.hover_bg, hover_k.max(press_k * 0.7));
+                let cur_bg = Theme::blend(t.colors.hover, accent_bg, ready_k);
+                let cur_fg = Theme::blend(t.colors.text_subtle, p.fg, ready_k);
+                let lift = ready_k * (1. - press_k);
+                let s = (0.94 + 0.06 * ready_k) * (1. - 0.07 * press_k);
+                let plate = div()
+                    .absolute()
+                    .top(iy + sink)
+                    .bottom((iy - sink).max(px(0.)))
+                    .left(ix)
+                    .right(ix)
+                    .rounded(radius)
+                    .map(|d| {
+                        if ready_k > 0.02 {
+                            d.bg(t.button_face_at(cur_bg, lift))
+                                .shadow(t.elevation_button_at(lift))
+                        } else {
+                            d.bg(cur_bg)
+                        }
+                    });
+                let arrow = div().relative().top(sink).child(
+                    icon("icons/arrow-up.svg", t.size.icon, cur_fg)
+                        .with_transformation(gpui::Transformation::scale(gpui::size(s, s))),
+                );
+                if self.state == SendState::Ready {
+                    wire_events(base.aria_label("Send").child(plate).child(arrow))
+                } else {
+                    base.aria_label("Send (write something first)")
+                        .child(plate)
+                        .child(arrow)
+                }
+            }
+        }
+    }
+}
+
 /// The composer's send / stop button, `hit_lg` square.
 pub fn send_button(
     id: impl Into<ElementId>,
     state: SendState,
-    t: &Theme,
+    _t: &Theme,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> gpui::Stateful<gpui::Div> {
-    let size = t.size.hit_lg;
-    let base = div()
-        .id(id)
-        .role(accesskit::Role::Button)
-        .size(size)
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(t.radius.control);
-    match state {
-        // Stop: a soft disc with the ink square, never louder than the
-        // work it would stop.
-        SendState::Busy => {
-            let ink = t.colors.text;
-            let (rest, hover) = (ink.opacity(0.08), ink.opacity(0.14));
-            base.aria_label("Stop the reply")
-                .bg(rest)
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .child(div().size(px(10.)).rounded(px(2.)).bg(ink))
-                .tooltip(|window, cx| {
-                    gpui::component::tooltip::Tooltip::new("Stop (Esc)").build(window, cx)
-                })
-                .on_click(on_click)
-        }
-        SendState::Ready => {
-            let p = Variant::Accent.paint(t);
-            let hover = p.hover_bg;
-            let face = t.button_face(hover);
-            base.aria_label("Send")
-                .bg(t.button_face(p.bg))
-                .shadow(t.elevation_button())
-                .cursor_pointer()
-                .hover(move |s| s.bg(face))
-                .active(move |s| s.bg(hover).shadow(vec![]))
-                .child(icon("icons/arrow-up.svg", t.size.icon, p.fg))
-                .on_click(on_click)
-        }
-        // Nothing to send yet: a quiet neutral disc, plainly there but not
-        // offering itself (the accent waits for words).
-        SendState::Empty => base
-            .aria_label("Send (write something first)")
-            .bg(t.colors.hover)
-            .child(icon(
-                "icons/arrow-up.svg",
-                t.size.icon,
-                t.colors.text_subtle,
-            )),
+) -> SendButton {
+    SendButton {
+        id: id.into(),
+        state,
+        on_click: Box::new(on_click),
     }
 }
 
+#[derive(Default)]
+struct SwitchAnim {
+    feel: super::motion::Feel,
+    pos: Option<super::motion::Tween>,
+}
+
 /// A switch: a pill track (the toggle blue when on) and a round thumb that
-/// slides across when it changes. It always shows `on`, the real state.
+/// slides across when it changes, stretching softly under a press.
 #[derive(IntoElement)]
 pub struct Switch {
     id: ElementId,
@@ -555,44 +780,53 @@ impl Switch {
 
 impl RenderOnce for Switch {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        use gpui::{Animation, AnimationExt as _};
         let t = cx.theme().clone();
         let focus = focus_handle(&self.id, window, cx);
+        let anim_id = ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), "sw-anim".into());
+        let anim = window.use_keyed_state(anim_id, cx, |_, _| SwitchAnim::default());
+        let on = self.on;
+        let (_, press_k, on_k) = anim.update(cx, |a, _| {
+            let (hk, pk) = a.feel.frame(&t, window);
+            let tw = a.pos.get_or_insert_with(|| {
+                let mut tw = super::motion::Tween::default();
+                // Seed at the resting state on first sight so a freshly drawn
+                // switch never slides in from the off side.
+                let _ = tw.step_at(
+                    on,
+                    1,
+                    1,
+                    super::motion::ease_release,
+                    super::motion::ease_release,
+                    std::time::Instant::now() - std::time::Duration::from_secs(10),
+                );
+                tw
+            });
+            let ok = tw.value_with(
+                on,
+                t.size.window_in_ms,
+                t.size.window_in_ms,
+                super::motion::ease_release,
+                super::motion::ease_release,
+                window,
+            );
+            (hk, pk, ok)
+        });
         let (w, h, thumb) = (t.size.switch_w, t.size.switch_h, t.size.switch_thumb);
         let inset = (h - thumb) / 2.;
-        let travel = f32::from(w - thumb - inset * 2.);
-        let on = self.on;
-        let track = if on {
-            t.extra.toggle_on
-        } else {
-            t.extra.border_strong
-        };
-        let ms = if super::motion::reduced_motion() {
-            1
-        } else {
-            t.size.pop_in_ms
-        };
-        // Keyed by the state, so each change slides the thumb from the old side.
-        let anim_id = ElementId::NamedChild(
-            std::sync::Arc::new(self.id.clone()),
-            if on { "on".into() } else { "off".into() },
-        );
+        let stretch = 3.0 * press_k;
+        let thumb_w = thumb + px(stretch);
+        let travel = (f32::from(w - thumb - inset * 2.) - stretch).max(0.);
+        let track = Theme::blend(t.extra.border_strong, t.extra.toggle_on, on_k);
         let knob = div()
             .absolute()
             .top(inset)
-            .size(thumb)
+            .left(inset + px(travel * on_k))
+            .w(thumb_w)
+            .h(thumb)
             .rounded_full()
-            .bg(t.colors.primary_fg)
-            .with_animation(
-                anim_id,
-                Animation::new(std::time::Duration::from_millis(ms))
-                    .with_easing(gpui::ease_out_quint()),
-                move |d, k| {
-                    let at = if on { k } else { 1. - k };
-                    d.left(inset + px(travel * at))
-                },
-            );
+            .bg(t.colors.primary_fg);
         let toggle = self.on_toggle;
+        let (a_d, a_u, a_o, a_tap) = (anim.clone(), anim.clone(), anim.clone(), anim);
         div()
             .id(self.id)
             .role(accesskit::Role::Switch)
@@ -614,13 +848,39 @@ impl RenderOnce for Switch {
             .border_color(track)
             .focus_visible({
                 let edge = focus_edge(&t);
-                move |s| s.border_color(edge)
+                move |s| s.shadow(focus_ring(edge))
             })
             .cursor_pointer()
             .child(knob)
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                window.prevent_default();
+                a_d.update(cx, |s, cx| {
+                    s.feel.press();
+                    cx.notify();
+                });
+            })
+            .on_mouse_up(MouseButton::Left, move |_, _, cx| {
+                a_u.update(cx, |s, cx| {
+                    s.feel.release();
+                    cx.notify();
+                });
+            })
+            .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
+                a_o.update(cx, |s, cx| {
+                    s.feel.release();
+                    cx.notify();
+                });
+            })
             .when_some(toggle, |d, f| {
-                d.on_click(move |_, window, cx| f(!on, window, cx))
+                d.on_click(move |ev, window, cx| {
+                    if matches!(ev, ClickEvent::Keyboard(_) | ClickEvent::Touch(_)) {
+                        a_tap.update(cx, |s, cx| {
+                            s.feel.tap();
+                            cx.notify();
+                        });
+                    }
+                    f(!on, window, cx);
+                })
             })
     }
 }
@@ -655,13 +915,104 @@ impl Segmented {
     }
 }
 
+#[derive(Default)]
+struct SegTrack {
+    origin_x: f32,
+    slots: Vec<(f32, f32)>,
+    target: Option<usize>,
+    from: (f32, f32),
+    last: (f32, f32),
+    started: Option<std::time::Instant>,
+}
+
+impl SegTrack {
+    fn frame(
+        &mut self,
+        active: usize,
+        ms: u64,
+        window: &mut Window,
+    ) -> Option<(f32, f32)> {
+        let &(gx, gw) = self.slots.get(active).filter(|&&(_, w)| w > 0.5)?;
+        if super::motion::reduced_motion() {
+            self.target = Some(active);
+            self.from = (gx, gw);
+            self.last = (gx, gw);
+            self.started = None;
+            return Some((gx, gw));
+        }
+        match self.target {
+            None => {
+                self.target = Some(active);
+                self.from = (gx, gw);
+                self.last = (gx, gw);
+                self.started = None;
+            }
+            Some(prev) if prev != active => {
+                self.from = self.last;
+                self.target = Some(active);
+                self.started = Some(std::time::Instant::now());
+            }
+            _ => {}
+        }
+        let Some(started) = self.started else {
+            self.last = (gx, gw);
+            return Some((gx, gw));
+        };
+        let dur = super::motion::played(ms).max(1) as f32 / 1000.;
+        let raw = (started.elapsed().as_secs_f32() / dur).clamp(0., 1.);
+        let k = super::motion::ease_release(raw);
+        let cur = (
+            self.from.0 + (gx - self.from.0) * k,
+            self.from.1 + (gw - self.from.1) * k,
+        );
+        self.last = cur;
+        if raw >= 1. {
+            self.started = None;
+            self.from = (gx, gw);
+            self.last = (gx, gw);
+            Some((gx, gw))
+        } else {
+            window.request_animation_frame();
+            Some(cur)
+        }
+    }
+}
+
 impl RenderOnce for Segmented {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
+        let active = self.options.iter().position(|(_, s, _)| *s).unwrap_or(0);
+        let track_id = ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), "seg-track".into());
+        let track = window.use_keyed_state(track_id, cx, |_, _| SegTrack::default());
+        let n = self.options.len();
+        let pill = track.update(cx, |tr, _| {
+            if tr.slots.len() != n {
+                tr.slots.resize(n, (0., 0.));
+            }
+            tr.frame(active, t.size.window_in_ms, window)
+        });
+        let has_pill = pill.is_some();
+        let track_measure = {
+            let tr = track.clone();
+            gpui::canvas(
+                move |bounds, _, cx| {
+                    tr.update(cx, |s, _| {
+                        s.origin_x = f32::from(bounds.origin.x);
+                    });
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_0()
+        };
+
         let mut row = div()
             .id(self.id.clone())
             .role(accesskit::Role::RadioGroup)
             .aria_label(self.label)
+            .relative()
             .flex()
             .flex_none()
             .items_center()
@@ -670,14 +1021,58 @@ impl RenderOnce for Segmented {
             .rounded(t.radius.pill)
             .bg(t.extra.sunk)
             .border_1()
-            .border_color(t.colors.border);
+            .border_color(t.colors.border)
+            .child(track_measure)
+            .when_some(pill, |d, (px_left, px_w)| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(px(3.))
+                        .bottom(px(3.))
+                        .left(px(px_left))
+                        .w(px(px_w))
+                        .rounded(t.radius.segment)
+                        .bg(t.colors.surface)
+                        .border_1()
+                        .border_color(t.colors.border)
+                        .shadow(t.elevation_button()),
+                )
+            });
+
         for (i, (label, selected, on_click)) in self.options.into_iter().enumerate() {
             let id = ElementId::NamedChild(
                 std::sync::Arc::new(self.id.clone()),
                 SharedString::from(format!("seg-{i}")),
             );
             let focus = focus_handle(&id, window, cx);
+            let feel_id = ElementId::NamedChild(std::sync::Arc::new(id.clone()), "feel".into());
+            let feel = window.use_keyed_state(feel_id, cx, |_, _| super::motion::Feel::default());
+            let (hover_k, press_k) = feel.update(cx, |f, _| f.frame(&t, window));
             let (muted, text) = (t.colors.text_muted, t.colors.text);
+            let fg = if selected {
+                text
+            } else {
+                Theme::blend(muted, text, hover_k.max(press_k))
+            };
+            let tr_slot = track.clone();
+            let slot_measure = gpui::canvas(
+                move |bounds, _, cx| {
+                    tr_slot.update(cx, |s, _| {
+                        let rel = f32::from(bounds.origin.x) - s.origin_x;
+                        let w = f32::from(bounds.size.width);
+                        if let Some(slot) = s.slots.get_mut(i) {
+                            *slot = (rel, w);
+                        }
+                    });
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_0();
+            let (f_h, f_d, f_u, f_o) = (feel.clone(), feel.clone(), feel.clone(), feel.clone());
+
             row = row.child(
                 div()
                     .id(id)
@@ -690,32 +1085,65 @@ impl RenderOnce for Segmented {
                     })
                     .track_focus(&focus)
                     .tab_index(0)
+                    .relative()
                     .h(px(24.))
                     .px(t.space.snug)
                     .flex()
                     .items_center()
                     .rounded(t.radius.segment)
                     .border_1()
+                    .border_color(t.colors.surface.opacity(0.))
                     .text_size(t.text.caption)
+                    .text_color(fg)
                     .map(|d| {
                         if selected {
-                            d.bg(t.colors.surface)
-                                .border_color(t.colors.border)
-                                .text_color(text)
-                                .font_weight(gpui::FontWeight::MEDIUM)
+                            let d = d.font_weight(gpui::FontWeight::MEDIUM);
+                            if !has_pill {
+                                d.bg(t.colors.surface)
+                                    .border_color(t.colors.border)
+                                    .shadow(t.elevation_button())
+                            } else {
+                                d
+                            }
                         } else {
-                            d.border_color(t.colors.surface.opacity(0.))
-                                .text_color(muted)
-                                .cursor_pointer()
-                                .hover(move |s| s.text_color(text))
+                            d.cursor_pointer()
+                                .on_hover(move |on, _, cx| {
+                                    f_h.update(cx, |s, cx| {
+                                        if s.set_hover(*on) {
+                                            cx.notify();
+                                        }
+                                    });
+                                })
+                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                    window.prevent_default();
+                                    f_d.update(cx, |s, cx| {
+                                        s.press();
+                                        cx.notify();
+                                    });
+                                })
+                                .on_mouse_up(MouseButton::Left, move |_, _, cx| {
+                                    f_u.update(cx, |s, cx| {
+                                        s.release();
+                                        cx.notify();
+                                    });
+                                })
+                                .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
+                                    f_o.update(cx, |s, cx| {
+                                        s.release();
+                                        cx.notify();
+                                    });
+                                })
                         }
+                    })
+                    .when(selected, |d| {
+                        d.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                     })
                     .focus_visible({
                         let edge = focus_edge(&t);
-                        move |s| s.border_color(edge)
+                        move |s| s.shadow(focus_ring(edge))
                     })
-                    .child(label)
-                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                    .child(slot_measure)
+                    .child(div().relative().top(px(0.35 * press_k)).child(label))
                     .when(!selected, |d| d.on_click(on_click)),
             );
         }
@@ -724,13 +1152,15 @@ impl RenderOnce for Segmented {
 }
 
 /// A selector's trigger as a plain row the caller fills (an icon, a label,
-/// a chevron) and clicks: a compact ghost control, washed on hover and
-/// raised onto the surface while its menu is open. The composer's project,
-/// mode and model use it.
+/// a chevron) and clicks: a compact ghost control, washed smoothly on hover,
+/// cushioned on press, and raised onto the surface while its menu is open.
+/// The composer's project, mode and model use it.
 pub fn selector(t: &Theme, id: impl Into<ElementId>, open: bool) -> gpui::Stateful<gpui::Div> {
+    let id: ElementId = id.into();
+    let key = SharedString::from(format!("selector-{id:?}"));
     let hover = t.colors.hover;
     let (raised, edge) = (t.colors.surface, t.colors.border);
-    div()
+    let base = div()
         .id(id)
         .role(accesskit::Role::ComboBox)
         .flex()
@@ -746,14 +1176,12 @@ pub fn selector(t: &Theme, id: impl Into<ElementId>, open: bool) -> gpui::Statef
         .cursor_pointer()
         .text_size(t.text.caption)
         .text_color(t.colors.text)
-        .map(|d| {
-            if open {
-                d.bg(raised).border_color(edge)
-            } else {
-                d.hover(move |s| s.bg(hover))
-            }
-        })
-        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default());
+    if open {
+        base.bg(raised).border_color(edge)
+    } else {
+        super::motion::soft_surface(base, key, hover, t.extra.press, t.radius.compact, t)
+    }
 }
 
 /// The chevron a selector ends with: down, or up while its menu (which
@@ -773,8 +1201,8 @@ pub fn chevron(t: &Theme, open: bool) -> gpui::Svg {
 /// A keyboard-accessible clickable / expandable row usable from pure `AnyElement`
 /// builders (which don't receive `&mut Window`): obtains a keyed `FocusHandle`
 /// in `RenderOnce::render`, exposes `Role::Button`, `aria_label`, optional
-/// `aria_toggled`, `tab_index(0)`, a `focus_visible` border ring, mouse click,
-/// and Enter/Space keyboard activation.
+/// `aria_toggled`, `tab_index(0)`, a `focus_visible` border ring, cushioned
+/// mouse click, and Enter/Space keyboard activation.
 #[derive(IntoElement)]
 pub struct KeyRow {
     id: ElementId,
@@ -848,6 +1276,9 @@ impl RenderOnce for KeyRow {
         if self.focus_now {
             window.focus(&focus, cx);
         }
+        let feel_id = ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), "feel".into());
+        let feel = window.use_keyed_state(feel_id, cx, |_, _| super::motion::Feel::default());
+        let (_, press_k) = feel.update(cx, |f, _| f.frame(&t, window));
         let on_click = on_activate.clone();
         let on_key = on_activate;
         let state_word = match self.expanded {
@@ -863,6 +1294,7 @@ impl RenderOnce for KeyRow {
         } else {
             format!("{}, {state_word}", self.aria_label).into()
         };
+        let (f_d, f_u, f_o, f_k) = (feel.clone(), feel.clone(), feel.clone(), feel);
         base.role(accesskit::Role::Button)
             .aria_label(label)
             .when_some(self.expanded, |d, open| {
@@ -874,6 +1306,7 @@ impl RenderOnce for KeyRow {
             })
             .track_focus(&focus)
             .tab_index(0)
+            .relative()
             .border_1()
             .border_color(t.colors.surface.opacity(0.))
             .focus_visible({
@@ -881,10 +1314,38 @@ impl RenderOnce for KeyRow {
                 move |s| s.border_color(edge)
             })
             .cursor_pointer()
-            .child(self.inner)
+            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                f_d.update(cx, |s, cx| {
+                    s.press();
+                    cx.notify();
+                });
+            })
+            .on_mouse_up(MouseButton::Left, move |_, _, cx| {
+                f_u.update(cx, |s, cx| {
+                    s.release();
+                    cx.notify();
+                });
+            })
+            .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
+                f_o.update(cx, |s, cx| {
+                    s.release();
+                    cx.notify();
+                });
+            })
+            .child(
+                div()
+                    .relative()
+                    .top(px(0.35 * press_k))
+                    .when(self.full_w, |d| d.w_full().min_w_0())
+                    .child(self.inner),
+            )
             .on_click(move |_, window, cx| on_click(window, cx))
             .on_key_down(move |ev, window, cx| {
                 if matches!(ev.keystroke.key.as_str(), "enter" | "space") {
+                    f_k.update(cx, |s, cx| {
+                        s.tap();
+                        cx.notify();
+                    });
                     on_key(window, cx);
                     cx.stop_propagation();
                 }
