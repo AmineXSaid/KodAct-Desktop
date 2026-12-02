@@ -138,7 +138,18 @@ impl RenderOnce for Lens {
                                 .text_size(t.text.body_sm)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(t.colors.text_strong)
-                                .child(icon(item.icon, t.size.icon_sm, t.colors.text_strong))
+                                // Chosen, its icon plays once.
+                                .child(match super::anim_icon::for_icon(item.icon) {
+                                    Some(a) => super::anim_icon::anim_icon(
+                                        a,
+                                        SharedString::from(format!("lens-anim-{:?}-{from}-{to}", item.which)),
+                                        t.size.icon_sm,
+                                        t.colors.text_strong,
+                                        super::anim_icon::Play::Replay { n: 0, first: from != to },
+                                    ),
+                                    None => icon(item.icon, t.size.icon_sm, t.colors.text_strong)
+                                        .into_any_element(),
+                                })
                                 .child(item.label)
                                 .child(
                                     div()
@@ -160,9 +171,24 @@ impl RenderOnce for Lens {
                                 ),
                         )
                     } else {
+                        let hkey = format!("lens-hover-{:?}", item.which);
                         d.justify_center()
                             .hover(move |s| s.bg(hover))
-                            .child(icon(item.icon, t.size.icon, t.colors.text_subtle))
+                            .on_hover(super::anim_icon::track(hkey.clone()))
+                            // Hovered, its icon plays once.
+                            .child(match super::anim_icon::for_icon(item.icon) {
+                                Some(a) => super::anim_icon::anim_icon(
+                                    a,
+                                    SharedString::from(hkey.clone()),
+                                    t.size.icon,
+                                    t.colors.text_subtle,
+                                    super::anim_icon::Play::Replay {
+                                        n: super::anim_icon::hovers(&hkey),
+                                        first: false,
+                                    },
+                                ),
+                                None => icon(item.icon, t.size.icon, t.colors.text_subtle).into_any_element(),
+                            })
                             .when(item.live, |d| {
                                 d.child(
                                     div()

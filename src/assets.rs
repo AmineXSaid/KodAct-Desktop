@@ -1,7 +1,8 @@
 //! Everything the app ships inside its binary: the icons (Lucide, ISC
-//! licence, `assets/icons/LICENSE`), the file icons (Material Icon Theme,
-//! MIT, `assets/file-icons/LICENSE`). No font: Anthropic Sans is read
-//! from disk (`fonts.rs`).
+//! licence, `assets/icons/LICENSE`), the animated icons (useAnimations,
+//! MIT, `assets/anim/LICENSE`), the file icons (Material Icon Theme, MIT,
+//! `assets/file-icons/LICENSE`). No font: Anthropic Sans is read from disk
+//! (`fonts.rs`).
 
 use std::borrow::Cow;
 
@@ -17,9 +18,7 @@ macro_rules! icons {
 
 icons!(
     "table",
-    "shield",
     "inbox",
-    "bell-ring",
     "bold",
     "italic",
     "link",
@@ -269,3 +268,33 @@ mod tests {
         }
     }
 }
+
+/// The animated icons (useAnimations, MIT, `assets/anim/LICENSE`): Lottie
+/// files the player in `ui/lottie.rs` plays, by name.
+pub const ANIMS: &[(&str, &[u8])] = &[
+    ("arrow-down", include_bytes!("../assets/anim/arrow-down.json")),
+    ("bell-ring", include_bytes!("../assets/anim/bell-ring.json")),
+    ("check", include_bytes!("../assets/anim/check.json")),
+    ("copy", include_bytes!("../assets/anim/copy.json")),
+    ("edit", include_bytes!("../assets/anim/edit.json")),
+    ("file", include_bytes!("../assets/anim/file.json")),
+    ("folder", include_bytes!("../assets/anim/folder.json")),
+    ("globe", include_bytes!("../assets/anim/globe.json")),
+    ("inbox", include_bytes!("../assets/anim/inbox.json")),
+    ("layers", include_bytes!("../assets/anim/layers.json")),
+    ("list", include_bytes!("../assets/anim/list.json")),
+    ("maximize", include_bytes!("../assets/anim/maximize.json")),
+    ("moon", include_bytes!("../assets/anim/moon.json")),
+    ("plus-to-x", include_bytes!("../assets/anim/plus-to-x.json")),
+    ("pull-request", include_bytes!("../assets/anim/pull-request.json")),
+    ("refresh", include_bytes!("../assets/anim/refresh.json")),
+    ("retry", include_bytes!("../assets/anim/retry.json")),
+    ("settings", include_bytes!("../assets/anim/settings.json")),
+    ("share", include_bytes!("../assets/anim/share.json")),
+    ("shield", include_bytes!("../assets/anim/shield.json")),
+    ("sidebar", include_bytes!("../assets/anim/sidebar.json")),
+    ("sun", include_bytes!("../assets/anim/sun.json")),
+    ("tag", include_bytes!("../assets/anim/tag.json")),
+    ("terminal", include_bytes!("../assets/anim/terminal.json")),
+    ("trash", include_bytes!("../assets/anim/trash.json")),
+];

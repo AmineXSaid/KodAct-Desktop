@@ -94,13 +94,20 @@ pub fn render(
                 .when(open, |d| d.bg(hover))
                 .hover(move |d| d.bg(hover))
                 .when(open, |d| d.text_color(t.colors.text))
-                .child(icon(
-                    "icons/terminal.svg",
+                // Hovered, the terminal's prompt plays once.
+                .on_hover(super::anim_icon::track("status-terminal"))
+                .child(super::anim_icon::anim_icon(
+                    "terminal",
+                    "status-terminal",
                     t.size.icon_xs,
                     if open {
                         t.colors.text
                     } else {
                         t.colors.text_muted
+                    },
+                    super::anim_icon::Play::Replay {
+                        n: super::anim_icon::hovers("status-terminal"),
+                        first: false,
                     },
                 ))
                 .child("Terminal")

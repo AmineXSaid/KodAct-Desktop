@@ -1050,7 +1050,17 @@ impl Render for Sidebar {
                                 gpui::component::tooltip::Tooltip::new("Settings (Ctrl+,)")
                                     .build(w, cx)
                             })
-                            .child(icon("icons/settings.svg", t.size.icon, t.colors.text_muted))
+                            // The gear turns while hovered, back when left.
+                            .on_hover(super::anim_icon::track("sidebar-settings"))
+                            .child(super::anim_icon::anim_icon(
+                                "settings",
+                                "sidebar-settings",
+                                t.size.icon,
+                                t.colors.text_muted,
+                                super::anim_icon::Play::Hold {
+                                    on: super::anim_icon::hovered("sidebar-settings"),
+                                },
+                            ))
                             .on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(OpenSettings), cx)
                             }),

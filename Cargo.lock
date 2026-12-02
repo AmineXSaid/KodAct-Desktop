@@ -4018,6 +4018,7 @@ dependencies = [
  "image",
  "keyring",
  "lopdf",
+ "lyon_tessellation",
  "portable-pty",
  "pulldown-cmark",
  "quick-xml",

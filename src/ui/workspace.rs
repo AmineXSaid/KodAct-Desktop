@@ -384,11 +384,27 @@ impl Workspace {
                 .cursor_pointer()
                 .when(on, |d| d.bg(tint))
                 .when(!on, |d| d.hover(move |st| st.bg(hover)))
-                .child(icon(
-                    path,
-                    t.size.icon,
-                    if on { ink } else { t.colors.text_muted },
-                ))
+                .on_hover(super::anim_icon::track(id))
+                // Its animated icon: the panel toggle replays as it is clicked
+                // (on and off), the others play while hovered.
+                .child({
+                    use super::anim_icon::{anim_icon, for_icon, hovered, Play};
+                    let color = if on { ink } else { t.colors.text_muted };
+                    match for_icon(path) {
+                        Some(a) => anim_icon(
+                            a,
+                            id,
+                            t.size.icon,
+                            color,
+                            if a == "sidebar" {
+                                Play::Replay { n: on as u64, first: false }
+                            } else {
+                                Play::Hold { on: hovered(id) }
+                            },
+                        ),
+                        None => icon(path, t.size.icon, color).into_any_element(),
+                    }
+                })
         };
         let chat = (s.screen == Screen::Chat)
             .then(|| s.current.and_then(|id| s.chats.iter().find(|c| c.id == id)))

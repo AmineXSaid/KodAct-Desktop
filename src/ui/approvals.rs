@@ -10,7 +10,6 @@ use std::time::Duration;
 use gpui::{div, prelude::*, px, AnimationExt, AnyElement, Entity, FontWeight, SharedString};
 
 use super::button::Button;
-use super::icon;
 use crate::state::{AppState, AskAnswer, AskKind, InboxAsk};
 use crate::theme::{self, Theme};
 
@@ -42,6 +41,18 @@ pub fn render(
         }
     }
     let toggle = state.clone();
+    // When the newest ask came: a change rings the bell.
+    let newest = s
+        .waiting_asks()
+        .iter()
+        .filter_map(|a| a.since)
+        .filter_map(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .max()
+        .unwrap_or(0);
+    if shown.is_none() {
+        super::anim_icon::forget("inbox-title");
+    }
     let badge = (n > 0).then(|| {
         let keys = super::shortcuts::keys("secondary-j").join(" ");
         let hover = t.extra.accent.opacity(0.22);
@@ -62,7 +73,14 @@ pub fn render(
             .font_weight(FontWeight::MEDIUM)
             .cursor_pointer()
             .hover(move |d| d.bg(hover))
-            .child(icon("icons/bell-ring.svg", t.size.icon_xs, t.extra.accent))
+            // The bell rings once each time a newer ask comes in.
+            .child(super::anim_icon::anim_icon(
+                "bell-ring",
+                "needs-bell",
+                t.size.icon_xs,
+                t.extra.accent,
+                super::anim_icon::Play::Replay { n: newest, first: true },
+            ))
             .child(format!("{n} {} you", if n == 1 { "needs" } else { "need" }))
             .child(
                 super::kbd(t, keys)
@@ -138,7 +156,14 @@ pub fn render(
                 .text_size(t.size.text_small)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.colors.text_strong)
-                .child(icon("icons/inbox.svg", t.size.icon_sm, t.colors.text_strong))
+                // Once, as the inbox opens.
+                .child(super::anim_icon::anim_icon(
+                    "inbox",
+                    "inbox-title",
+                    t.size.icon_sm,
+                    t.colors.text_strong,
+                    super::anim_icon::Play::Replay { n: 0, first: true },
+                ))
                 .child("Needs you")
                 .child(div().flex_1())
                 .child(

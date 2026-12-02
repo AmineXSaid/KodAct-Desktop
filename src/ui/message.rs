@@ -738,9 +738,24 @@ fn user(
     let copy_key: SharedString = format!("msg-{key}").into();
     let copied = cx.copied.as_ref() == Some(&copy_key);
     let hover = t.colors.hover;
-    let action = |name: &str, path: &'static str, tip_color: gpui::Hsla| {
+    // Each action's icon plays under the pointer: `replay` once per hover,
+    // else forward while hovered and back when left.
+    let action = |name: &str, anim: &'static str, replay: bool, tip_color: gpui::Hsla| {
+        use super::anim_icon::{anim_icon, hovered, hovers, track, Play};
+        let id = format!("{name}-{key}");
+        // A check that just replaced the copy icon draws in as it shows.
+        let play = if replay {
+            Play::Replay { n: hovers(&id), first: name == "copied" }
+        } else {
+            Play::Hold { on: hovered(&id) }
+        };
+        let glyph = if anim.ends_with(".svg") {
+            icon(anim, t.size.icon_sm, tip_color).into_any_element()
+        } else {
+            anim_icon(anim, id.clone(), t.size.icon_sm, tip_color, play)
+        };
         div()
-            .id(SharedString::from(format!("{name}-{key}")))
+            .id(SharedString::from(id.clone()))
             .size(t.size.control - px(4.))
             .flex()
             .items_center()
@@ -748,7 +763,8 @@ fn user(
             .rounded(t.radius.button)
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
-            .child(icon(path, t.size.icon_sm, tip_color))
+            .on_hover(track(id))
+            .child(glyph)
     };
     let (state, chat, msg) = (cx.state.clone(), cx.chat, cx.index);
     let (state_edit, state_copy) = (state.clone(), state.clone());
@@ -770,11 +786,11 @@ fn user(
                 .child(sent_ago(sent)),
         )
         .child(
-            action("retry", "icons/rotate-ccw.svg", t.colors.text_muted)
+            action("retry", "retry", true, t.colors.text_muted)
                 .on_click(move |_, _, app| state.update(app, |s, cx| s.retry(chat, msg, cx))),
         )
         .child(
-            action("edit", "icons/pencil.svg", t.colors.text_muted).on_click(
+            action("edit", "edit", false, t.colors.text_muted).on_click(
                 move |_, window, app| {
                     state_edit.update(app, |s, cx| s.edit(chat, msg, cx));
                     window.dispatch_action(Box::new(super::FocusComposer), app);
@@ -782,13 +798,11 @@ fn user(
             ),
         )
         .child(
+            // Copied, a check draws itself in where the copy icon was.
             action(
-                "copy",
-                if copied {
-                    "icons/check.svg"
-                } else {
-                    "icons/copy.svg"
-                },
+                if copied { "copied" } else { "copy" },
+                if copied { "check" } else { "copy" },
+                copied,
                 if copied {
                     t.extra.success
                 } else {
@@ -802,7 +816,7 @@ fn user(
             }),
         )
         .child(
-            action("attach", "icons/text-quote.svg", t.colors.text_muted)
+            action("attach", "icons/text-quote.svg", false, t.colors.text_muted)
                 .tooltip(|w, cx| gpui::component::tooltip::Tooltip::new("Attach to your next message").build(w, cx))
                 .on_click(move |_, window, app| {
                     let text = to_attach.clone();
@@ -3106,7 +3120,7 @@ fn permission(
     if !yours {
         return permission_card(title, detail, verdict, info, blocks, b, true, cx, t);
     }
-    let line = answer_line(verdict, info, blocks, t);
+    let line = answer_line(verdict, info, blocks, since.is_some(), &key, t);
     let Some(at) = since.filter(|_| !super::motion::reduced_motion()) else {
         return line;
     };
@@ -3148,7 +3162,14 @@ fn permission(
 
 /// The line an answered card leaves: a check (an x for Deny), what you
 /// said ("Allowed once: cargo bench · by you") and when, on the right.
-fn answer_line(verdict: Verdict, info: &PermInfo, blocks: &[Block], t: &Theme) -> AnyElement {
+fn answer_line(
+    verdict: Verdict,
+    info: &PermInfo,
+    blocks: &[Block],
+    fresh: bool,
+    key: &str,
+    t: &Theme,
+) -> AnyElement {
     let denied = verdict == Verdict::Denied;
     let word = match verdict {
         Verdict::Denied => "Denied",
@@ -3190,11 +3211,18 @@ fn answer_line(verdict: Verdict, info: &PermInfo, blocks: &[Block], t: &Theme) -
                 .min_h(t.size.quiet_line)
                 .text_size(t.text.body_sm)
                 .text_color(t.colors.text_muted)
-                .child(icon(
-                    if denied { "icons/x.svg" } else { "icons/check.svg" },
-                    t.size.icon_sm,
-                    t.colors.text_muted,
-                ))
+                // Allowed, the check draws itself in as the line arrives.
+                .child(if denied {
+                    icon("icons/x.svg", t.size.icon_sm, t.colors.text_muted).into_any_element()
+                } else {
+                    super::anim_icon::anim_icon(
+                        "check",
+                        SharedString::from(format!("{key}-check")),
+                        t.size.icon_sm,
+                        t.colors.text_muted,
+                        super::anim_icon::Play::Replay { n: 0, first: fresh },
+                    )
+                })
                 .child(
                     div()
                         .flex()
@@ -3346,8 +3374,15 @@ fn permission_card(
         .gap(t.space.sm)
         .px(t.space.lg)
         .pt(t.space.md)
-        // It waits on you: a shield, then what it asks, in the accent.
-        .child(icon("icons/shield.svg", t.size.icon_xs, t.extra.accent))
+        // It waits on you: a shield (played once as the card arrives), then
+        // what it asks, in the accent.
+        .child(super::anim_icon::anim_icon(
+            "shield",
+            SharedString::from(format!("perm-shield-{}-{}-{b}", cx.chat, cx.index)),
+            t.size.icon_xs,
+            t.extra.accent,
+            super::anim_icon::Play::Replay { n: 0, first: true },
+        ))
         .child(
             div()
                 .flex_none()

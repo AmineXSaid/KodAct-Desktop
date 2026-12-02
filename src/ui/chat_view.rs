@@ -631,8 +631,15 @@ impl ChatView {
     }
 }
 
-fn icon_arrow(t: &crate::theme::Theme) -> gpui::Svg {
-    super::icon("icons/arrow-down.svg", t.size.icon_sm, t.colors.text_strong)
+/// The pill's arrow: played once each time the pill appears.
+fn icon_arrow(t: &crate::theme::Theme) -> gpui::AnyElement {
+    super::anim_icon::anim_icon(
+        "arrow-down",
+        "jump-arrow",
+        t.size.icon_sm,
+        t.colors.text_strong,
+        super::anim_icon::Play::Replay { n: 0, first: true },
+    )
 }
 
 impl ChatView {
@@ -779,6 +786,9 @@ impl Render for ChatView {
         // one that stopped following while nothing more came, has none.
         let below = self.list.is_scrolled_to_end() == Some(false);
         let jump = (self.away && below && self.glide.is_none()).then(|| self.jump_button(cx));
+        if jump.is_none() {
+            super::anim_icon::forget("jump-arrow");
+        }
         // The turn map down the right edge: where each block sits, what is
         // live, what needs you; a click scrolls there.
         let map = {
