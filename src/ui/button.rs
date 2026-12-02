@@ -144,6 +144,11 @@ pub struct Button {
     size: Size,
     label: Option<SharedString>,
     icon: Option<&'static str>,
+    /// Its icon plays under the pointer, where it has an animation: `Some(true)`
+    /// once per hover, `Some(false)` forward while hovered.
+    animated: Option<bool>,
+    /// An animated icon given outright, and how it plays (a toggle).
+    anim: Option<(&'static str, super::anim_icon::Play)>,
     /// What the button is called to assistive technology and in its tooltip,
     /// when the label alone doesn't say (always, for an icon-only button).
     describe: Option<SharedString>,
@@ -168,6 +173,8 @@ impl Button {
             size: Size::Regular,
             label: None,
             icon: None,
+            animated: None,
+            anim: None,
             describe: None,
             tooltip: false,
             disabled: false,
@@ -227,6 +234,20 @@ impl Button {
 
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    /// Its icon plays under the pointer (`anim_icon.rs`): once per hover
+    /// when `replay`, else forward while hovered and back when left.
+    pub fn animated(mut self, replay: bool) -> Self {
+        self.animated = Some(replay);
+        self
+    }
+
+    /// Its icon is the animation `name`, played as `play` says (a toggle
+    /// follows its state: `Play::Hold { on }`).
+    pub fn anim(mut self, name: &'static str, play: super::anim_icon::Play) -> Self {
+        self.anim = Some((name, play));
         self
     }
 
@@ -331,8 +352,26 @@ impl RenderOnce for Button {
         let lead: Option<AnyElement> = if self.loading {
             Some(spinner(icon_size, fg, self.id.clone()))
         } else {
-            self.icon.map(|p| icon(p, icon_size, fg).into_any_element())
+            self.icon.map(|p| {
+                use super::anim_icon::{anim_icon, for_icon, hovered, hovers, Play};
+                if let Some((name, play)) = self.anim {
+                    return anim_icon(name, format!("btn-anim-{:?}", self.id), icon_size, fg, play);
+                }
+                match (self.animated, for_icon(p)) {
+                    (Some(replay), Some(a)) => {
+                        let key = format!("btn-{:?}", self.id);
+                        let play = if replay {
+                            Play::Replay { n: hovers(&key), first: false }
+                        } else {
+                            Play::Hold { on: hovered(&key) }
+                        };
+                        anim_icon(a, key, icon_size, fg, play)
+                    }
+                    _ => icon(p, icon_size, fg).into_any_element(),
+                }
+            })
         };
+        let hover_key = self.animated.map(|_| format!("btn-{:?}", self.id));
         let describe = self.describe.clone().or_else(|| self.label.clone());
         let tooltip = self.tooltip.then(|| describe.clone()).flatten();
         div()
@@ -405,6 +444,7 @@ impl RenderOnce for Button {
                     })
             })
             .when(self.disabled, |d| d.cursor_default().opacity(0.7))
+            .when_some(hover_key, |d, k| d.on_hover(super::anim_icon::track(k)))
             .children(lead)
             .when_some(self.label, |d, l| {
                 d.child(div().min_w_0().whitespace_nowrap().text_ellipsis().child(l))

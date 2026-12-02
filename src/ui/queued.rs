@@ -143,8 +143,9 @@ fn row(
                         }),
                 )
                 .child(
-                    Button::icon(id("remove"), "icons/x.svg", "Remove")
+                    Button::icon(id("remove"), "icons/trash.svg", "Remove")
                         .compact()
+                        .animated(false)
                         .on_click(move |_, _, app| {
                             remove.update(app, |s, cx| {
                                 s.remove_queued(chat, uuid_remove.clone(), false, cx)

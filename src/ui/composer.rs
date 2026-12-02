@@ -1388,6 +1388,11 @@ impl Render for Composer {
                                                         )
                                                         .compact()
                                                         .outlined()
+                                                        // The plus turns to an x while its menu is open.
+                                                        .anim(
+                                                            "plus-to-x",
+                                                            super::anim_icon::Play::Hold { on: self.add_open },
+                                                        )
                                                         // Its name, not over its own open menu.
                                                         .tooltip(!self.add_open)
                                                         .on_click(cx.listener(|this, ev, _, cx| {
@@ -1463,13 +1468,39 @@ impl Render for Composer {
                                             .child(model_button)
                                             .children(meter)
                                             .child(send),
-                                    ),
+                                    )
+                                    // The keys that drive it, quiet, inside the card.
+                                    .child(key_hints(&t, self.narrow)),
                             ),
                     )
             );
         // Never wider than its own measure, centred wherever it sits.
         div().w_full().flex().justify_center().child(composer)
     }
+}
+
+/// The card's last row: the keys that drive it, as key caps with their
+/// words. Narrow, only the first two.
+fn key_hints(t: &crate::theme::Theme, narrow: bool) -> impl IntoElement {
+    let hint = |key: &'static str, what: &'static str| {
+        div()
+            .flex()
+            .items_center()
+            .gap(t.space.xs + px(1.))
+            .child(super::kbd(t, key))
+            .child(what)
+    };
+    let all = [("Enter", "send"), ("\u{21E7} Tab", "mode"), ("Esc", "stop"), ("/btw", "side question")];
+    div()
+        .flex()
+        .items_center()
+        .gap(t.space.md + px(2.))
+        .px(t.space.sm)
+        .pt(t.space.xs)
+        .pb(t.space.xs)
+        .text_size(t.text.caption)
+        .text_color(t.colors.text_subtle)
+        .children(all.into_iter().take(if narrow { 2 } else { 4 }).map(|(k, w)| hint(k, w)))
 }
 
 /// The composer's menus, for closing the one a press fell outside of.

@@ -94,6 +94,9 @@ pub fn window_controls(
             },
         )
         .compact()
+        // The corners spread out to full screen and come back in, following
+        // its state (LOTTIE_PLAYER.md: maximize, a toggle).
+        .anim("maximize", super::anim_icon::Play::Hold { on: full })
         .on_click(on_full)
     });
     div()

@@ -1576,8 +1576,7 @@ impl Render for Workspace {
                             div()
                                 .w_full()
                                 .max_w(t.size.column)
-                                .child(self.composer.clone())
-                                .child(composer_hints(&t)),
+                                .child(self.composer.clone()),
                         ),
                 )
                 // This turn's tasks, opt-in: the pill and its list show only
@@ -3094,26 +3093,3 @@ mod tests {
     }
 }
 
-/// The row under a chat's composer: the keys that drive it, as key caps with
-/// their words, quiet and centred.
-fn composer_hints(t: &theme::Theme) -> impl IntoElement {
-    let hint = |key: &'static str, what: &'static str| {
-        div()
-            .flex()
-            .items_center()
-            .gap(t.space.xs + px(1.))
-            .child(super::kbd(t, key))
-            .child(what)
-    };
-    div()
-        .flex()
-        .justify_center()
-        .gap(t.space.md + px(2.))
-        .pt(t.space.sm)
-        .text_size(t.text.caption)
-        .text_color(t.colors.text_subtle)
-        .child(hint("Enter", "send"))
-        .child(hint("\u{21E7} Tab", "mode"))
-        .child(hint("Esc", "stop"))
-        .child(hint("/btw", "side question"))
-}

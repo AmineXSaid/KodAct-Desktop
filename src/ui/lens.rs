@@ -139,7 +139,7 @@ impl RenderOnce for Lens {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(t.colors.text_strong)
                                 // Chosen, its icon plays once.
-                                .child(match super::anim_icon::for_icon(item.icon) {
+                                .child(match tab_anim(item.which) {
                                     Some(a) => super::anim_icon::anim_icon(
                                         a,
                                         SharedString::from(format!("lens-anim-{:?}-{from}-{to}", item.which)),
@@ -176,7 +176,7 @@ impl RenderOnce for Lens {
                             .hover(move |s| s.bg(hover))
                             .on_hover(super::anim_icon::track(hkey.clone()))
                             // Hovered, its icon plays once.
-                            .child(match super::anim_icon::for_icon(item.icon) {
+                            .child(match tab_anim(item.which) {
                                 Some(a) => super::anim_icon::anim_icon(
                                     a,
                                     SharedString::from(hkey.clone()),
@@ -220,5 +220,19 @@ impl RenderOnce for Lens {
             .px(px(GAP))
             .child(underline)
             .children(tabs)
+    }
+}
+
+/// Each tab's animated icon (LOTTIE_PLAYER.md): Session the stacked layers,
+/// Plan the list, Files the page, Browser the globe. Agents keeps its static
+/// icon (no animation for it).
+fn tab_anim(which: crate::state::PanelTab) -> Option<&'static str> {
+    use crate::state::PanelTab::*;
+    match which {
+        Session => Some("layers"),
+        Plan => Some("list"),
+        Files => Some("file"),
+        Browser => Some("globe"),
+        _ => None,
     }
 }

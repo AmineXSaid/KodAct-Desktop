@@ -778,6 +778,7 @@ impl Render for Sidebar {
                    keys: Option<SharedString>| {
             div()
                 .id(SharedString::from(format!("nav-{key}")))
+                .on_hover(super::anim_icon::track(format!("nav-{key}")))
                 .group("nav")
                 .flex()
                 .items_center()
@@ -800,15 +801,30 @@ impl Render for Sidebar {
                         .flex_none()
                         .flex()
                         .justify_center()
-                        .child(icon(
-                            path,
-                            t.size.icon,
-                            if on {
-                                t.colors.text_strong
-                            } else {
-                                t.colors.text_muted
-                            },
-                        )),
+                        .child({
+                            // Documents' page plays once per hover; Projects'
+                            // folder opens while hovered (LOTTIE_PLAYER.md).
+                            use super::anim_icon::{anim_icon, hovered, hovers, Play};
+                            let color = if on { t.colors.text_strong } else { t.colors.text_muted };
+                            let hk = format!("nav-{key}");
+                            match path {
+                                "icons/file-text.svg" => anim_icon(
+                                    "file",
+                                    hk.clone(),
+                                    t.size.icon,
+                                    color,
+                                    Play::Replay { n: hovers(&hk), first: false },
+                                ),
+                                "icons/folder-open.svg" => anim_icon(
+                                    "folder",
+                                    hk.clone(),
+                                    t.size.icon,
+                                    color,
+                                    Play::Hold { on: hovered(&hk) },
+                                ),
+                                _ => icon(path, t.size.icon, color).into_any_element(),
+                            }
+                        }),
                 )
                 .child(
                     div()
@@ -819,8 +835,11 @@ impl Render for Sidebar {
                         .text_ellipsis()
                         .child(label),
                 )
-                // Its key, at the row's end, as New chat's.
-                .children(keys.map(|k| div().flex_none().child(kbd(&t, k))))
+                // Its key in its tooltip, not on the row.
+                .when_some(keys, |d, k| {
+                    let tip: SharedString = format!("{label} ({k})").into();
+                    d.tooltip(move |w, cx| gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
+                })
         };
         let documents_open = s.screen == Screen::Documents;
         let account_open = s.title_menu.is_some_and(|(m, _)| m == TitleMenu::Account);
@@ -885,7 +904,11 @@ impl Render for Sidebar {
                                     ),
                             )
                             .child(div().flex_1().min_w_0().child("New chat"))
-                            .child(kbd(&t, shortcut("N")))
+                            // Its key in its tooltip, not on the row.
+                            .tooltip(|w, cx| {
+                                gpui::component::tooltip::Tooltip::new(format!("New chat ({})", shortcut("N")))
+                                    .build(w, cx)
+                            })
                             .on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(NewChat), cx)
                             }),

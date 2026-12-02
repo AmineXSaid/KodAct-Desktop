@@ -808,6 +808,7 @@ fn changed(t: &Theme, state: &Entity<AppState>, files: &[Changed], pr: bool) -> 
                 div().pt(t.space.sm).child(
                     super::button::Button::secondary("session-pr", "Create PR")
                         .with_icon("icons/git-pull-request.svg")
+                        .animated(true)
                         .on_click(move |_, _, cx| {
                             st.update(cx, |s, cx| {
                                 s.send(
