@@ -151,10 +151,11 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-tab", CycleMode, Some("Composer")),
         KeyBinding::new("escape", StopReply, Some("Workspace")),
         // A permission waiting on you, answered with one key while you are
-        // not typing (a text field, the terminal or the browser keep theirs).
-        KeyBinding::new("y", AllowWaiting, Some("Workspace && !Input && !Terminal && !Browser")),
-        KeyBinding::new("a", AlwaysAllowWaiting, Some("Workspace && !Input && !Terminal && !Browser")),
-        KeyBinding::new("n", DenyWaiting, Some("Workspace && !Input && !Terminal && !Browser")),
+        // not typing (a text field, the terminal or the browser keep theirs;
+        // a letter typed straight after another is a word, not an answer).
+        KeyBinding::new("y", AllowWaitingKey, Some("Workspace && !Input && !Terminal && !Browser")),
+        KeyBinding::new("a", AlwaysAllowWaitingKey, Some("Workspace && !Input && !Terminal && !Browser")),
+        KeyBinding::new("n", DenyWaitingKey, Some("Workspace && !Input && !Terminal && !Browser")),
         // Not Ctrl+Shift+Esc: Windows keeps that for the Task Manager.
         KeyBinding::new("secondary-shift-x", StopAgents, Some("Workspace")),
         KeyBinding::new("secondary-alt-x", StopShownAgent, Some("Workspace")),

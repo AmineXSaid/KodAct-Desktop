@@ -73,6 +73,9 @@ pub struct Workspace {
     /// The file the side panel last showed, for its slide out after it closes.
     last_side_doc: Option<crate::state::FileRef>,
     focus: FocusHandle,
+    /// When a bare character was last typed: a permission's one-key answer
+    /// right after one is a letter of a word, and does nothing.
+    typed_at: Option<std::time::Instant>,
 }
 
 impl Workspace {
@@ -180,6 +183,7 @@ impl Workspace {
             presence: Presences::default(),
             last_side_doc: None,
             focus: cx.focus_handle(),
+            typed_at: None,
         };
         if first_run {
             ws.onboarding.update(cx, |o, cx| o.open(window, cx));
@@ -201,6 +205,12 @@ impl Workspace {
 
     /// Ctrl+`: show the dock (starting a shell when it has none) and give
     /// it the keyboard, or hide it and hand the keyboard back.
+    /// A key came within 700ms of another typed one: a word is being typed.
+    fn typing(&self) -> bool {
+        self.typed_at
+            .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(700))
+    }
+
     fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let open = self.state.read(cx).terminal_open;
         self.state.update(cx, |s, cx| {
@@ -1639,6 +1649,14 @@ impl Render for Workspace {
                     }
                 }
             }))
+            .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, _| {
+                // Bindings run before listeners: a one-key answer reads the
+                // time of the key typed before it.
+                let k = &ev.keystroke;
+                if !k.modifiers.modified() && k.key.chars().count() == 1 {
+                    this.typed_at = Some(std::time::Instant::now());
+                }
+            }))
             .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
                 let k = &ev.keystroke;
                 if k.modifiers.modified() {
@@ -2254,6 +2272,23 @@ impl Render for Workspace {
                 this.state.update(cx, |s, cx| {
                     s.answer_waiting(crate::state::Verdict::Denied, cx)
                 });
+            }))
+            // The one-key answers (Y, A, N): as the actions, unless the key
+            // came straight after another typed letter (a word, not an answer).
+            .on_action(cx.listener(|this, _: &AllowWaitingKey, window, cx| {
+                if !this.typing() {
+                    window.dispatch_action(Box::new(AllowWaiting), cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &AlwaysAllowWaitingKey, window, cx| {
+                if !this.typing() {
+                    window.dispatch_action(Box::new(AlwaysAllowWaiting), cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &DenyWaitingKey, window, cx| {
+                if !this.typing() {
+                    window.dispatch_action(Box::new(DenyWaiting), cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &SendReviewComments, _, cx| {
                 this.state.update(cx, |s, cx| s.send_comments(cx))

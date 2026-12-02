@@ -68,8 +68,44 @@ fn counts(adds: usize, dels: usize, t: &Theme) -> gpui::Div {
         .gap(t.space.xs)
         .font_family(t.font_mono.clone())
         .text_size(t.text.caption)
-        .child(div().text_color(t.extra.success).child(format!("+{adds}")))
-        .child(div().text_color(t.extra.danger).child(format!("−{dels}")))
+        // A side with nothing to count is left out ("+61", not "+61 −0").
+        .when(adds > 0 || dels == 0, |d| {
+            d.child(div().text_color(t.extra.success).child(format!("+{adds}")))
+        })
+        .when(dels > 0, |d| d.child(div().text_color(t.extra.danger).child(format!("−{dels}"))))
+}
+
+/// A file's badge, as the mock sets one: a 16px tile with its kind in
+/// white (RS for Rust source, in rust; for tests, in slate; MD in grey).
+/// Other kinds keep their file icon.
+pub fn badge(path: &str, name: &str, t: &Theme) -> AnyElement {
+    let lower = path.to_lowercase();
+    let test = lower.contains("tests/") || lower.contains("_test.") || lower.contains(".test.");
+    let kind = match name.rsplit('.').next().unwrap_or("").to_lowercase().as_str() {
+        "rs" => Some(("RS", if test { t.extra.badge_tests } else { t.extra.badge_source })),
+        "md" => Some(("MD", t.extra.badge_markdown)),
+        _ => None,
+    };
+    match kind {
+        Some((label, bg)) => div()
+            .flex_none()
+            .size(t.size.icon)
+            .rounded(t.radius.small)
+            .bg(bg)
+            .flex()
+            .items_center()
+            .justify_center()
+            .font_family(t.font_mono.clone())
+            .text_size(gpui::px(8.))
+            .font_weight(gpui::FontWeight::BOLD)
+            .text_color(t.extra.on_fill)
+            .child(label)
+            .into_any_element(),
+        None => gpui::img(super::file_icon::asset(name, false, path))
+            .flex_none()
+            .size(t.size.icon)
+            .into_any_element(),
+    }
 }
 
 /// The card for a reply's `files`; `open` shows every row.
@@ -79,14 +115,12 @@ pub fn render(files: &[Changed], open: bool, cx: &ItemContext, t: &Theme) -> Any
     let n = files.len();
     let shown = if open { n } else { n.min(FIRST) };
     let header = if n == 1 {
-        "Edited 1 file".to_string()
+        "1 file changed".to_string()
     } else {
-        format!("Edited {n} files")
+        format!("{n} files changed")
     };
     let rows = files[..shown].iter().enumerate().map(|(i, f)| {
         let name = f.name();
-        // Two files of one name: the folder tells them apart.
-        let twin = files.iter().filter(|g| g.name() == name).count() > 1;
         let (st, b) = (cx.state.clone(), f.block);
         div()
             .id(SharedString::from(format!("edited-{chat}-{msg}-{i}")))
@@ -98,11 +132,7 @@ pub fn render(files: &[Changed], open: bool, cx: &ItemContext, t: &Theme) -> Any
             .cursor_pointer()
             .hover(move |d| d.bg(hover))
             .text_size(t.text.body_sm)
-            .child(
-                gpui::img(super::file_icon::asset(name, false, &f.path))
-                    .flex_none()
-                    .size(t.size.icon),
-            )
+            .child(badge(&f.path, name, t))
             .child(
                 div()
                     .flex()
@@ -118,11 +148,13 @@ pub fn render(files: &[Changed], open: bool, cx: &ItemContext, t: &Theme) -> Any
                             .text_color(t.colors.text)
                             .child(name.to_string()),
                     )
-                    .when_some(f.folder().filter(|_| twin), |d, dir| {
+                    // Its folder, quiet beside it.
+                    .when_some(f.folder(), |d, dir| {
                         d.child(
                             div()
                                 .min_w_0()
                                 .text_ellipsis()
+                                .text_size(t.text.caption)
                                 .text_color(t.colors.text_subtle)
                                 .child(dir.to_string()),
                         )
@@ -158,7 +190,6 @@ pub fn render(files: &[Changed], open: bool, cx: &ItemContext, t: &Theme) -> Any
                 .text_size(t.text.body_sm)
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(t.colors.text_strong)
-                .child(super::icon("icons/pencil.svg", t.size.icon_sm, t.colors.text_muted))
                 .child(div().flex_1().min_w_0().child(header))
                 .child(counts(adds, dels, t)),
         )
