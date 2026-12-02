@@ -1231,6 +1231,7 @@ impl CommandPalette {
         let mut scored: Vec<(i32, Command, Vec<usize>)> = self
             .commands(cx)
             .into_iter()
+            .map(side_panel_group)
             .filter_map(|c| match fuzzy(q, &c.label) {
                 Some((score, pos)) => Some((score, c, pos)),
                 // "mode" still finds the modes: the group name counts too,
@@ -1546,6 +1547,29 @@ fn snippet(text: &str, needle: &str) -> Option<String> {
     Some(out)
 }
 
+/// The side panel's own commands (the panel, its views, how it sits) are
+/// grouped as "Side panel", apart from the other actions.
+fn side_panel_group(mut c: Command) -> Command {
+    const SIDE: [&str; 8] = [
+        "TogglePanel",
+        "TogglePanelFull",
+        "ShowPlanView",
+        "ShowAgentsView",
+        "ShowFilesView",
+        "ShowBrowserView",
+        "ToggleSplit",
+        "ShowContext",
+    ];
+    if let Target::Action(a) = &c.target {
+        let name = a.name();
+        let last = name.rsplit("::").next().unwrap_or(name);
+        if c.group == "Actions" && SIDE.contains(&last) {
+            c.group = "Side panel";
+        }
+    }
+    c
+}
+
 pub fn highlighted(label: &SharedString, positions: &[usize], t: &Theme) -> StyledText {
     let mut runs = vec![];
     let mut i = 0;
@@ -1569,7 +1593,12 @@ pub fn highlighted(label: &SharedString, positions: &[usize], t: &Theme) -> Styl
                 t.colors.text
             },
             background_color: None,
-            underline: None,
+            // And an accent underline under each matched letter.
+            underline: hit.then(|| gpui::UnderlineStyle {
+                thickness: px(1.),
+                color: Some(t.extra.accent),
+                wavy: false,
+            }),
             strikethrough: None,
         });
         i = start + len;

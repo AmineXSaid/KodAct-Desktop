@@ -97,6 +97,9 @@ pub struct ItemContext {
     pub initials: SharedString,
     /// The chat's goal, on the newest turn's end only: its check's card.
     pub goal: Option<crate::state::Goal>,
+    /// The frame budget the chat's goal names ("120 fps": 8.3 ms), for a
+    /// measurement card's line.
+    pub budget: Option<(f32, u32)>,
     /// How long each finished thought here took, in seconds, by block.
     pub thoughts: Vec<(usize, u64)>,
     /// This reply's "Edited N files" card shows every file.
@@ -883,6 +886,30 @@ fn assistant(blocks: &[Block], cx: &ItemContext, t: &Theme) -> AnyElement {
     while b < blocks.len() {
         let (from, before) = (b, rows.len());
         let group = assistant_row(blocks, &mut b, &mut rows, &mut work, cx, t);
+        // A benchmark the row ran, measured against its baseline: its card
+        // right after it (what the run printed, drawn to one scale).
+        let bench = blocks[from..b].iter().enumerate().find_map(|(k, blk)| match blk {
+            Block::Tool(c) if c.kind == ToolKind::Bash && c.status == ToolStatus::Done => {
+                super::measure_card::parse(&c.output)
+                    .into_iter()
+                    .find(|m| m.change.is_some())
+                    .map(|m| (from + k, m, c.output.contains("[optimized]")))
+            }
+            _ => None,
+        });
+        if let Some((at, m, optimized)) = bench {
+            let place = cx.place.as_ref().map_or("this computer".to_string(), |(l, _)| l.to_string());
+            if let Some(card) = super::measure_card::render(
+                &m,
+                &place,
+                optimized,
+                cx.budget,
+                &format!("{}-{}-{at}", cx.chat, cx.index),
+                t,
+            ) {
+                rows.push(card);
+            }
+        }
         // The row notes where it lies, for the turn map.
         if rows.len() > before {
             let row = rows.remove(before);

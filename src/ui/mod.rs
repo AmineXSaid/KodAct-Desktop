@@ -62,6 +62,7 @@ pub mod md_page;
 pub mod marketplaces;
 pub mod mcp_editor;
 pub mod memory_view;
+pub mod measure_card;
 pub mod message;
 pub mod mode_menu;
 pub mod reasoning_menu;

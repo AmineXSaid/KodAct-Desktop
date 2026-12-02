@@ -519,6 +519,8 @@ fn used_card(
             count: 0,
             // The model works whenever the chat does.
             hot: busy,
+            state: None,
+            when: None,
             tip: None,
             on_click: None,
         });
@@ -538,6 +540,8 @@ fn used_card(
             },
             count: shell_runs,
             hot: running.iter().any(|call| call.kind == ToolKind::Bash),
+            state: None,
+            when: None,
             tip: Some(
                 format!("Runs on {}", place.unwrap_or_else(|| "this computer".into())).into(),
             ),
@@ -556,6 +560,8 @@ fn used_card(
             name: server.clone().into(),
             count: *n,
             hot,
+            state: None,
+            when: None,
             tip: Some(if tools.is_empty() {
                 SharedString::from(server.clone())
             } else {
@@ -573,6 +579,8 @@ fn used_card(
             name: name.clone().into(),
             count: *n,
             hot,
+            state: None,
+            when: None,
             tip: None,
             on_click: None,
         });
@@ -592,6 +600,8 @@ fn used_card(
                     name: words.into(),
                     count: 0,
                     hot: r.ended.is_none(),
+                    state: Some(if r.ended.is_none() { "running" } else { "done" }.into()),
+                    when: Some(super::wiring::ago(r.ended.unwrap_or(r.started))),
                     tip: Some(tip.into()),
                     on_click: Some(Box::new(move |cx: &mut gpui::App| {
                         st.update(cx, |s, cx| s.select_agent(&id, cx))
@@ -606,6 +616,8 @@ fn used_card(
                     name: task.clone().into(),
                     count: *n,
                     hot: false,
+                    state: None,
+                    when: None,
                     tip: None,
                     on_click: None,
                 });
@@ -628,6 +640,8 @@ fn used_card(
             name: format!("{} more", rest.len()).into(),
             count: 0,
             hot: false,
+            state: None,
+            when: None,
             tip: Some(
                 rest.iter()
                     .map(|n| n.name.to_string())
@@ -640,7 +654,7 @@ fn used_card(
     }
     div()
         .pt(t.space.xs)
-        .child(super::wiring::render(t, nodes, busy, &c.id.to_string()))
+        .child(super::wiring::render(t, nodes, &c.id.to_string()))
         .into_any_element()
 }
 

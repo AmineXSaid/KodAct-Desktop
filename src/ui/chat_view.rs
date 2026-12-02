@@ -921,6 +921,10 @@ impl Render for ChatView {
                             .filter(|(c, m, _, _)| *c == chat.id && *m == ix)
                             .map(|(_, _, b, l)| (b, l)),
                         comment_field: comment.clone(),
+                        budget: s
+                            .goals
+                            .get(&chat.id)
+                            .and_then(|g| super::measure_card::budget(&g.condition)),
                         goal: matches!(m, Message::TurnEnd { .. })
                             .then(|| s.goals.get(&chat.id).cloned())
                             .flatten()
