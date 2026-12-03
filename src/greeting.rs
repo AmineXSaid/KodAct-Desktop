@@ -21,6 +21,7 @@ pub fn day_part(hour: u32) -> DayPart {
 }
 
 /// Lines for any time. `{}` is your name.
+#[cfg_attr(not(test), allow(dead_code))]
 const ANYTIME: &[&str] = &[
     "Welcome back, {}",
     "{} returns",
@@ -32,6 +33,7 @@ const ANYTIME: &[&str] = &[
     "Good to see you, {}",
 ];
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn of_day(part: DayPart) -> &'static [&'static str] {
     match part {
         DayPart::Morning => &[
@@ -49,6 +51,36 @@ fn of_day(part: DayPart) -> &'static [&'static str] {
     }
 }
 
+/// Conversational two-part lines for the welcome hero at any hour.
+const WELCOME_ANYTIME: &[&str] = &[
+    "Welcome back, {}. Where should we pick up?",
+    "Welcome back, {}. What should we build?",
+    "Good to see you, {}. Where should we start?",
+    "Ready when you are, {}. What's on the list?",
+    "Back at it, {}. Where should we pick up?",
+];
+
+fn welcome_of_day(part: DayPart) -> &'static [&'static str] {
+    match part {
+        DayPart::Morning => &[
+            "Good morning, {}. What should we build?",
+            "Morning, {}. Where should we start?",
+        ],
+        DayPart::Afternoon => &[
+            "Good afternoon, {}. Where should we pick up?",
+            "Afternoon, {}. What are we working on?",
+        ],
+        DayPart::Evening => &[
+            "Good evening, {}. Where should we pick up?",
+            "Evening, {}. What should we build?",
+        ],
+        DayPart::Night => &[
+            "Quiet hours, {}. Where should we pick up?",
+            "Late session, {}. What are we working on?",
+        ],
+    }
+}
+
 /// A small deterministic mix, so a seed always picks the same line.
 fn mix(x: u64) -> u64 {
     let mut x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -59,6 +91,7 @@ fn mix(x: u64) -> u64 {
 
 /// The greeting for `name` at `hour`, picked by `seed` from the time of
 /// day's lines and the ones for any time.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn pick(name: &str, hour: u32, seed: u64) -> String {
     let name = name.trim();
     if name.is_empty() {
@@ -71,6 +104,24 @@ pub fn pick(name: &str, hour: u32, seed: u64) -> String {
         day[i]
     } else {
         ANYTIME[i - day.len()]
+    };
+    line.replace("{}", name)
+}
+
+/// Conversational two-part welcome prompt for `name` at `hour`, picked
+/// deterministically from `seed`.
+pub fn welcome(name: &str, hour: u32, seed: u64) -> String {
+    let name = name.trim();
+    if name.is_empty() {
+        return "Welcome to KodAct. Where should we start?".into();
+    }
+    let day = welcome_of_day(day_part(hour));
+    let all = day.len() + WELCOME_ANYTIME.len();
+    let i = (mix(seed) % all as u64) as usize;
+    let line = if i < day.len() {
+        day[i]
+    } else {
+        WELCOME_ANYTIME[i - day.len()]
     };
     line.replace("{}", name)
 }
@@ -117,5 +168,22 @@ mod tests {
         assert!(!lines.iter().any(|l| l.contains("midnight")));
         assert_eq!(pick("Amine", 9, 7), pick("Amine", 9, 7));
         assert_eq!(pick("  ", 9, 1), "Welcome to KodAct");
+    }
+
+    #[test]
+    fn welcome_sets_a_warm_two_part_conversational_line() {
+        for hour in [8, 14, 19, 23] {
+            let lines: std::collections::HashSet<String> =
+                (0..64).map(|s| welcome("Mohamed", hour, s)).collect();
+            assert!(lines.len() >= 5, "{lines:?}");
+            assert!(lines
+                .iter()
+                .all(|l| l.contains("Mohamed.") && l.ends_with('?')));
+        }
+        assert_eq!(welcome("Mohamed", 19, 4), welcome("Mohamed", 19, 4));
+        assert_eq!(
+            welcome("   ", 19, 4),
+            "Welcome to KodAct. Where should we start?"
+        );
     }
 }

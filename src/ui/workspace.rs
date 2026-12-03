@@ -617,9 +617,9 @@ impl Workspace {
         )
     }
 
-    /// A new chat: the greeting in the display serif beside KodAct's mark, a
-    /// quiet line under it, the composer and the starters, on a plain
-    /// ground.
+    /// A new chat: a quiet sculptural tonal mark above a warm conversational
+    /// greeting in the upper expanse, and quiet borderless starter rows
+    /// resting directly above the bottom-docked composer.
     fn welcome(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme().clone();
         // Their first pages as they print, for the tiles.
@@ -643,7 +643,8 @@ impl Workspace {
         let s = self.state.read(cx);
         let name = s.user_name.clone().unwrap_or_default();
         let name = name.trim();
-        let line = crate::greeting::pick(name, crate::greeting::hour_now(), s.greeting_seed);
+        let line = crate::greeting::welcome(name, crate::greeting::hour_now(), s.greeting_seed);
+        let split = s.panel.is_some() || s.doc.is_some();
         // Three cards a row; two when a panel narrows the column, so each
         // stays readable.
         let per_row = if self.composer.read(cx).narrow { 2 } else { 3 };
@@ -732,57 +733,83 @@ impl Workspace {
                 )
         });
 
-        div().flex_1().min_h_0().relative().flex().flex_col().child(
-            // `my_auto()` centers when tall and scrolls smoothly without clipping when short.
-            div()
-                .id("welcome")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .my_auto()
-                        .w_full()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .px(t.space.xl)
-                        .py(t.space.xxl)
-                        .child(
-                            div()
-                                .w_full()
-                                .max_w(t.size.composer_width + t.space.lg)
-                                .relative()
-                                .flex()
-                                .flex_col()
-                                .items_center()
-                                .gap(t.space.lg + px(4.))
-                                // The page rises in piece by piece as it opens.
-                                .child(super::motion::row_in_full(
-                                    div()
-                                        .w_full()
-                                        .max_w(t.size.composer_width)
-                                        .flex()
-                                        .flex_col()
-                                        .items_center()
-                                        .gap(t.space.xs + px(2.))
-                                        .child(greeting_line(
-                                            &line,
-                                            s.panel.is_some() || s.doc.is_some(),
-                                            &t,
-                                        )),
-                                    "welcome-greeting",
-                                    0,
-                                    &t,
-                                ))
-                                .child(self.composer.clone())
-                                .child(super::starters::render(&t, &self.state, &self.composer, cx))
-                                .children(recent_section),
-                        ),
-                ),
-        )
+        div()
+            .flex_1()
+            .min_h_0()
+            .relative()
+            .flex()
+            .flex_col()
+            .child(
+                // Upper scrollable stage: suspended tonal hero in the upper
+                // expanse, quiet borderless starters aligned above the dock.
+                div()
+                    .id("welcome")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(
+                        div()
+                            .min_h_full()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .px(t.space.xl)
+                            .pt(t.space.xxl)
+                            .pb(t.space.md)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .w_full()
+                                    .max_w(t.size.composer_width)
+                                    .min_h(px(160.))
+                                    .py(t.space.xl)
+                                    .flex()
+                                    .flex_col()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(super::motion::row_in_full(
+                                        greeting_line(&line, split, &t),
+                                        "welcome-greeting",
+                                        0,
+                                        &t,
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .w_full()
+                                    .max_w(t.size.composer_width)
+                                    .flex()
+                                    .flex_col()
+                                    .items_center()
+                                    .gap(t.space.md)
+                                    .children(recent_section)
+                                    .child(super::starters::render(
+                                        &t,
+                                        &self.state,
+                                        &self.composer,
+                                        cx,
+                                    )),
+                            ),
+                    ),
+            )
+            .child(
+                // Bottom-anchored composer dock (composer untouched internally).
+                div()
+                    .flex_none()
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .px(t.space.xl)
+                    .pb(t.space.xl)
+                    .child(
+                        div()
+                            .w_full()
+                            .max_w(t.size.composer_width)
+                            .child(self.composer.clone()),
+                    ),
+            )
     }
 
     /// The chat an action from the palette or a key acts on: the one showing.
@@ -2785,44 +2812,33 @@ fn share_out(
     (p, d)
 }
 
-/// The greeting, in the display serif, after KodAct's mark: an editorial
-/// line, not a banner.
+/// Upper-centre welcome hero: KodAct's quiet sculptural tonal mark centered
+/// above a calm conversational single-line greeting.
 fn greeting_line(line: &str, split: bool, t: &crate::theme::Theme) -> impl IntoElement {
-    // A greeting past 22 letters steps down a size, so it stays on one
-    // line beside the mark (at the large size a 26-letter line left its
-    // '?' alone on a second line).
-    let long = line.chars().count() > 22;
+    let base_mark = f32::from(t.size.mark_home) * 1.6;
     let mark_size = if split {
-        (f32::from(t.size.mark_home) * 0.78).round()
+        (base_mark * 0.8).round()
     } else {
-        f32::from(t.size.mark_home)
+        base_mark.round()
     };
-    let text_size = if split {
-        px(24.)
-    } else if long {
-        t.size.greeting
-    } else {
-        t.size.home_heading
-    };
+    let full_text = px((f32::from(t.size.home_heading) * 0.61).round());
+    let text_size = if split { t.text.subheading } else { full_text };
     div()
         .w_full()
         .flex()
-        .justify_center()
+        .flex_col()
         .items_center()
-        .gap(if split { t.space.sm } else { t.space.md })
-        // Centred on the capitals rather than the line box, whose descender
-        // room would otherwise leave the mark sitting high.
-        .child(div().flex_none().mt(px(3.)).child(super::logo(mark_size)))
+        .gap(if split { t.space.lg } else { t.space.xl })
+        .child(super::kodact_mark::ambient(mark_size, t))
         .child(
             div()
-                .min_w_0()
-                .font_family(t.font_display.clone())
-                .font_weight(t.display_weight)
+                .max_w_full()
+                .font_family(t.font_sans.clone())
+                .font_weight(FontWeight::NORMAL)
                 .text_size(text_size)
                 .text_color(t.colors.text_strong)
-                .line_height(gpui::relative(1.15))
+                .line_height(gpui::relative(1.3))
                 .text_center()
-                .whitespace_nowrap()
                 .child(line.to_string()),
         )
 }

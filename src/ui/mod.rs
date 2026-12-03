@@ -300,6 +300,7 @@ pub fn icon(path: &'static str, size: Pixels, color: Hsla) -> Svg {
 }
 
 /// KodAct's mark (`kodact_mark.rs`), `size` px square.
+#[allow(dead_code)]
 pub fn logo(size: f32) -> kodact_mark::Mark {
     kodact_mark::mark(size)
 }

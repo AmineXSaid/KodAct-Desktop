@@ -314,6 +314,41 @@ pub fn mark(size: f32) -> Mark {
     }
 }
 
+/// Tonal planes `(stroke, ink, opacity)` from back to front (`Dot`, `Angle`,
+/// `Slash`) for [`ambient`], giving `./<` quiet architectural relief without
+/// saturated brand colour.
+pub(crate) fn ambient_tones(t: &Theme) -> [(Stroke, Hsla, f32); 3] {
+    let (dot_a, angle_a, slash_a) = if t.is_dark {
+        (0.16, 0.19, 0.24)
+    } else {
+        (0.13, 0.16, 0.20)
+    };
+    [
+        (Stroke::Dot, t.colors.text_subtle, dot_a),
+        (Stroke::Angle, t.colors.text_muted, angle_a),
+        (Stroke::Slash, t.colors.text_muted, slash_a),
+    ]
+}
+
+/// Quiet sculptural tonal mark for the welcome hero: neutral ink strokes
+/// layered with subtle tonal depth (`Dot` → `Angle` → `Slash`).
+pub fn ambient(size: f32, t: &Theme) -> AnyElement {
+    let mut d = div().relative().size(px(size)).flex_none();
+    for (stroke, color, alpha) in ambient_tones(t) {
+        d = d.child(
+            svg()
+                .path(format!("kodact/{}.svg", stroke.name()))
+                .absolute()
+                .top_0()
+                .left_0()
+                .size(px(size))
+                .opacity(alpha)
+                .text_color(color),
+        );
+    }
+    d.into_any_element()
+}
+
 /// The mark arriving: its strokes `land` (0..1) into place, the whole mark
 /// at `heat` (1 white, 0 settled in its colour).
 pub fn landing(size: f32, land: f32, heat: f32) -> Mark {
@@ -578,5 +613,21 @@ mod tests {
         let size = 40.;
         let tall = mark_box(size) * FILL * VIEW.1 / VIEW.0;
         assert!((tall / (size * WORD_CAP) - 1.2).abs() < 1e-3);
+    }
+
+    #[test]
+    fn ambient_layers_quiet_tonal_depth_in_dark_and_light() {
+        for (dark, lo, hi) in [(true, 0.16_f32, 0.24_f32), (false, 0.12_f32, 0.20_f32)] {
+            let t = crate::theme::Theme::of(crate::theme::Look::Calm, dark);
+            let tones = ambient_tones(&t);
+            assert_eq!(
+                tones.map(|(s, _, _)| s),
+                [Stroke::Dot, Stroke::Angle, Stroke::Slash]
+            );
+            assert!(tones[0].2 < tones[1].2 && tones[1].2 < tones[2].2);
+            for (_, _, a) in tones {
+                assert!((lo..=hi).contains(&a), "dark={dark} alpha={a}");
+            }
+        }
     }
 }

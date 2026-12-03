@@ -30,6 +30,7 @@ pub enum Variant {
     /// Quiet until hovered: toolbars, headers, menus.
     Ghost,
     /// A bordered square or chip on the surface: the composer's +.
+    #[cfg_attr(not(test), allow(dead_code))]
     Outlined,
     /// A destructive confirm.
     Danger,

@@ -1,16 +1,16 @@
-//! Under the new-chat composer: four starter chips, each filling the
-//! composer with a prompt to send or change, and a row to pick up the most
-//! recent chat in this project. A plain chat (no folder) gets everyday
+//! Above the new-chat composer: quiet borderless starter rows, each filling
+//! the composer with a prompt to send or edit, and an optional row to pick up
+//! the most recent chat in this project. A plain chat (no folder) gets everyday
 //! starters; a project's, starters about its code.
 
-use gpui::{div, prelude::*, AnyElement, Entity, FontWeight, SharedString};
+use gpui::{div, prelude::*, px, AnyElement, Entity, Hsla, SharedString};
 
 use super::composer::Composer;
 use super::icon;
 use crate::state::AppState;
 use crate::theme::Theme;
 
-/// A starter: its icon, title, the line under it, and the prompt it writes.
+/// A starter: its icon, title, the line in its tooltip, and the prompt it writes.
 pub struct Starter {
     pub icon: &'static str,
     pub title: &'static str,
@@ -76,7 +76,18 @@ pub const CHAT_STARTERS: [Starter; 4] = [
     },
 ];
 
-/// The starter chips and, when there is one, the resume row.
+/// Subtle semantic tint for each starter row's leading icon.
+fn starter_tint(index: usize, t: &Theme) -> Hsla {
+    match index {
+        0 => t.code.function,
+        1 => t.extra.accent,
+        2 => t.extra.ember,
+        _ => t.colors.text_muted,
+    }
+}
+
+/// Quiet borderless starter rows left-aligned to the composer's measure, plus
+/// an optional row to pick up the project's most recent chat.
 pub fn render(
     t: &Theme,
     state: &Entity<AppState>,
@@ -84,120 +95,137 @@ pub fn render(
     cx: &gpui::App,
 ) -> AnyElement {
     let s = state.read(cx);
-    let hover = t.colors.hover;
-    // Outlined chips, softly squared; each names what it will ask in its
-    // tooltip, and fills the composer when clicked.
-    let chip = |i: usize, st: &Starter| {
+    let row = |i: usize, st: &Starter| {
         let composer = composer.clone();
         let (prompt, hint) = (st.prompt, st.hint);
-        let wash = super::button::Variant::Outlined.paint(t).hover_bg;
-        div()
-            .id(("starter", i))
-            .role(gpui::accesskit::Role::Button)
-            .aria_label(st.title)
-            .aria_description(hint)
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(t.space.tight)
-            .h(t.size.button_sm)
-            .px(t.space.snug)
-            .rounded(t.radius.pill)
-            .text_size(t.text.caption)
-            .border_1()
-            .border_color(t.extra.border_strong)
-            .bg(t.colors.surface)
-            .cursor_pointer()
-            .text_color(t.colors.text)
-            .hover(move |d| d.bg(wash))
-            .child(icon(st.icon, t.size.icon_sm, t.colors.text_muted))
-            .child(st.title)
-            .tooltip(move |window, cx| {
-                gpui::component::tooltip::Tooltip::new(hint).build(window, cx)
-            })
-            .on_click(move |_, window, app| {
-                composer.update(app, |c, cx| c.fill(prompt, window, cx))
-            })
-    };
-    // The chips rise into place one after another as the page opens.
-    let mut chips = div()
-        .w_full()
-        .flex()
-        .flex_wrap()
-        .justify_center()
-        .gap(t.space.sm);
-    let starters = if s.in_folder() {
-        &STARTERS
-    } else {
-        &CHAT_STARTERS
-    };
-    for (i, st) in starters.iter().enumerate() {
-        chips = chips.child(super::motion::row_in(
-            chip(i, st),
-            SharedString::from(format!("starter-in-{i}")),
-            i + 2,
+        let item = super::motion::soft_surface(
+            div()
+                .id(("starter", i))
+                .role(gpui::accesskit::Role::Button)
+                .aria_label(st.title)
+                .aria_description(hint)
+                .flex()
+                .items_center()
+                .max_w_full()
+                .gap(t.space.snug)
+                .h(t.size.button_sm)
+                .px(t.space.sm)
+                .rounded(t.radius.button)
+                .cursor_pointer()
+                .text_size(t.text.body_sm)
+                .text_color(t.colors.text_body),
+            SharedString::from(format!("starter-row-{i}")),
+            t.colors.hover,
+            t.extra.press,
+            t.radius.button,
             t,
-        ));
-    }
+        )
+        .child(icon(st.icon, t.size.icon_sm, starter_tint(i, t)))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(st.title),
+        )
+        .tooltip(move |window, cx| {
+            gpui::component::tooltip::Tooltip::new(hint).build(window, cx)
+        })
+        .on_click(move |_, window, app| {
+            composer.update(app, |c, cx| c.fill(prompt, window, cx))
+        });
 
-    // The most recent chat in this project, to pick up again.
+        div().w_full().flex().items_center().child(item)
+    };
+
+    // The most recent chat in this project, offered in the same borderless row style.
     let recent = s
         .chats
         .iter()
         .filter(|c| c.project == s.current_project && !c.messages.is_empty())
         .min_by_key(|c| c.minutes_ago);
-    let resume = recent.map(|c| {
-        let (state, id) = (state.clone(), c.id);
-        let title: SharedString = c.title.clone();
-        div()
-            .id("resume")
-            .flex()
-            .items_center()
-            .gap(t.space.sm)
-            .px(t.space.md)
-            .h(t.size.control)
-            // One ghost pill, as the starters above it: it is something to press.
-            .rounded(t.radius.pill)
-            .border_1()
-            .border_color(t.colors.border)
-            .cursor_pointer()
-            .text_size(t.text.body_sm)
-            .text_color(t.colors.text_muted)
-            .hover(move |d| d.bg(hover))
-            .child(icon(
-                "icons/history.svg",
-                t.size.icon_sm,
-                t.colors.text_subtle,
-            ))
-            .child(div().flex_none().child("Resume"))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.colors.text)
-                    .child(title),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .text_color(t.colors.text_subtle)
-                    .child(format!("· {}", super::sidebar::ago(c.minutes_ago))),
-            )
-            .on_click(move |_, _, app| state.update(app, |s, cx| s.open_chat(id, cx)))
-    });
-
-    div()
+    let starters = if s.in_folder() {
+        &STARTERS[..]
+    } else {
+        &CHAT_STARTERS[..]
+    };
+    let shown = if recent.is_some() {
+        &starters[..3]
+    } else {
+        starters
+    };
+    let mut list = div()
         .w_full()
-        .max_w(t.size.composer_width + t.space.xxl)
+        .max_w(t.size.composer_width)
+        .px(t.space.xs)
         .flex()
         .flex_col()
-        .items_center()
-        .gap(t.space.md)
-        .child(chips)
-        .children(resume)
-        .into_any_element()
+        .items_start()
+        .gap(px(2.));
+    for (i, st) in shown.iter().enumerate() {
+        list = list.child(super::motion::row_in_full(
+            row(i, st),
+            SharedString::from(format!("starter-in-{i}")),
+            i + 1,
+            t,
+        ));
+    }
+
+    let resume = recent.map(|c| {
+        let (state, id) = (state.clone(), c.id);
+        let label: SharedString = format!("Pick up {}", c.title).into();
+        let ago = format!("· {}", super::sidebar::ago(c.minutes_ago));
+        let item = super::motion::soft_surface(
+            div()
+                .id("resume")
+                .role(gpui::accesskit::Role::Button)
+                .aria_label(label.clone())
+                .flex()
+                .items_center()
+                .max_w_full()
+                .gap(t.space.snug)
+                .h(t.size.button_sm)
+                .px(t.space.sm)
+                .rounded(t.radius.button)
+                .cursor_pointer()
+                .text_size(t.text.body_sm)
+                .text_color(t.colors.text_body),
+            "starter-resume",
+            t.colors.hover,
+            t.extra.press,
+            t.radius.button,
+            t,
+        )
+        .child(icon(
+            "icons/history.svg",
+            t.size.icon_sm,
+            t.colors.text_subtle,
+        ))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(label),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_size(t.text.caption)
+                .text_color(t.colors.text_subtle)
+                .child(ago),
+        )
+        .on_click(move |_, _, app| state.update(app, |s, cx| s.open_chat(id, cx)));
+
+        super::motion::row_in_full(
+            div().w_full().flex().items_center().child(item),
+            "starter-in-resume",
+            shown.len() + 1,
+            t,
+        )
+    });
+
+    list.children(resume).into_any_element()
 }
