@@ -271,6 +271,7 @@ impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let row_hover = self.row_hover;
         let t = cx.theme().clone();
+        let _ = t.size.chat_row;
         let filter_now = self.state.read(cx).filter_open.then_some(());
         let shown = self
             .filter_presence
@@ -278,9 +279,11 @@ impl Render for Sidebar {
             .map(|f| f.1);
         let mut filter = Some(self.filter(&t, shown, cx).into_any_element());
         let s = self.state.read(cx);
+        let filter_open = s.filter_open;
         let q = s.search.to_lowercase();
         let name: SharedString = s.user_name.clone().unwrap_or_else(|| "Welcome".into());
         let hover = t.colors.hover;
+        let text_strong = t.colors.text_strong;
         let projects_open = matches!(s.screen, Screen::Projects | Screen::Project(_));
         let loading = s.loading;
         // Under your name: "local · 3 endpoints", or the remote the chat
@@ -328,12 +331,6 @@ impl Render for Sidebar {
                 })
                 .filter(shown)
                 .collect();
-            // How many here are working or waiting on you: the Today head's
-            // "N live".
-            let live = rows
-                .iter()
-                .filter(|c| matches!(s.status(c), ChatStatus::Working | ChatStatus::NeedsYou))
-                .count();
             // The chat you last wrote in, or that last answered, first;
             // pinned chats keep the order you gave them.
             let mut rows = rows;
@@ -354,16 +351,13 @@ impl Render for Sidebar {
                 div()
                     .flex()
                     .items_center()
-                    .px(t.space.md)
-                    .pt(t.space.lg)
-                    .pb(t.space.xs)
-                    .text_size(t.text.caption)
+                    .px(px(10.))
+                    .pt(if first { t.space.sm } else { t.space.lg })
+                    .pb(px(4.))
+                    .text_size(t.size.text_meta)
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.colors.text_subtle)
-                    .group("group-head")
-                    // A quiet label, no rule beside it; the filter (shown on
-                    // hover, or while it narrows the list), and on Recents a
-                    // + for a new chat, as Claude Code's.
+                    .when(first, |d| d.group("group-head"))
                     .child(
                         div()
                             .flex_1()
@@ -376,67 +370,78 @@ impl Render for Sidebar {
                     .when(first, |d| {
                         d.children(filter.take().map(|f| {
                             div()
-                                .when(!narrowed, |d| {
+                                .when(!narrowed && !filter_open, |d| {
                                     d.invisible().group_hover("group-head", |st| st.visible())
                                 })
                                 .child(f)
                         }))
-                    })
-                    // Today's head says how much of it is live, in mono.
-                    .when(group == "Today" && live > 0, |d| {
-                        d.child(
-                            div()
-                                .flex_none()
-                                .font_family(t.font_mono.clone())
-                                .text_size(t.size.key_text)
-                                .font_weight(FontWeight::NORMAL)
-                                .text_color(t.colors.text_subtle)
-                                .child(format!("{live} live")),
-                        )
                     }),
             );
+            let mut group_rows = div().flex().flex_col().gap(px(1.));
             for p in projects_here {
                 let (state, id) = (self.state.clone(), p.id);
                 let active = s.screen == Screen::Project(p.id);
-                list = list.child(
-                    div()
-                        .id(("pinned-project", p.id))
-                        .flex()
-                        .items_center()
-                        .gap(t.space.sm)
-                        .h(t.size.row)
-                        .px(t.space.md)
-                        .rounded(t.radius.button)
-                        .cursor_pointer()
-                        .text_color(if active {
-                            t.colors.text_strong
-                        } else {
-                            t.colors.text_muted
-                        })
-                        .when(active, |d| crate::theme::selected(&t, d))
-                        .when(!active, |d| d.hover(move |st| st.bg(hover)))
-                        .child(
-                            div()
-                                .w(t.size.icon_sm)
-                                .flex_none()
-                                .flex()
-                                .justify_center()
-                                .child(icon(
-                                    "icons/folder-open.svg",
-                                    t.size.icon_xs,
-                                    t.colors.text_muted,
-                                )),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .child(p.name.clone()),
-                        )
-                        .on_click(move |_, _, cx| state.update(cx, |s, cx| s.show_project(id, cx))),
+                let proj_key = SharedString::from(format!("pinned-proj-{}", p.id));
+                let base = div()
+                    .id(("pinned-project", p.id))
+                    .group(proj_key.clone())
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .h(t.size.row)
+                    .px(px(10.))
+                    .rounded(t.radius.button)
+                    .cursor_pointer()
+                    .text_size(t.text.body_sm)
+                    .text_color(if active {
+                        t.colors.text_strong
+                    } else {
+                        t.colors.text_body
+                    });
+                let base = if active {
+                    crate::theme::selected(&t, base)
+                } else {
+                    super::motion::soft_surface(
+                        base,
+                        proj_key.clone(),
+                        hover,
+                        t.extra.press,
+                        t.radius.button,
+                        &t,
+                    )
+                };
+                group_rows = group_rows.child(
+                    base.child(
+                        div()
+                            .relative()
+                            .w(t.size.icon_sm)
+                            .flex_none()
+                            .flex()
+                            .justify_center()
+                            .child(icon(
+                                "icons/folder-open.svg",
+                                t.size.icon_xs,
+                                if active {
+                                    t.colors.text_strong
+                                } else {
+                                    t.colors.text_muted
+                                },
+                            )),
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .when(!active, |d| {
+                                d.group_hover(proj_key, move |st| st.text_color(text_strong))
+                            })
+                            .child(p.name.clone()),
+                    )
+                    .on_click(move |_, _, cx| state.update(cx, |s, cx| s.show_project(id, cx))),
                 );
             }
             for (local, c) in rows.into_iter().enumerate() {
@@ -454,29 +459,37 @@ impl Render for Sidebar {
                 let state = self.state.clone();
                 let state_pin = self.state.clone();
                 let status = s.status(c);
+                let waiting = crate::state::waiting_for(c);
+                let effective_status = if status == ChatStatus::Idle && waiting.is_some() {
+                    ChatStatus::NeedsYou
+                } else {
+                    status
+                };
                 let remote = s.chat_remote(id).map(|r| r.target.icon());
-                let unread = status == ChatStatus::Unread;
+                let unread = effective_status == ChatStatus::Unread;
+                let active_tone = selected
+                    || waiting.is_some()
+                    || matches!(
+                        effective_status,
+                        ChatStatus::Working | ChatStatus::NeedsYou | ChatStatus::Unread
+                    );
                 let editing = s.renaming == Some(id);
                 let menu_open = s.chat_menu == Some(id);
-                let folder: Option<SharedString> = s
-                    .project(c.project)
-                    .filter(|p| !p.scratch)
-                    .map(|p| p.name.clone());
+                let row_hovered = row_hover == Some(id) || menu_open;
                 let (state_menu, state_right) = (self.state.clone(), self.state.clone());
                 let wash_key = SharedString::from(format!("chat-wash-{id}"));
                 let row = super::motion::press_listeners(
                     div()
                         .id(("chat", id))
-                        .group("row")
                         .flex()
                         .items_center()
-                        .gap(t.space.sm)
-                        .h(t.size.chat_row)
-                        .px(t.space.md)
-                        .text_size(t.text.body)
+                        .gap(px(8.))
+                        .h(t.size.row)
+                        .px(px(10.))
+                        .text_size(t.text.body_sm)
                         .rounded(t.radius.button)
                         .cursor_pointer()
-                        .text_color(if selected {
+                        .text_color(if active_tone || row_hovered {
                             t.colors.text_strong
                         } else {
                             t.colors.text_body
@@ -507,128 +520,65 @@ impl Render for Sidebar {
                         cx.notify();
                     }
                 }))
-                    .map(|d| {
-                        if editing {
-                            // The title, editable: Enter or a click away keeps it, Esc puts it back.
-                            let cancel = self.state.clone();
-                            d.child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .capture_key_down(move |ev: &gpui::KeyDownEvent, window, cx| {
-                                        if ev.keystroke.key == "escape" {
-                                            cx.stop_propagation();
-                                            cancel.update(cx, |s, cx| s.cancel_rename(cx));
-                                            window.dispatch_action(Box::new(FocusComposer), cx);
-                                        }
-                                    })
-                                    .child(
-                                        Input::new(&self.rename)
-                                            .appearance(false)
-                                            .text_size(t.text.body_sm),
-                                    ),
-                            )
-                        } else {
-                            // First, its state (Signal): the strike mark while
-                            // it works, a breathing dot when it needs you, a
-                            // faint ring at rest, so a glance down the list
-                            // reads what is live.
-                            d.child(if pinned && status == ChatStatus::Idle {
-                                // A pinned chat at rest: the pin where the ring would be.
-                                div()
-                                    .w(t.size.icon_sm)
-                                    .flex_none()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .child(icon("icons/pin.svg", t.size.icon_xs, t.colors.text_subtle))
-                                    .into_any_element()
-                            } else {
-                                status_mark(status, id, &t)
-                            })
+                .map(|d| {
+                    if editing {
+                        // The title, editable: Enter or a click away keeps it, Esc puts it back.
+                        let cancel = self.state.clone();
+                        d.child(
+                            div()
+                                .relative()
+                                .flex_1()
+                                .min_w_0()
+                                .capture_key_down(move |ev: &gpui::KeyDownEvent, window, cx| {
+                                    if ev.keystroke.key == "escape" {
+                                        cx.stop_propagation();
+                                        cancel.update(cx, |s, cx| s.cancel_rename(cx));
+                                        window.dispatch_action(Box::new(FocusComposer), cx);
+                                    }
+                                })
+                                .child(
+                                    Input::new(&self.rename)
+                                        .appearance(false)
+                                        .text_size(t.text.body_sm),
+                                ),
+                        )
+                    } else {
+                        // Only live or attention-worthy chats show a leading mark;
+                        // idle chats rest cleanly along the left typographic edge.
+                        let d = d
+                            .when_some(live_mark(effective_status, id, &t), |d, mark| d.child(mark))
                             .child(
                                 div()
+                                    .relative()
                                     .flex_1()
                                     .min_w_0()
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()
-                                    .when(unread, |d| {
-                                        d.font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(t.colors.text_strong)
-                                    })
-                                    .child(c.title.clone()),
-                            )
-                            // At rest, a chat that works in a project shows a
-                            // quiet folder (its project in the tooltip), so the
-                            // one list still tells plain chats from project ones.
-                            .when_some(
-                                folder.filter(|_| remote.is_none() && status == ChatStatus::Idle),
-                                |d, name| {
-                                    d.child(
-                                        div()
-                                            .id(("chat-folder", id))
-                                            .flex_none()
-                                            .group_hover("row", |st| st.invisible())
-                                            .when(menu_open, |d| d.invisible())
-                                            .tooltip(move |w, cx| {
-                                                gpui::component::tooltip::Tooltip::new(format!(
-                                                    "In project {name}"
-                                                ))
-                                                .build(w, cx)
-                                            })
-                                            .child(icon(
-                                                "icons/folder.svg",
-                                                t.size.icon_xs,
-                                                t.colors.text_subtle,
-                                            )),
+                                    .when(unread, |d| d.font_weight(FontWeight::SEMIBOLD))
+                                    .when(
+                                        !unread
+                                            && (selected
+                                                || waiting.is_some()
+                                                || matches!(
+                                                    effective_status,
+                                                    ChatStatus::NeedsYou | ChatStatus::Working
+                                                )),
+                                        |d| d.font_weight(FontWeight::MEDIUM),
                                     )
-                                },
-                            )
-                            // How long ago it last moved ("now", "2m", "9h",
-                            // "3d"), quiet at the row's end; hover shows the
-                            // actions there.
-                            .child(
+                                    .child(c.title.clone()),
+                            );
+                        if row_hovered {
+                            // Inline trailing slot on hover: title shrinks with a clean
+                            // ellipsis and the row's soft wash shows seamlessly beneath.
+                            d.child(
                                 div()
-                                    .flex_none()
-                                    .group_hover("row", |st| st.invisible())
-                                    .when(menu_open, |d| d.invisible())
-                                    .font_family(t.font_mono.clone())
-                                    .text_size(t.size.key_text)
-                                    // While it waits on you, who it waits on:
-                                    // "you" for a permission, "asks" for a
-                                    // question, in the accent.
-                                    .map(|d| match crate::state::waiting_for(c) {
-                                        Some(asks) => d
-                                            .text_color(t.extra.accent)
-                                            .child(if asks { "asks" } else { "you" }),
-                                        None => d
-                                            .text_color(t.colors.text_subtle)
-                                            .child(ago(minutes_since(c.updated))),
-                                    }),
-                            )
-                            // At rest, a chat on another machine shows where,
-                            // as Claude Code marks a cloud session.
-                            .when_some(remote.filter(|_| status == ChatStatus::Idle), |d, glyph| {
-                                d.child(
-                                    div()
-                                        .flex_none()
-                                        .group_hover("row", |st| st.invisible())
-                                        .when(menu_open, |d| d.invisible())
-                                        .child(icon(glyph, t.size.icon_sm, t.colors.text_subtle)),
-                                )
-                            })
-                            .child(
-                                // On hover: pin, and the chat's menu.
-                                div()
+                                    .relative()
                                     .flex()
                                     .flex_none()
+                                    .items_center()
                                     .gap(px(2.))
-                                    .absolute()
-                                    .right(t.space.xs)
-                                    .invisible()
-                                    .group_hover("row", |st| st.visible())
-                                    .when(menu_open, |d| d.visible())
+                                    .mr(px(-4.))
                                     .child(
                                         div()
                                             .id(("pin", id))
@@ -670,19 +620,49 @@ impl Render for Sidebar {
                                             }),
                                     ),
                             )
+                        } else {
+                            // At rest: a soft pill when waiting on you, or remote host glyph.
+                            d.when_some(waiting, |d, asks| {
+                                d.child(
+                                    div()
+                                        .relative()
+                                        .flex_none()
+                                        .px(px(7.))
+                                        .py(px(1.))
+                                        .rounded(t.radius.pill)
+                                        .bg(t.extra.accent_soft)
+                                        .text_size(t.size.text_tiny)
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(t.extra.accent)
+                                        .child(if asks { "Asks" } else { "Needs you" }),
+                                )
+                            })
+                            .when_some(
+                                remote.filter(|_| {
+                                    waiting.is_none() && effective_status == ChatStatus::Idle
+                                }),
+                                |d, glyph| {
+                                    d.child(
+                                        div()
+                                            .relative()
+                                            .flex_none()
+                                            .child(icon(glyph, t.size.icon_sm, t.colors.text_subtle)),
+                                    )
+                                },
+                            )
                         }
-                    })
-                    .relative()
-                    .on_mouse_down(gpui::MouseButton::Right, move |ev, _, cx| {
-                        cx.stop_propagation();
-                        let at = ev.position;
-                        state_right.update(cx, |s, cx| {
-                            s.chat_menu_at = at;
-                            s.open_chat_menu(Some(id), cx)
-                        });
-                    })
-                    .on_click(move |_, _, cx| state.update(cx, |s, cx| s.open_chat(id, cx)));
-                list = list.child(if bump > 0 {
+                    }
+                })
+                .on_mouse_down(gpui::MouseButton::Right, move |ev, _, cx| {
+                    cx.stop_propagation();
+                    let at = ev.position;
+                    state_right.update(cx, |s, cx| {
+                        s.chat_menu_at = at;
+                        s.open_chat_menu(Some(id), cx)
+                    });
+                })
+                .on_click(move |_, _, cx| state.update(cx, |s, cx| s.open_chat(id, cx)));
+                group_rows = group_rows.child(if bump > 0 {
                     super::motion::row_in(
                         row,
                         SharedString::from(format!("chat-pop-{id}-{bump}")),
@@ -693,6 +673,7 @@ impl Render for Sidebar {
                     row.into_any_element()
                 });
             }
+            list = list.child(group_rows);
         }
         if !any {
             // Headed like the groups that replace it, then what to do.
@@ -727,12 +708,12 @@ impl Render for Sidebar {
                     div()
                         .flex()
                         .items_center()
-                        .px(t.space.md)
-                        .pt(t.space.lg)
-                        .pb(t.space.xs)
-                        .text_size(t.text.caption)
+                        .px(px(10.))
+                        .pt(t.space.sm)
+                        .pb(px(4.))
+                        .text_size(t.size.text_meta)
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.colors.text_muted)
+                        .text_color(t.colors.text_subtle)
                         .child(div().flex_1().min_w_0().child(if s.show_archived {
                             "Archived"
                         } else {
@@ -743,7 +724,7 @@ impl Render for Sidebar {
                 )
                 .child(
                     div()
-                        .mx(t.space.sm)
+                        .mx(t.space.xs)
                         .mt(t.space.sm)
                         .p(t.space.md)
                         .flex()
@@ -781,15 +762,16 @@ impl Render for Sidebar {
                 );
         }
 
-        // A row of the nav: its icon in a fixed slot, its name, its key on hover.
+        // A row of the nav: its icon in a fixed slot, its name, shortcut in tooltip.
         let nav = |key: &'static str,
                    path: &'static str,
                    label: &'static str,
-                   on: bool,
-                   keys: Option<SharedString>| {
-            div()
-                .id(SharedString::from(format!("nav-{key}")))
-                .group("nav")
+                   tip: &'static str,
+                   on: bool| {
+            let nav_id = SharedString::from(format!("nav-{key}"));
+            let base = div()
+                .id(nav_id.clone())
+                .group(nav_id.clone())
                 .flex()
                 .items_center()
                 .gap(t.space.sm)
@@ -797,45 +779,69 @@ impl Render for Sidebar {
                 .px(t.space.sm)
                 .rounded(t.radius.button)
                 .cursor_pointer()
-                .text_size(t.text.body)
+                .text_size(t.text.body_sm)
                 .text_color(if on {
                     t.colors.text_strong
                 } else {
                     t.colors.text_body
-                })
-                .when(on, |d| crate::theme::selected(&t, d))
-                .when(!on, |d| d.hover(move |st| st.bg(hover)))
-                .child(
-                    div()
-                        .w(t.size.icon_lg)
-                        .flex_none()
-                        .flex()
-                        .justify_center()
-                        .child(icon(
-                            path,
-                            t.size.icon,
-                            if on {
-                                t.colors.text_strong
-                            } else {
-                                t.colors.text_muted
-                            },
-                        )),
+                });
+            let base = if on {
+                crate::theme::selected(&t, base)
+            } else {
+                super::motion::soft_surface(
+                    base,
+                    nav_id.clone(),
+                    hover,
+                    t.extra.press,
+                    t.radius.button,
+                    &t,
                 )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .child(label),
-                )
-                // Its key, at the row's end, as New chat's.
-                .children(keys.map(|k| div().flex_none().child(kbd(&t, k))))
+            };
+            base.child(
+                div()
+                    .relative()
+                    .w(t.size.icon_lg)
+                    .flex_none()
+                    .flex()
+                    .justify_center()
+                    .child(icon(
+                        path,
+                        t.size.icon,
+                        if on {
+                            t.colors.text_strong
+                        } else {
+                            t.colors.text_muted
+                        },
+                    )),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .when(!on, |d| {
+                        d.group_hover(nav_id, move |st| st.text_color(text_strong))
+                    })
+                    .child(label),
+            )
+            .tooltip(move |w, cx| gpui::component::tooltip::Tooltip::new(tip).build(w, cx))
         };
         let documents_open = s.screen == Screen::Documents;
         let account_open = s.title_menu.is_some_and(|(m, _)| m == TitleMenu::Account);
         let account = self.state.clone();
+        let new_chat_tip = if cfg!(target_os = "macos") {
+            "New chat (⌘N)"
+        } else {
+            "New chat (Ctrl+N)"
+        };
+        let search_tip = if cfg!(target_os = "macos") {
+            "Search chats (⇧⌘F)"
+        } else {
+            "Search chats (Ctrl+Shift+F)"
+        };
 
         let sheet = div()
             .size_full()
@@ -845,7 +851,8 @@ impl Render for Sidebar {
             // colour, flush to its edges; the chat is the raised sheet.
             .overflow_hidden()
             // KodAct's name is in the window's top row; the sidebar opens
-            // with Chat | Code, across its width, then search.
+            // with New chat and primary workspace navigation, separated by a
+            // quiet rule from the chat history below.
             .child(
                 div()
                     .flex()
@@ -853,61 +860,67 @@ impl Render for Sidebar {
                     .gap(px(2.))
                     .px(t.space.sm)
                     .pt(t.space.xs)
-                    .pb(t.space.sm)
-                    // New: the first thing to reach for (Signal): a plain row
-                    // led by a small burgundy tile with its plus, its key shown.
+                    .pb(t.space.xs)
                     .child(
-                        div()
-                            .id("new-chat")
-                            .group("nav")
-                            .role(gpui::accesskit::Role::Button)
-                            .aria_label("New chat")
-                            .flex()
-                            .items_center()
-                            .gap(t.space.sm)
-                            .h(t.size.row + px(2.))
-                            .px(t.space.sm)
-                            .mb(t.space.xs)
-                            .rounded(t.radius.button)
-                            .cursor_pointer()
-                            .text_size(t.text.body)
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(t.colors.text_strong)
-                            .hover(move |st| st.bg(hover))
-                            .child(
-                                div()
-                                    .w(t.size.icon_lg)
-                                    .flex_none()
-                                    .flex()
-                                    .justify_center()
-                                    .child(
-                                        div()
-                                            .size(t.size.icon_lg)
-                                            .rounded(t.radius.small + px(2.))
-                                            .bg(t.button_face(t.extra.accent_fill))
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .child(icon(
-                                                "icons/plus.svg",
-                                                t.size.icon_xs,
-                                                t.extra.accent_fg,
-                                            )),
-                                    ),
-                            )
-                            .child(div().flex_1().min_w_0().child("New chat"))
-                            .child(kbd(&t, shortcut("N")))
-                            .on_click(|_, window, cx| {
-                                window.dispatch_action(Box::new(NewChat), cx)
-                            }),
+                        super::motion::soft_surface(
+                            div()
+                                .id("new-chat")
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label("New chat")
+                                .flex()
+                                .items_center()
+                                .gap(t.space.sm)
+                                .h(t.size.row + px(2.))
+                                .px(t.space.sm)
+                                .mb(px(2.))
+                                .rounded(t.radius.button)
+                                .cursor_pointer()
+                                .text_size(t.text.body_sm)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(t.colors.text_strong),
+                            "sidebar-new-chat",
+                            hover,
+                            t.extra.press,
+                            t.radius.button,
+                            &t,
+                        )
+                        .child(
+                            div()
+                                .relative()
+                                .w(t.size.icon_lg)
+                                .flex_none()
+                                .flex()
+                                .justify_center()
+                                .child(
+                                    div()
+                                        .size(t.size.icon_lg)
+                                        .rounded(t.radius.small + px(2.))
+                                        .bg(t.button_face(t.extra.accent_fill))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(icon(
+                                            "icons/plus.svg",
+                                            t.size.icon_xs,
+                                            t.extra.accent_fg,
+                                        )),
+                                ),
+                        )
+                        .child(div().relative().flex_1().min_w_0().child("New chat"))
+                        .tooltip(move |w, cx| {
+                            gpui::component::tooltip::Tooltip::new(new_chat_tip).build(w, cx)
+                        })
+                        .on_click(|_, window, cx| {
+                            window.dispatch_action(Box::new(NewChat), cx)
+                        }),
                     )
                     .child(
                         nav(
                             "search",
                             "icons/search.svg",
                             "Search chats",
+                            search_tip,
                             false,
-                            Some(shortcut("Shift F")),
                         )
                         .on_click(|_, window, cx| {
                             window.dispatch_action(Box::new(crate::SearchChats), cx)
@@ -918,8 +931,8 @@ impl Render for Sidebar {
                             "documents",
                             "icons/file-text.svg",
                             "Documents",
+                            "Documents",
                             documents_open,
-                            None,
                         )
                         .on_click(|_, window, cx| {
                             window.dispatch_action(Box::new(OpenDocuments), cx)
@@ -930,14 +943,15 @@ impl Render for Sidebar {
                             "projects",
                             "icons/folder-open.svg",
                             "Projects",
+                            "Projects",
                             projects_open,
-                            None,
                         )
                         .on_click(|_, window, cx| {
                             window.dispatch_action(Box::new(OpenProjects), cx)
                         }),
                     ),
             )
+            .child(div().flex_none().px(t.space.md).my(px(2.)).child(theme::rule(&t)))
             .map(|d| {
                 if loading {
                     d.child(
@@ -1196,6 +1210,35 @@ pub fn rail(
         )
 }
 
+/// Leading indicator for a sidebar chat row when it is live, waiting, unread,
+/// or errored; `None` at rest so idle history aligns cleanly along one left edge.
+fn live_mark(status: ChatStatus, id: usize, t: &crate::theme::Theme) -> Option<gpui::AnyElement> {
+    let inner: gpui::AnyElement = match status {
+        ChatStatus::Working => super::activity::heat(t, 14., ("chat-working", id)),
+        ChatStatus::NeedsYou => super::activity3d::waiting(t, 14., ("chat-needs", id)),
+        ChatStatus::Error => {
+            icon("icons/triangle-alert.svg", t.size.icon_xs, t.extra.danger).into_any_element()
+        }
+        ChatStatus::Unread => div()
+            .size(px(6.))
+            .rounded(t.radius.pill)
+            .bg(t.extra.accent)
+            .into_any_element(),
+        ChatStatus::Idle => return None,
+    };
+    Some(
+        div()
+            .relative()
+            .w(t.size.icon_sm)
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(inner)
+            .into_any_element(),
+    )
+}
+
 /// A chat's status, in a fixed slot at its row's end: the mark in depth
 /// orbiting while it works, swaying in the mark's colour when it needs you, a
 /// warning when it ended on an error, the link colour's dot when a reply is
@@ -1234,6 +1277,7 @@ pub fn ago(minutes: u32) -> String {
 }
 
 /// Whole minutes since `t` (0 for a time to come).
+#[allow(dead_code)]
 fn minutes_since(t: std::time::SystemTime) -> u32 {
     std::time::SystemTime::now()
         .duration_since(t)
