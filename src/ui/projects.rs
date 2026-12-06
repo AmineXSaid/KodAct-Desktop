@@ -331,6 +331,19 @@ impl ProjectsView {
             .enumerate()
             .map(|(i, p)| {
                 let current = p.id == s.current_project;
+                let chats = s.chats.iter().filter(|c| c.project == p.id).count();
+                // "3 chats · Today", and where it lives, quiet, under it.
+                let meta = format!(
+                    "{chats} chat{} · {}",
+                    if chats == 1 { "" } else { "s" },
+                    if current { "open now".to_string() } else { day(p.opened_at) }
+                );
+                let place: SharedString = match crate::remote::Remote::parse(&p.path) {
+                    Some(r) => format!("{} · {}", r.target.label(), r.path),
+                    None => crate::rules::display_path(&p.path, home.as_deref()),
+                }
+                .into();
+                let branch = p.branch.clone();
                 let (state, pin, restore) =
                     (self.state.clone(), self.state.clone(), self.state.clone());
                 let id = p.id;
@@ -388,8 +401,38 @@ impl ProjectsView {
                             .child(
                                 div()
                                     .text_size(t.text.caption)
+                                    .text_color(t.colors.text_muted)
+                                    .child(meta),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(t.space.xs)
+                                    .min_w_0()
+                                    .font_family(t.font_mono.clone())
+                                    .text_size(t.size.text_tiny)
                                     .text_color(t.colors.text_subtle)
-                                    .child(day(p.opened_at)),
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_ellipsis()
+                                            .child(place),
+                                    )
+                                    .when(!branch.is_empty(), |d| {
+                                        d.child(div().flex_none().child(icon("icons/git-branch.svg", t.size.icon_xs, t.colors.text_subtle)))
+                                            .child(
+                                                div()
+                                                    .min_w_0()
+                                                    .flex_shrink(3.)
+                                                    .overflow_hidden()
+                                                    .whitespace_nowrap()
+                                                    .text_ellipsis()
+                                                    .child(branch),
+                                            )
+                                    }),
                             ),
                     )
                     .when(tab == Tab::Archived, |d| {
@@ -477,9 +520,8 @@ impl ProjectsView {
                         ),
                 )
                 .child(
-                    theme::text_button(t, "Save as project")
-                        .id(("connected-save", p.id))
-                        .text_size(t.text.caption)
+                    super::button::Button::secondary(("connected-save", p.id), "Save as project")
+                        .compact()
                         .on_click(move |_, _, cx| {
                             cx.stop_propagation();
                             save.update(cx, |s, cx| s.save_project(id, cx))
