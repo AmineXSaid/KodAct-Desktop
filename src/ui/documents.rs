@@ -167,8 +167,8 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, scale: f32) -> 
                         .child(
                             div()
                                 .font_family(t.font_display.clone())
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(t.text.heading_sm)
+                                .font_weight(t.display_weight)
+                                .text_size(t.text.heading_sm + px(4.))
                                 .text_color(t.colors.text_strong)
                                 .child("Documents"),
                         )
@@ -177,7 +177,7 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, scale: f32) -> 
                                 .text_size(t.text.body)
                                 .text_color(t.colors.text_muted)
                                 .child(if count == 0 {
-                                    "Files KodAct makes in your chats (documents, sheets, decks, diagrams) gather here.".to_string()
+                                    "Files KodAct makes in your chats gather here.".to_string()
                                 } else {
                                     format!(
                                         "{count} {} KodAct made in your chats, newest first.",
@@ -186,7 +186,56 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, scale: f32) -> 
                                 }),
                         ),
                 )
+                .when(count == 0, |d| d.child(empty(t, scale)))
                 .children(list),
+        )
+        .into_any_element()
+}
+
+/// No files yet: the kinds KodAct makes, what to ask for, and a way to ask.
+fn empty(t: &Theme, scale: f32) -> AnyElement {
+    use crate::office::Kind;
+    div()
+        .mt(t.space.lg)
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(t.space.md)
+        .px(t.space.xl)
+        .py(t.space.xxl)
+        .rounded(t.radius.card)
+        .border_1()
+        .border_color(t.colors.border)
+        .bg(t.colors.surface)
+        .child(
+            div()
+                .flex()
+                .gap(t.space.md)
+                .children([Kind::Docx, Kind::Xlsx, Kind::Pptx, Kind::Pdf].map(|k| super::file_mark::render(k, 28., scale))),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(t.space.xs)
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(t.colors.text_strong)
+                        .child("No documents yet"),
+                )
+                .child(
+                    div()
+                        .text_size(t.text.body_sm)
+                        .text_color(t.colors.text_muted)
+                        .child("Ask for a document, a sheet, a deck or a diagram in any chat."),
+                ),
+        )
+        .child(
+            super::button::Button::secondary("documents-new-chat", "New chat")
+                .with_icon("icons/plus.svg")
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(super::NewChat), cx)),
         )
         .into_any_element()
 }
