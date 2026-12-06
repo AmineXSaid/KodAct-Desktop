@@ -84,7 +84,7 @@ The cream stack: the title bar and the sidebar share the canvas, the session ste
 | Token | Light | L | Dark | L | Role |
 |---|---|---|---|---|---|
 | `chrome` | `#e9e9e8` | 0.934 | `#1b1b1b` | 0.222 | the title bar |
-| `pane` | `#f0f0ef` | 0.955 | `#272727` | 0.273 | the sidebar |
+| `pane` | `#f0f0ef` | 0.955 | `#292929` | 0.281 | the sidebar |
 | `stage` | `#f8f8f7` | 0.979 | `#141414` | 0.191 | the session: chat, welcome, Rules, Projects |
 | `surface` | `#ffffff` | 1.000 | `#1f1f1f` | 0.239 | cards, the composer, popovers |
 | `panel` | `#f0f0ef` | 0.955 | `#181818` | 0.209 | every right-side surface: side bar, Session column, file view |
@@ -95,7 +95,7 @@ One look, Calmly smooth, in light and dark (`window.json` keeps the mode). Every
 
 | | Light | Dark |
 |---|---|---|
-| Canvas / session / accent | `#f0f0ef` / `#f8f8f7` / `#7a1f3d` | `#272727` / `#141414` / `#e0889f` |
+| Canvas / session / accent | `#f0f0ef` / `#f8f8f7` / `#7a1f3d` | `#292929` / `#141414` / `#e0889f` |
 
 Faces (UI / display / code / replies): Inter / Inter / JetBrains Mono / Inter. Corners button · card · field · composer · pressed: 8 · 12 · 12 · 16 · 8. Row · title bar · chat: 30 · 40 · 15.
 
@@ -126,11 +126,11 @@ Contrast is the WCAG ratio of text on `stage`, of a colour on `surface`, or of w
 
 | Token | Light | Contrast | Dark | Contrast | Role |
 |---|---|---|---|---|---|
-| `text_strong` | `#121213` | 17.6:1 | `#f3f3f4` | 16.6:1 | headings, names |
-| `text` | `#2a2a2c` | 13.5:1 | `#d9d9dc` | 13.1:1 | body text |
-| `text_body` | `#2a2a2c` | 13.5:1 | `#d9d9dc` | 13.1:1 | secondary prose |
-| `text_muted` | `#5e5e64` | 6.1:1 | `#a8a8af` | 7.8:1 | labels, captions, icons |
-| `text_subtle` | `#8a8a90` | 3.2:1 | `#808088` | 4.7:1 | placeholders and disabled only |
+| `text_strong` | `#121213` | 17.6:1 | `#edf0f6` | 16.1:1 | headings, names |
+| `text` | `#2a2a2c` | 13.5:1 | `#e2e6ec` | 14.7:1 | body text |
+| `text_body` | `#2a2a2c` | 13.5:1 | `#e2e6ec` | 14.7:1 | secondary prose |
+| `text_muted` | `#5e5e64` | 6.1:1 | `#a9b0bc` | 8.4:1 | labels, captions, icons |
+| `text_subtle` | `#8a8a90` | 3.2:1 | `#868b93` | 5.4:1 | placeholders and disabled only |
 | `border` | `#000000 @ 7.5%` | 1.2:1 | `#ffffff @ 6.5%` | 1.2:1 | hairlines |
 | `border_strong` | `#d4d4d4` | 1.5:1 | `#4d4d4d` | 1.9:1 | outlined buttons, a switch at rest |
 | `primary` | `#1a1816` | 17.7:1 | `#edeae6` | 13.7:1 | links, selected text, the focus edge |
