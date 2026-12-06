@@ -111,7 +111,6 @@ pub fn render(
                     },
                 ))
                 .child("Terminal")
-                .child(super::kbd(t, super::shortcut("`")))
                 .tooltip(move |w, cx| {
                     gpui::component::tooltip::Tooltip::new(if open {
                         "Hide the terminal (Ctrl+`)"

@@ -1532,7 +1532,6 @@ fn diff_review(
                                         "Comment",
                                     )
                                     .compact()
-                                    .hint(super::shortcut("Enter"))
                                     .on_click(move |_, _, app| {
                                         let text = read.read(app).value().to_string();
                                         save.update(app, |s, cx| s.save_comment(text, cx))

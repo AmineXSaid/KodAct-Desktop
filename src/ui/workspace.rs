@@ -463,7 +463,6 @@ impl Workspace {
                         .child("Commands, chats, models"),
                 )
             })
-            .child(super::kbd(&t, super::shortcut("K")))
             .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleCommandPalette), cx));
         // The bar is three equal regions while there is room (so the title
         // sits in the window's middle); the controls' groups never give up

@@ -54,7 +54,6 @@ pub fn render(
         super::anim_icon::forget("inbox-title");
     }
     let badge = (n > 0).then(|| {
-        let keys = super::shortcuts::keys("secondary-j").join(" ");
         let hover = t.extra.accent.opacity(0.22);
         div()
             .id("approvals")
@@ -82,12 +81,6 @@ pub fn render(
                 super::anim_icon::Play::Replay { n: newest, first: true },
             ))
             .child(format!("{n} {} you", if n == 1 { "needs" } else { "need" }))
-            .child(
-                super::kbd(t, keys)
-                    .bg(gpui::transparent_black())
-                    .border_color(t.extra.accent.opacity(0.4))
-                    .text_color(t.extra.accent),
-            )
             .on_click(move |ev, _, cx| {
                 let at = super::click_down(ev);
                 toggle.update(cx, |s, cx| s.toggle_approvals_at(Some(at), cx));
