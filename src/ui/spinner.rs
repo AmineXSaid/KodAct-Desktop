@@ -1,9 +1,7 @@
-//! The ring a live chat row turns: a faint track and an arc on it, in the
-//! heat while a reply works; the arc both spins (one turn a second) and
-//! breathes in length (40° to 270° and back), so it never looks stuck.
-//! Waiting on you, the ring stands still and whole in the accent, its
-//! brightness breathing slowly. Reduced motion: the arc at rest, the ring
-//! steady. Drawn as a vector path every frame, a 2px stroke as the icons.
+//! The turning arc on a live chat row: an open arc, three quarters of a
+//! circle with round ends and no track, spinning once every 0.8 s. Waiting
+//! on you, a solid dot that breathes. Reduced motion: the arc at rest.
+//! Drawn as a vector path every frame, a 2px stroke as the icons.
 
 use std::f32::consts::TAU;
 use std::time::{Duration, Instant};
@@ -22,11 +20,7 @@ fn clock() -> f32 {
 
 /// The arc at `t` seconds: where it starts and how long it is (radians).
 pub fn arc_at(t: f32) -> (f32, f32) {
-    let breath = (1. - (t * TAU / 1.6).cos()) / 2.; // 0..1, every 1.6 s
-    let len = (40. + 230. * breath).to_radians();
-    // The head runs ahead a little as the arc grows, as a drawn stroke.
-    let start = t * TAU + breath * 0.6;
-    (start, len)
+    (t * TAU / 0.8, 270f32.to_radians())
 }
 
 fn paint_arc(bounds: Bounds<Pixels>, from: f32, len: f32, width: f32, color: Hsla, window: &mut Window) {
@@ -34,7 +28,11 @@ fn paint_arc(bounds: Bounds<Pixels>, from: f32, len: f32, width: f32, color: Hsl
     let r = (size - width) / 2.;
     let c = (bounds.origin.x + px(size / 2.), bounds.origin.y + px(size / 2.));
     let steps = ((len / TAU) * 48.).ceil().max(2.) as usize;
-    let mut b = gpui::PathBuilder::stroke(px(width));
+    let mut b = gpui::PathBuilder::stroke(px(width)).with_style(gpui::PathStyle::Stroke(
+        lyon_tessellation::StrokeOptions::default()
+            .with_line_width(width)
+            .with_line_cap(lyon_tessellation::LineCap::Round),
+    ));
     for i in 0..=steps {
         let a = from + len * i as f32 / steps as f32;
         let p = gpui::point(c.0 + px(r * a.cos()), c.1 + px(r * a.sin()));
@@ -50,7 +48,9 @@ fn ring(size: f32, track: Hsla, arc: Option<(f32, f32)>, color: Hsla) -> impl In
         |_, _, _| {},
         move |bounds, _, window, _| {
             let w = 2.;
-            paint_arc(bounds, 0., TAU, w, track, window);
+            if track.a > 0. {
+                paint_arc(bounds, 0., TAU, w, track, window);
+            }
             if let Some((from, len)) = arc {
                 paint_arc(bounds, from, len, w, color, window);
             }
@@ -62,7 +62,7 @@ fn ring(size: f32, track: Hsla, arc: Option<(f32, f32)>, color: Hsla) -> impl In
 
 /// The working ring, `size` square, turning in `color` on a faint track.
 pub fn working(size: f32, color: Hsla, id: impl Into<ElementId>) -> AnyElement {
-    let track = color.opacity(0.18);
+    let track = gpui::transparent_black();
     if super::motion::reduced_motion() {
         return ring(size, track, Some((-TAU / 4., 270f32.to_radians())), color).into_any_element();
     }
@@ -71,16 +71,26 @@ pub fn working(size: f32, color: Hsla, id: impl Into<ElementId>) -> AnyElement {
         .flex_none()
         .with_animation(
             id,
-            gpui::Animation::new(Duration::from_secs(1)).repeat(),
+            gpui::Animation::new(Duration::from_millis(800)).repeat(),
             move |d, _| d.child(ring(size, track, Some(arc_at(clock())), color)),
         )
         .into_any_element()
 }
 
-/// The waiting ring: whole and still in `color`, breathing in brightness.
+/// Waiting on you: a solid dot in `color`, a little smaller than the arc,
+/// breathing in brightness.
 pub fn waiting(size: f32, color: Hsla, id: impl Into<ElementId>) -> AnyElement {
+    let dot = move |c: Hsla| {
+        div()
+            .size(px(size))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(div().size(px(size * 0.58)).rounded_full().bg(c))
+    };
     if super::motion::reduced_motion() {
-        return ring(size, color, None, color).into_any_element();
+        return dot(color).into_any_element();
     }
     div()
         .size(px(size))
@@ -89,8 +99,8 @@ pub fn waiting(size: f32, color: Hsla, id: impl Into<ElementId>) -> AnyElement {
             id,
             gpui::Animation::new(Duration::from_secs(2)).repeat(),
             move |d, _| {
-                let k = 0.55 + 0.45 * (1. - (clock() * TAU / 2.).cos()) / 2.;
-                d.child(ring(size, color.opacity(k), None, color))
+                let k = 0.6 + 0.4 * (1. + (clock() * TAU / 2.).cos()) / 2.;
+                d.child(dot(color.opacity(k)))
             },
         )
         .into_any_element()
@@ -99,19 +109,13 @@ pub fn waiting(size: f32, color: Hsla, id: impl Into<ElementId>) -> AnyElement {
 #[cfg(test)]
 mod tests {
     use super::arc_at;
+    use std::f32::consts::TAU;
 
     #[test]
-    fn the_arc_breathes_between_its_shortest_and_longest() {
-        let lens: Vec<f32> = (0..160).map(|i| arc_at(i as f32 / 100.).1.to_degrees()).collect();
-        let (lo, hi) = lens.iter().fold((f32::MAX, 0f32), |(l, h), v| (l.min(*v), h.max(*v)));
-        assert!((lo - 40.).abs() < 1. && (hi - 270.).abs() < 1., "{lo}..{hi}");
-    }
-
-    #[test]
-    fn it_turns_once_a_second() {
-        let (a, _) = arc_at(0.);
-        let (b, _) = arc_at(1.6);
-        // After a whole breath (1.6 turns), the head has gone 1.6 turns on.
-        assert!(((b - a) - 1.6 * std::f32::consts::TAU).abs() < 1e-3);
+    fn three_quarters_turning_once_every_0_8_s() {
+        let (a, len) = arc_at(0.);
+        let (b, _) = arc_at(0.8);
+        assert!((len.to_degrees() - 270.).abs() < 1e-3);
+        assert!(((b - a) - TAU).abs() < 1e-3);
     }
 }

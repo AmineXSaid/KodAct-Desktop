@@ -1294,16 +1294,18 @@ fn second_line(
 }
 
 pub fn status_mark(status: ChatStatus, id: usize, t: &crate::theme::Theme) -> gpui::AnyElement {
-    let dot = || div().size(px(7.)).rounded(t.radius.pill);
     let inner: gpui::AnyElement = match status {
         // A ring that turns while it works; whole and breathing in the
         // accent while it waits on you.
-        ChatStatus::Working => super::spinner::working(14., t.extra.ember, ("chat-working", id)),
-        ChatStatus::NeedsYou => super::spinner::waiting(14., t.extra.accent, ("chat-needs", id)),
+        ChatStatus::Working => super::spinner::working(12., t.extra.warning, ("chat-working", id)),
+        ChatStatus::NeedsYou => super::spinner::waiting(12., t.extra.accent, ("chat-needs", id)),
         ChatStatus::Error => {
             icon("icons/triangle-alert.svg", t.size.icon_xs, t.extra.danger).into_any_element()
         }
-        ChatStatus::Unread => dot().bg(t.colors.primary).into_any_element(),
+        // Done while you were away: a green check in a circle.
+        ChatStatus::Unread => {
+            icon("icons/circle-check.svg", t.size.icon_xs, t.extra.success).into_any_element()
+        }
         // At rest: nothing. A mark here always means something.
         ChatStatus::Idle => div().into_any_element(),
     };

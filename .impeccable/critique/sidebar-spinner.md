@@ -1,17 +1,15 @@
-# Sidebar: the turning ring
+# Sidebar: the turning arc (after the owner's Orca reference)
 
-Screenshot: sidebar-spinner.png (three frames a quarter second apart, then
-waiting; dark above, light below; Linux, Xvfb). Drawn at 12px there; shipped
-at 14px (the icon scale's step), checked again at 14.
+Screenshot: sidebar-spinner.png (three frames 0.2 s apart; dark above,
+light below; Linux, Xvfb).
 
-Owner asked for a rotating circle like Orca's in place of the 3D mark on
-live rows.
+Reference (the owner's Orca recording): an open amber arc, about three
+quarters, round ends, no track, spinning at a fixed length; a solid dot for
+"needs you"; a green check in a circle for done.
 
-- Working: a faint ember track and an ember arc that turns once a second
-  and breathes from 40° to 270° and back every 1.6 s; one clock for every
-  ring, so they turn together and never jump when the list redraws.
-- Waiting on you: the ring whole and still in the accent, its brightness
-  breathing over 2 s, so it reads "stopped, for you", not "busy".
-- 2px stroke as the icons; reduced motion shows the arc at rest.
-- Low (watch): in light, the ember arc on white is soft; it stays above
-  the track and reads as motion, not text.
+- Working: a 270° arc, round caps, no track, in `warning` (amber: #ffc85a
+  dark, #8a5600 light), one turn every 0.8 s; 12px, 2px stroke.
+- Waiting on you: a solid dot in the accent, breathing in brightness.
+- Done while away (unread): circle-check in `success`, 12px.
+- Checked: the arc's position moves between frames in both themes; the
+  amber reads on both surfaces.
