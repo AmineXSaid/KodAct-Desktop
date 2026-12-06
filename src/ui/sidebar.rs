@@ -35,7 +35,9 @@ pub struct Sidebar {
 
 /// The list's groups: what you pinned, then the rest by the day it last
 /// changed (`age_of`), each under its own head.
-const GROUPS: [&str; 4] = ["Pinned", "Today", "Yesterday", "Earlier"];
+/// "Live" first: chats working or waiting on you lift out of their own
+/// group while they are, and settle back when they are done.
+const GROUPS: [&str; 5] = ["Live", "Pinned", "Today", "Yesterday", "Earlier"];
 
 impl Sidebar {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -320,10 +322,12 @@ impl Render for Sidebar {
                 .chats
                 .iter()
                 .filter(|c| {
-                    if group == "Pinned" {
-                        c.pinned
-                    } else {
-                        !c.pinned && age_of(c.updated) == group
+                    let live = matches!(s.status(c), ChatStatus::Working | ChatStatus::NeedsYou);
+                    match group {
+                        "Live" => live,
+                        _ if live => false,
+                        "Pinned" => c.pinned,
+                        _ => !c.pinned && age_of(c.updated) == group,
                     }
                 })
                 .filter(shown)
@@ -337,7 +341,10 @@ impl Render for Sidebar {
             // The chat you last wrote in, or that last answered, first;
             // pinned chats keep the order you gave them.
             let mut rows = rows;
-            if group != "Pinned" {
+            if group == "Live" {
+                // What waits on you first, then the newest.
+                rows.sort_by_key(|c| (s.status(c) != ChatStatus::NeedsYou, std::cmp::Reverse(c.updated)));
+            } else if group != "Pinned" {
                 rows.sort_by(|a, b| b.updated.cmp(&a.updated));
             }
             let projects_here = if group == "Pinned" {
@@ -382,8 +389,8 @@ impl Render for Sidebar {
                                 .child(f)
                         }))
                     })
-                    // Today's head says how much of it is live, in mono.
-                    .when(group == "Today" && live > 0, |d| {
+                    // The Live head says how many, in mono.
+                    .when(group == "Live" && live > 0, |d| {
                         d.child(
                             div()
                                 .flex_none()
@@ -391,7 +398,7 @@ impl Render for Sidebar {
                                 .text_size(t.size.key_text)
                                 .font_weight(FontWeight::NORMAL)
                                 .text_color(t.colors.text_subtle)
-                                .child(format!("{live} live")),
+                                .child(format!("{live}")),
                         )
                     }),
             );
@@ -463,13 +470,14 @@ impl Render for Sidebar {
                     .filter(|p| !p.scratch)
                     .map(|p| p.name.clone());
                 let (state_menu, state_right) = (self.state.clone(), self.state.clone());
+                let sub = second_line(s, c, status, &t);
                 let row = div()
                     .id(("chat", id))
                     .group("row")
                     .flex()
                     .items_center()
                     .gap(t.space.sm)
-                    .h(t.size.chat_row)
+                    .map(|d| if sub.is_some() { d.min_h(t.size.chat_row).py(t.space.xs) } else { d.h(t.size.chat_row) })
                     .px(t.space.md)
                     .text_size(t.text.body)
                     .rounded(t.radius.button)
@@ -539,14 +547,23 @@ impl Render for Sidebar {
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .when(unread, |d| {
-                                        d.font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(t.colors.text_strong)
-                                    })
-                                    .child(c.title.clone()),
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_ellipsis()
+                                            .when(unread, |d| {
+                                                d.font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(t.colors.text_strong)
+                                            })
+                                            .child(c.title.clone()),
+                                    )
+                                    // What it does now, what it waits on, or
+                                    // what it left behind.
+                                    .children(sub),
                             )
                             // At rest, a chat that works in a project shows a
                             // quiet folder (its project in the tooltip), so the
@@ -577,7 +594,7 @@ impl Render for Sidebar {
                             // How long ago it last moved ("now", "2m", "9h",
                             // "3d"), quiet at the row's end; hover shows the
                             // actions there.
-                            .child(
+                            .when(!matches!(status, ChatStatus::Working | ChatStatus::NeedsYou), |d| d.child(
                                 div()
                                     .flex_none()
                                     .group_hover("row", |st| st.invisible())
@@ -595,7 +612,7 @@ impl Render for Sidebar {
                                             .text_color(t.colors.text_subtle)
                                             .child(ago(minutes_since(c.updated))),
                                     }),
-                            )
+                            ))
                             // At rest, a chat on another machine shows where,
                             // as Claude Code marks a cloud session.
                             .when_some(remote.filter(|_| status == ChatStatus::Idle), |d, glyph| {
@@ -1212,6 +1229,70 @@ pub fn rail(
 /// orbiting while it works, swaying in the mark's colour when it needs you, a
 /// warning when it ended on an error, the link colour's dot when a reply is
 /// unread, a faint ring at rest.
+/// A chat row's second line, when there is something to say: the step it
+/// is on, what it waits on you for (accent), how it failed (danger), or,
+/// finished while you were away, the files it changed.
+fn second_line(
+    s: &crate::state::AppState,
+    c: &crate::state::Chat,
+    status: ChatStatus,
+    t: &crate::theme::Theme,
+) -> Option<gpui::AnyElement> {
+    use crate::state::{Block, Message};
+    let line = |color: gpui::Hsla| {
+        div()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .text_size(t.text.caption)
+            .text_color(color)
+    };
+    match status {
+        ChatStatus::Working => super::chat_view::step_of(c, s.mode)
+            .map(|(_, words)| line(t.colors.text_muted).child(words).into_any_element()),
+        ChatStatus::NeedsYou => super::chat_view::waiting_on(c).map(|w| {
+            let mut w = w;
+            if let Some(first) = w.get(..1) {
+                w = first.to_uppercase() + &w[1..];
+            }
+            line(t.extra.accent).child(w).into_any_element()
+        }),
+        ChatStatus::Error => match c.messages.last() {
+            Some(Message::Notice { text, .. }) => Some(
+                line(t.extra.danger)
+                    .child(text.lines().next().unwrap_or_default().to_string())
+                    .into_any_element(),
+            ),
+            _ => None,
+        },
+        ChatStatus::Unread => {
+            let blocks: &[Block] = c.messages.iter().rev().find_map(|m| match m {
+                Message::Assistant { blocks } => Some(blocks.as_slice()),
+                _ => None,
+            })?;
+            let files = super::changed_files::changed(blocks);
+            if files.is_empty() {
+                return None;
+            }
+            let (adds, dels) = files.iter().fold((0, 0), |(a, d), f| (a + f.adds, d + f.dels));
+            Some(
+                div()
+                    .flex()
+                    .gap(t.space.xs)
+                    .font_family(t.font_mono.clone())
+                    .text_size(t.size.key_text)
+                    .text_color(t.colors.text_subtle)
+                    .child(format!("{} file{}", files.len(), if files.len() == 1 { "" } else { "s" }))
+                    .child(div().text_color(t.extra.success).child(format!("+{adds}")))
+                    .child(div().text_color(t.extra.danger).child(format!("\u{2212}{dels}")))
+                    .into_any_element(),
+            )
+        }
+        ChatStatus::Idle => None,
+    }
+}
+
 pub fn status_mark(status: ChatStatus, id: usize, t: &crate::theme::Theme) -> gpui::AnyElement {
     let dot = || div().size(px(7.)).rounded(t.radius.pill);
     let inner: gpui::AnyElement = match status {
@@ -1221,10 +1302,8 @@ pub fn status_mark(status: ChatStatus, id: usize, t: &crate::theme::Theme) -> gp
             icon("icons/triangle-alert.svg", t.size.icon_xs, t.extra.danger).into_any_element()
         }
         ChatStatus::Unread => dot().bg(t.colors.primary).into_any_element(),
-        ChatStatus::Idle => dot()
-            .border_1()
-            .border_color(t.colors.text_subtle.opacity(0.45))
-            .into_any_element(),
+        // At rest: nothing. A mark here always means something.
+        ChatStatus::Idle => div().into_any_element(),
     };
     div()
         .w(t.size.icon_sm)

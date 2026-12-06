@@ -304,7 +304,7 @@ impl ChatView {
 
 /// What the reply is doing right now, as the working line shows it: the
 /// kind of work (its mark) and the step in words.
-fn step_of(c: &Chat, mode: crate::modes::ModeId) -> Option<(Activity, String)> {
+pub(super) fn step_of(c: &Chat, mode: crate::modes::ModeId) -> Option<(Activity, String)> {
     let clip = |s: &str| {
         if s.chars().count() > 48 {
             format!("{}…", s.chars().take(47).collect::<String>())
@@ -397,7 +397,7 @@ fn step_of(c: &Chat, mode: crate::modes::ModeId) -> Option<(Activity, String)> {
 
 /// What the reply waits on you for, as the waiting line says it:
 /// "permission · cargo bench", "question · Which stack?".
-fn waiting_on(c: &Chat) -> Option<String> {
+pub(super) fn waiting_on(c: &Chat) -> Option<String> {
     let Some(Message::Assistant { blocks }) = c.messages.last() else {
         return None;
     };
