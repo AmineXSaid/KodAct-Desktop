@@ -162,7 +162,6 @@ icons!(
     "puzzle",
     "server",
     "rows-3",
-    "bot",
     "circle-dashed",
     "stethoscope",
     // The command palette's scope tabs and the share row.
