@@ -1010,7 +1010,8 @@ impl Settings {
                     t,
                     "New chats start in",
                     Some("Shift+Tab changes the mode inside a chat."),
-                    modes.into_any_element(),
+                    // As wide as its choices, as Appearance's.
+                    div().flex().child(modes).into_any_element(),
                     true,
                 )],
             ),
