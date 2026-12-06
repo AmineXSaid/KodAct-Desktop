@@ -1296,8 +1296,10 @@ fn second_line(
 pub fn status_mark(status: ChatStatus, id: usize, t: &crate::theme::Theme) -> gpui::AnyElement {
     let dot = || div().size(px(7.)).rounded(t.radius.pill);
     let inner: gpui::AnyElement = match status {
-        ChatStatus::Working => super::activity::heat(t, 14., ("chat-working", id)),
-        ChatStatus::NeedsYou => super::activity3d::waiting(t, 14., ("chat-needs", id)),
+        // A ring that turns while it works; whole and breathing in the
+        // accent while it waits on you.
+        ChatStatus::Working => super::spinner::working(14., t.extra.ember, ("chat-working", id)),
+        ChatStatus::NeedsYou => super::spinner::waiting(14., t.extra.accent, ("chat-needs", id)),
         ChatStatus::Error => {
             icon("icons/triangle-alert.svg", t.size.icon_xs, t.extra.danger).into_any_element()
         }
