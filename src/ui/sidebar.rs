@@ -24,6 +24,10 @@ pub struct Sidebar {
     renaming: Option<usize>,
     /// The chat row under the pointer: its wash eases in (`motion::hover_wash`).
     row_hover: Option<usize>,
+    /// Parts of the list folded at their head, and long parts opened past
+    /// their first five ("project-3", "pinned", "plain").
+    folded: std::collections::HashSet<String>,
+    expanded: std::collections::HashSet<String>,
     /// The filter menu, kept while it leaves.
     filter_presence: super::motion::Presence<()>,
     /// Each chat row's place last time, and how often it moved up: a chat
@@ -33,11 +37,7 @@ pub struct Sidebar {
     _subs: Vec<Subscription>,
 }
 
-/// The list's groups: what you pinned, then the rest by the day it last
-/// changed (`age_of`), each under its own head.
-/// "Live" first: chats working or waiting on you lift out of their own
-/// group while they are, and settle back when they are done.
-const GROUPS: [&str; 5] = ["Live", "Pinned", "Today", "Yesterday", "Earlier"];
+
 
 impl Sidebar {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -99,6 +99,8 @@ impl Sidebar {
             rename,
             renaming: None,
             row_hover: None,
+            folded: Default::default(),
+            expanded: Default::default(),
             filter_presence: Default::default(),
             places: Default::default(),
             bumps: Default::default(),
@@ -309,6 +311,11 @@ impl Render for Sidebar {
                 // Archived chats only when the filter asks for them.
                 && c.archived == s.show_archived
         };
+        // The list in parts, as Orca's: what you pinned; then each project
+        // with its chats under it (the one you're in first, then the most
+        // recently busy); then plain chats. In each, what waits on you
+        // first, then what works, then the newest; the head carries the
+        // part's live state, and folds it.
         let pinned_projects: Vec<_> = s
             .projects
             .iter()
@@ -317,60 +324,90 @@ impl Render for Sidebar {
         let narrowed = !s.all_chats || s.show_archived;
         let mut any = false;
         let mut place = 0usize;
-        for group in GROUPS {
-            let rows: Vec<_> = s
-                .chats
+        let live_rank = |c: &&crate::state::Chat| match s.status(c) {
+            ChatStatus::NeedsYou => 0u8,
+            ChatStatus::Working => 1,
+            _ => 2,
+        };
+        let visible: Vec<&crate::state::Chat> = s.chats.iter().filter(shown).collect();
+        let mut groups: Vec<(String, Option<usize>, Vec<&crate::state::Chat>)> = vec![];
+        let pinned_rows: Vec<_> = visible.iter().copied().filter(|c| c.pinned).collect();
+        if !pinned_rows.is_empty() || !pinned_projects.is_empty() {
+            groups.push(("pinned".into(), None, pinned_rows));
+        }
+        let newest = |pid: usize| {
+            visible
                 .iter()
-                .filter(|c| {
-                    let live = matches!(s.status(c), ChatStatus::Working | ChatStatus::NeedsYou);
-                    match group {
-                        "Live" => live,
-                        _ if live => false,
-                        "Pinned" => c.pinned,
-                        _ => !c.pinned && age_of(c.updated) == group,
-                    }
-                })
-                .filter(shown)
+                .filter(|c| c.project == pid)
+                .map(|c| c.updated)
+                .max()
+        };
+        let mut projects: Vec<&crate::state::Project> = s
+            .projects
+            .iter()
+            .filter(|p| !p.scratch && visible.iter().any(|c| !c.pinned && c.project == p.id))
+            .collect();
+        projects.sort_by_key(|p| (p.id != s.current_project, std::cmp::Reverse(newest(p.id))));
+        for p in projects {
+            let rows = visible
+                .iter()
+                .copied()
+                .filter(|c| !c.pinned && c.project == p.id)
                 .collect();
-            // How many here are working or waiting on you: the Today head's
-            // "N live".
-            let live = rows
-                .iter()
-                .filter(|c| matches!(s.status(c), ChatStatus::Working | ChatStatus::NeedsYou))
-                .count();
-            // The chat you last wrote in, or that last answered, first;
-            // pinned chats keep the order you gave them.
-            let mut rows = rows;
-            if group == "Live" {
-                // What waits on you first, then the newest.
-                rows.sort_by_key(|c| (s.status(c) != ChatStatus::NeedsYou, std::cmp::Reverse(c.updated)));
-            } else if group != "Pinned" {
-                rows.sort_by(|a, b| b.updated.cmp(&a.updated));
+            groups.push((format!("project-{}", p.id), Some(p.id), rows));
+        }
+        let plain: Vec<_> = visible
+            .iter()
+            .copied()
+            .filter(|c| !c.pinned && s.project(c.project).is_none_or(|p| p.scratch))
+            .collect();
+        if !plain.is_empty() {
+            groups.push(("plain".into(), None, plain));
+        }
+        for (gkey, project, mut rows) in groups {
+            let in_pinned = gkey == "pinned";
+            if in_pinned {
+                rows.sort_by_key(live_rank);
+            } else {
+                rows.sort_by_key(|c| (live_rank(c), std::cmp::Reverse(c.updated)));
             }
-            let projects_here = if group == "Pinned" {
+            let projects_here = if in_pinned {
                 pinned_projects.as_slice()
             } else {
                 &[]
             };
-            if rows.is_empty() && projects_here.is_empty() {
-                continue;
-            }
             let first = !any;
             any = true;
+            let folded = q.is_empty() && self.folded.contains(&gkey);
+            let waiting = rows.iter().filter(|c| s.status(c) == ChatStatus::NeedsYou).count();
+            let working = rows.iter().filter(|c| s.status(c) == ChatStatus::Working).count();
+            let name: SharedString = match project {
+                Some(id) => s.project(id).map(|p| p.name.clone()).unwrap_or_default(),
+                None if in_pinned => "Pinned".into(),
+                None => "Chats".into(),
+            };
+            let lead = group_lead(&t, project.map(|_| name.as_ref()), in_pinned);
+            let gk = gkey.clone();
             list = list.child(
                 div()
+                    .id(SharedString::from(format!("group-{gkey}")))
+                    .group("group-head")
                     .flex()
                     .items_center()
-                    .px(t.space.md)
-                    .pt(t.space.lg)
-                    .pb(t.space.xs)
-                    .text_size(t.text.caption)
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.colors.text_subtle)
-                    .group("group-head")
-                    // A quiet label, no rule beside it; the filter (shown on
-                    // hover, or while it narrows the list), and on Recents a
-                    // + for a new chat, as Claude Code's.
+                    .gap(t.space.sm)
+                    .h(t.size.row)
+                    .mt(if first { t.space.sm } else { t.space.md })
+                    .px(t.space.sm)
+                    .rounded(t.radius.button)
+                    .cursor_pointer()
+                    .hover(move |st| st.bg(hover))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !this.folded.remove(&gk) {
+                            this.folded.insert(gk.clone());
+                        }
+                        cx.notify();
+                    }))
+                    .child(lead)
                     .child(
                         div()
                             .flex_1()
@@ -378,30 +415,70 @@ impl Render for Sidebar {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .child(group),
+                            .text_size(t.text.body_sm)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.colors.text)
+                            .child(name),
                     )
                     .when(first, |d| {
                         d.children(filter.take().map(|f| {
                             div()
+                                .id("group-filter")
+                                .on_click(|_, _, cx| cx.stop_propagation())
                                 .when(!narrowed, |d| {
                                     d.invisible().group_hover("group-head", |st| st.visible())
                                 })
                                 .child(f)
                         }))
                     })
-                    // The Live head says how many, in mono.
-                    .when(group == "Live" && live > 0, |d| {
+                    // Its live state, as Orca's: a dot when something in it
+                    // waits on you, the arc and how many while work runs.
+                    .when(waiting > 0, |d| {
+                        d.child(div().size(px(6.)).rounded_full().bg(t.extra.accent))
+                    })
+                    .when(working > 0, |d| {
                         d.child(
                             div()
-                                .flex_none()
-                                .font_family(t.font_mono.clone())
-                                .text_size(t.size.key_text)
-                                .font_weight(FontWeight::NORMAL)
-                                .text_color(t.colors.text_subtle)
-                                .child(format!("{live}")),
+                                .flex()
+                                .items_center()
+                                .gap(px(4.))
+                                .child(super::spinner::working(
+                                    12.,
+                                    t.extra.warning,
+                                    SharedString::from(format!("group-arc-{gkey}")),
+                                ))
+                                .child(
+                                    div()
+                                        .font_family(t.font_mono.clone())
+                                        .text_size(t.size.text_tiny)
+                                        .text_color(t.colors.text_muted)
+                                        .child(format!("{working}")),
+                                ),
                         )
-                    }),
+                    })
+                    .child(
+                        div()
+                            .flex_none()
+                            .when(!folded, |d| {
+                                d.invisible().group_hover("group-head", |st| st.visible())
+                            })
+                            .child(icon(
+                                if folded { "icons/chevron-right.svg" } else { "icons/chevron-down.svg" },
+                                t.size.icon_xs,
+                                t.colors.text_subtle,
+                            )),
+                    ),
             );
+            if folded {
+                continue;
+            }
+            // A long part shows its first five; the rest behind "N more".
+            let total = rows.len();
+            let open_all = !q.is_empty() || self.expanded.contains(&gkey);
+            const SHOWN: usize = 5;
+            let hidden = if open_all { 0 } else { total.saturating_sub(SHOWN) };
+            rows.truncate(total - hidden);
+            let nested = project.is_some();
             for p in projects_here {
                 let (state, id) = (self.state.clone(), p.id);
                 let active = s.screen == Screen::Project(p.id);
@@ -467,7 +544,7 @@ impl Render for Sidebar {
                 let menu_open = s.chat_menu == Some(id);
                 let folder: Option<SharedString> = s
                     .project(c.project)
-                    .filter(|p| !p.scratch)
+                    .filter(|p| !p.scratch && in_pinned)
                     .map(|p| p.name.clone());
                 let (state_menu, state_right) = (self.state.clone(), self.state.clone());
                 let sub = second_line(s, c, status, &t);
@@ -479,8 +556,9 @@ impl Render for Sidebar {
                     .gap(t.space.sm)
                     .map(|d| if sub.is_some() { d.min_h(t.size.chat_row).py(t.space.xs) } else { d.h(t.size.chat_row) })
                     .px(t.space.md)
+                    .when(nested, |d| d.ml(t.space.md))
                     .text_size(t.text.body)
-                    .rounded(t.radius.button)
+                    .rounded(t.radius.card)
                     .cursor_pointer()
                     .text_color(if selected {
                         t.colors.text_strong
@@ -489,7 +567,12 @@ impl Render for Sidebar {
                     })
                     .relative()
                     // The open chat: a soft fill, no coloured edge.
-                    .when(selected, |d| crate::theme::selected(&t, d))
+                    // Open, a card: the raised ground and an edge you can see.
+                    .when(selected, |d| {
+                        crate::theme::selected(&t, d)
+                            .border_1()
+                            .border_color(t.extra.border_strong)
+                    })
                     .when(!selected && row_hover == Some(id), |d| {
                         d.child(super::motion::hover_wash(("chat-wash", id), hover, &t))
                     })
@@ -559,6 +642,13 @@ impl Render for Sidebar {
                                                 d.font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(t.colors.text_strong)
                                             })
+                                            // At rest for more than a day: a step back.
+                                            .when(
+                                                !selected
+                                                    && status == ChatStatus::Idle
+                                                    && minutes_since(c.updated) >= 1440,
+                                                |d| d.text_color(t.colors.text_muted),
+                                            )
                                             .child(c.title.clone()),
                                     )
                                     // What it does now, what it waits on, or
@@ -698,6 +788,31 @@ impl Render for Sidebar {
                 } else {
                     row.into_any_element()
                 });
+                list = list.children(agent_rows(s, c, status, &t));
+            }
+            if total > SHOWN && q.is_empty() {
+                let gk = gkey.clone();
+                list = list.child(
+                    div()
+                        .id(SharedString::from(format!("group-more-{gkey}")))
+                        .flex()
+                        .items_center()
+                        .h(t.size.row)
+                        .px(t.space.md)
+                        .when(nested, |d| d.ml(t.space.md))
+                        .rounded(t.radius.button)
+                        .cursor_pointer()
+                        .text_size(t.text.caption)
+                        .text_color(t.colors.text_subtle)
+                        .hover(move |st| st.bg(hover))
+                        .child(if hidden > 0 { format!("Show {hidden} more") } else { "Show less".to_string() })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if !this.expanded.remove(&gk) {
+                                this.expanded.insert(gk.clone());
+                            }
+                            cx.notify();
+                        })),
+                );
             }
         }
         if !any {
@@ -1249,8 +1364,17 @@ fn second_line(
             .text_color(color)
     };
     match status {
-        ChatStatus::Working => super::chat_view::step_of(c, s.mode)
-            .map(|(_, words)| line(t.colors.text_muted).child(words).into_any_element()),
+        // The step, and how long the reply has run, counting.
+        ChatStatus::Working => super::chat_view::step_of(c, s.mode).map(|(_, words)| {
+            div()
+                .flex()
+                .items_center()
+                .gap(t.space.xs)
+                .min_w_0()
+                .child(line(t.colors.text_muted).child(words))
+                .children(s.turn_started(c.id).map(|since| ticking(t, since, c.id)))
+                .into_any_element()
+        }),
         ChatStatus::NeedsYou => super::chat_view::waiting_on(c).map(|w| {
             let mut w = w;
             if let Some(first) = w.get(..1) {
@@ -1266,14 +1390,23 @@ fn second_line(
             ),
             _ => None,
         },
-        ChatStatus::Unread => {
+        ChatStatus::Unread | ChatStatus::Idle => {
             let blocks: &[Block] = c.messages.iter().rev().find_map(|m| match m {
                 Message::Assistant { blocks } => Some(blocks.as_slice()),
                 _ => None,
             })?;
             let files = super::changed_files::changed(blocks);
             if files.is_empty() {
-                return None;
+                // No files: how the last reply began, in a line.
+                let said = blocks.iter().find_map(|b| match b {
+                    Block::Text(text) => text
+                        .lines()
+                        .map(|l| l.trim().trim_start_matches(['#', '*', '-', '>', ' ']))
+                        .find(|l| !l.is_empty())
+                        .map(str::to_string),
+                    _ => None,
+                })?;
+                return Some(line(t.colors.text_subtle).child(said).into_any_element());
             }
             let (adds, dels) = files.iter().fold((0, 0), |(a, d), f| (a + f.adds, d + f.dels));
             Some(
@@ -1289,8 +1422,136 @@ fn second_line(
                     .into_any_element(),
             )
         }
-        ChatStatus::Idle => None,
     }
+}
+
+/// A turn's running time ("1m 12s"), in mono, counted afresh each second.
+fn ticking(t: &crate::theme::Theme, since: std::time::Instant, id: usize) -> gpui::AnyElement {
+    let say = |since: std::time::Instant| {
+        let secs = since.elapsed().as_secs();
+        if secs < 60 { format!("{secs}s") } else { format!("{}m {}s", secs / 60, secs % 60) }
+    };
+    div()
+        .flex_none()
+        .font_family(t.font_mono.clone())
+        .text_size(t.size.key_text)
+        .text_color(t.colors.text_subtle)
+        .with_animation(
+            ("turn-clock", id),
+            Animation::new(Duration::from_secs(1)).repeat(),
+            move |d, _| d.child(say(since)),
+        )
+        .into_any_element()
+}
+
+/// A part's lead in the list: a project's initials on a small tile, the
+/// pin for what you pinned, a speech mark for plain chats.
+fn group_lead(t: &crate::theme::Theme, project: Option<&str>, pinned: bool) -> gpui::AnyElement {
+    let slot = div()
+        .size(px(18.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center();
+    match project {
+        Some(name) => {
+            let letters: String = name
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .take(2)
+                .filter_map(|w| w.chars().next())
+                .flat_map(char::to_uppercase)
+                .collect();
+            slot.rounded(t.radius.small)
+                .bg(t.extra.selected)
+                .border_1()
+                .border_color(t.extra.border_strong)
+                .text_size(px(9.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(t.colors.text_muted)
+                .child(letters)
+                .into_any_element()
+        }
+        None => slot
+            .child(icon(
+                if pinned { "icons/pin.svg" } else { "icons/message-square.svg" },
+                t.size.icon_xs,
+                t.colors.text_subtle,
+            ))
+            .into_any_element(),
+    }
+}
+
+/// Under a live chat, the agents its reply started: each with the arc while
+/// it runs, a check when done, a cross if it failed, and what it was given.
+fn agent_rows(
+    s: &crate::state::AppState,
+    c: &crate::state::Chat,
+    status: ChatStatus,
+    t: &crate::theme::Theme,
+) -> Vec<gpui::AnyElement> {
+    use crate::state::{Block, Message, ToolStatus};
+    if !matches!(status, ChatStatus::Working | ChatStatus::NeedsYou) {
+        return vec![];
+    }
+    let _ = s;
+    let Some(Message::Assistant { blocks }) = c.messages.last() else {
+        return vec![];
+    };
+    blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(i, b)| match b {
+            Block::Tool(call) if crate::state::is_agent_tool(&call.target) => Some((i, call)),
+            _ => None,
+        })
+        .map(|(i, call)| {
+            let mark: gpui::AnyElement = match call.status {
+                ToolStatus::Running => super::spinner::working(
+                    10.,
+                    t.extra.warning,
+                    SharedString::from(format!("agent-arc-{}-{i}", c.id)),
+                ),
+                ToolStatus::Done => icon("icons/circle-check.svg", t.size.icon_xs, t.extra.success)
+                    .into_any_element(),
+                _ => icon("icons/circle-x.svg", t.size.icon_xs, t.colors.text_subtle)
+                    .into_any_element(),
+            };
+            let what = call
+                .note
+                .clone()
+                .unwrap_or_else(|| "An agent".into());
+            div()
+                .flex()
+                .items_center()
+                .gap(t.space.sm)
+                .h(px(24.))
+                .ml(t.space.xl)
+                .px(t.space.md)
+                .child(div().w(t.size.icon_sm).flex_none().flex().justify_center().child(mark))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_size(t.text.caption)
+                        .text_color(t.colors.text_muted)
+                        .child(what),
+                )
+                .children(call.took.map(|d| {
+                    let secs = d.as_secs();
+                    div()
+                        .flex_none()
+                        .font_family(t.font_mono.clone())
+                        .text_size(t.size.key_text)
+                        .text_color(t.colors.text_subtle)
+                        .child(if secs < 60 { format!("{secs}s") } else { format!("{}m {}s", secs / 60, secs % 60) })
+                }))
+                .into_any_element()
+        })
+        .collect()
 }
 
 pub fn status_mark(status: ChatStatus, id: usize, t: &crate::theme::Theme) -> gpui::AnyElement {
@@ -1334,44 +1595,4 @@ fn minutes_since(t: std::time::SystemTime) -> u32 {
         .duration_since(t)
         .map(|d| (d.as_secs() / 60).min(u32::MAX as u64) as u32)
         .unwrap_or(0)
-}
-
-/// How long ago a chat last moved, as Recents groups it.
-fn age_of(updated: std::time::SystemTime) -> &'static str {
-    let secs = std::time::SystemTime::now()
-        .duration_since(updated)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    age_label(secs, seconds_into_today())
-}
-
-/// Seconds since local midnight.
-fn seconds_into_today() -> u64 {
-    use chrono::Timelike;
-    chrono::Local::now().num_seconds_from_midnight() as u64
-}
-
-fn age_label(ago: u64, into_today: u64) -> &'static str {
-    const DAY: u64 = 86_400;
-    if ago <= into_today {
-        "Today"
-    } else if ago <= into_today + DAY {
-        "Yesterday"
-    } else {
-        "Earlier"
-    }
-}
-
-#[cfg(test)]
-mod age_tests {
-    use super::age_label;
-
-    #[test]
-    fn recents_group_by_calendar_day() {
-        let noon = 12 * 3600;
-        assert_eq!(age_label(3600, noon), "Today");
-        assert_eq!(age_label(noon + 3600, noon), "Yesterday");
-        assert_eq!(age_label(noon + 3 * 86_400, noon), "Earlier");
-        assert_eq!(age_label(noon + 30 * 86_400, noon), "Earlier");
-    }
 }

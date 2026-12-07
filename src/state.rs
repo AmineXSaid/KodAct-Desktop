@@ -3185,6 +3185,14 @@ impl AppState {
             .iter()
             .find(|p| p.scratch)
             .map_or(self.current_project, |p| p.id);
+        // The app's own work lives in its project (the saved one, when the
+        // demo has it), so the sidebar shows a project with its chats.
+        let app = self
+            .projects
+            .iter()
+            .find(|p| p.saved && !p.scratch)
+            .map_or(scratch, |p| p.id);
+        let in_app = ["Theme tokens refactor", "GPUI list virtualisation", "Installer signing", "Release checklist 0.9"];
         // (title, minutes ago, pinned, the question, the answer)
         let list: [(&str, u64, bool, &str, &str); 10] = [
             ("Release checklist 0.9", 2 * 1440, true, "What is left before 0.9?", "Signing, the changelog and the installer smoke test."),
@@ -3215,7 +3223,8 @@ impl AppState {
             }
             let updated = SystemTime::now() - Duration::from_secs(secs);
             let working = title == "PPTX export keeps fonts";
-            let mut chat = Chat::new(id, scratch, title.into());
+            let home = if in_app.contains(&title) { app } else { scratch };
+            let mut chat = Chat::new(id, home, title.into());
             chat.pinned = pinned;
             chat.updated = updated;
             chat.minutes_ago = (secs / 60) as u32;
@@ -16169,6 +16178,11 @@ impl AppState {
 
     /// The chat stands still on you: a permission to answer, or a question.
     /// Nothing runs then, so nothing shows heat.
+    /// When the reply now playing in `chat` began, if one is.
+    pub fn turn_started(&self, chat: usize) -> Option<std::time::Instant> {
+        self.turn_started.get(&chat).copied()
+    }
+
     pub fn waiting_on_you(&self, chat: usize) -> bool {
         self.waiting_on_permission(chat) || self.pending_question(chat).is_some()
     }
