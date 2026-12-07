@@ -129,9 +129,14 @@ pub fn ease_out(k: f32) -> f32 {
     1. - (1. - k.clamp(0., 1.)).powi(5)
 }
 
+/// The "leave" curve, cubic-bezier(.3, 0, 1, .3): accelerates away, for
+/// what is leaving the screen (the opening's curtain).
+pub fn ease_leave(k: f32) -> f32 {
+    bezier(0.3, 0., 1., 0.3, k)
+}
+
 /// The "move" curve, an ease-in-out cubic (the mock's cubic-bezier(.65,0,.35,1)):
 /// for folds and the side panel, where something travels rather than arrives.
-#[allow(dead_code)] // taken up by the Signal, live phases
 pub fn ease_move(k: f32) -> f32 {
     let k = k.clamp(0., 1.);
     if k < 0.5 {

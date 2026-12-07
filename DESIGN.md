@@ -119,4 +119,4 @@ Corners from the tokens above; one radius per role. No coloured edge over 1px on
 - Don't put a kicker or eyebrow above a heading.
 - Don't use mono as a technical costume: mono is for code, paths in changes, and data.
 - Don't use colour for what isn't primary, selected or a state.
-- Don't add motion that isn't a state change; transitions take 120, 200 or 280ms; outside the three, only press feedback (100ms) and the cooling of a step that lands (900ms, the one showpiece).
+- Don't add motion that isn't a state change; transitions take 120, 200 or 280ms; outside the three, only press feedback (100ms), the cooling of a step that lands (900ms) and the opening (1250ms: letters 35ms apart, a 330ms flight to the title bar).

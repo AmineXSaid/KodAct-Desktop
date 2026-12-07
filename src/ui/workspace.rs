@@ -864,10 +864,11 @@ impl Render for Workspace {
         let t = cx.theme().clone();
         if std::mem::take(&mut self.intro_armed) {
             self.intro = Some(std::time::Instant::now());
+            let total = super::intro::total_ms(&t);
             // Gone when it ends: the curtain must not keep the mouse.
             cx.spawn(async move |this, cx| {
                 cx.background_executor()
-                    .timer(std::time::Duration::from_millis(super::intro::TOTAL_MS))
+                    .timer(std::time::Duration::from_millis(total))
                     .await;
                 let _ = this.update(cx, |w, cx| {
                     w.intro = None;
