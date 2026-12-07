@@ -119,8 +119,11 @@ fn surfaces_stack_like_paper_on_paper() {
                 "{mode}: the sidebar is only {:.4} above the chat",
                 l(t.extra.pane) - l(t.extra.stage)
             );
-            assert!(l(t.extra.panel) - l(t.extra.stage) >= 0.015, "{mode}: side panel above the chat");
-            assert!(l(t.extra.chrome) - l(t.extra.stage) >= 0.02, "{mode}: title bar above the chat");
+            // Orca's night (the owner's call): the side panel #171717 on a
+            // #141414 chat, a hair above it, not a clear step.
+            assert!(l(t.extra.panel) - l(t.extra.stage) >= 0.01, "{mode}: side panel above the chat");
+            // Orca's title bar is the side panel's #171717: a hair above.
+            assert!(l(t.extra.chrome) - l(t.extra.stage) >= 0.01, "{mode}: title bar above the chat");
             for (name, ground) in [("chat", t.extra.stage), ("side panel", t.extra.panel)] {
                 assert!(
                     l(t.colors.surface) - l(ground) >= 0.02,
@@ -332,6 +335,18 @@ fn text_reads_on_every_surface() {
                 // Placeholders and disabled text: legible, never body copy.
                 ("text_subtle", t.colors.text_subtle, 2.5),
             ] {
+                // Orca's secondary ink on Orca's selected row (the owner's
+                // call) reads at 4.3:1: allowed there, and only there. A
+                // selected row is never washed by hover (the sidebar skips
+                // it), so selected+hover is not a ground text sits on.
+                if name == "text_muted" && ground == "selected+hover" {
+                    continue;
+                }
+                let floor = if name == "text_muted" && ground == "selected" {
+                    floor.min(4.3)
+                } else {
+                    floor
+                };
                 let c = contrast(fg, bg);
                 assert!(
                     c >= floor,

@@ -83,11 +83,11 @@ The cream stack: the title bar and the sidebar share the canvas, the session ste
 
 | Token | Light | L | Dark | L | Role |
 |---|---|---|---|---|---|
-| `chrome` | `#e9e9e8` | 0.934 | `#1b1b1b` | 0.222 | the title bar |
+| `chrome` | `#e9e9e8` | 0.934 | `#171717` | 0.205 | the title bar |
 | `pane` | `#f0f0ef` | 0.955 | `#292929` | 0.281 | the sidebar |
 | `stage` | `#f8f8f7` | 0.979 | `#141414` | 0.191 | the session: chat, welcome, Rules, Projects |
-| `surface` | `#ffffff` | 1.000 | `#1f1f1f` | 0.239 | cards, the composer, popovers |
-| `panel` | `#f0f0ef` | 0.955 | `#181818` | 0.209 | every right-side surface: side bar, Session column, file view |
+| `surface` | `#ffffff` | 1.000 | `#1e1e1e` | 0.235 | cards, the composer, popovers |
+| `panel` | `#f0f0ef` | 0.955 | `#171717` | 0.205 | every right-side surface: side bar, Session column, file view |
 | `selected` | `#ffffff` | 1.000 | `#202024` | 0.245 | the selected sidebar row |
 
 ### Theme
@@ -126,18 +126,18 @@ Contrast is the WCAG ratio of text on `stage`, of a colour on `surface`, or of w
 
 | Token | Light | Contrast | Dark | Contrast | Role |
 |---|---|---|---|---|---|
-| `text_strong` | `#121213` | 17.6:1 | `#edf0f6` | 16.1:1 | headings, names |
-| `text` | `#2a2a2c` | 13.5:1 | `#e2e6ec` | 14.7:1 | body text |
-| `text_body` | `#2a2a2c` | 13.5:1 | `#e2e6ec` | 14.7:1 | secondary prose |
-| `text_muted` | `#5e5e64` | 6.1:1 | `#a9b0bc` | 8.4:1 | labels, captions, icons |
-| `text_subtle` | `#8a8a90` | 3.2:1 | `#868b93` | 5.4:1 | placeholders and disabled only |
+| `text_strong` | `#121213` | 17.6:1 | `#e9edf8` | 15.7:1 | headings, names |
+| `text` | `#2a2a2c` | 13.5:1 | `#e4e7ee` | 14.9:1 | body text |
+| `text_body` | `#2a2a2c` | 13.5:1 | `#c8c8c8` | 11.0:1 | secondary prose |
+| `text_muted` | `#5e5e64` | 6.1:1 | `#a0a8b7` | 7.7:1 | labels, captions, icons |
+| `text_subtle` | `#8a8a90` | 3.2:1 | `#8f9195` | 5.8:1 | placeholders and disabled only |
 | `border` | `#000000 @ 7.5%` | 1.2:1 | `#ffffff @ 6.5%` | 1.2:1 | hairlines |
-| `border_strong` | `#d4d4d4` | 1.5:1 | `#4d4d4d` | 1.9:1 | outlined buttons, a switch at rest |
-| `primary` | `#1a1816` | 17.7:1 | `#edeae6` | 13.7:1 | links, selected text, the focus edge |
-| `accent` | `#7a1f3d` | 10.0:1 | `#e0889f` | 6.4:1 | the mark, accent dots and lines (lifted at night) |
+| `border_strong` | `#d4d4d4` | 1.5:1 | `#4d4d4d` | 2.0:1 | outlined buttons, a switch at rest |
+| `primary` | `#1a1816` | 17.7:1 | `#edeae6` | 13.9:1 | links, selected text, the focus edge |
+| `accent` | `#7a1f3d` | 10.0:1 | `#e0889f` | 6.5:1 | the mark, accent dots and lines (lifted at night) |
 | `accent_fill` | `#7a1f3d` | 10.0:1 | `#a8324f` | 6.5:1 | send, Save, the new-chat mark: the burgundy as a fill (deeper at night, white label) |
 | `fill` | `#7a1f3d` | 10.0:1 | `#a8324f` | 6.5:1 | filled buttons: ink on paper, paper on charcoal |
-| `toggle_on` | `#1a1816` | 17.7:1 | `#edeae6` | 13.7:1 | a switch that is on |
+| `toggle_on` | `#1a1816` | 17.7:1 | `#edeae6` | 13.9:1 | a switch that is on |
 | `mark_top` | `#7a1f3d` | 9.5:1 | `#e0889f` | 7.2:1 | KodAct's mark, both strokes (`ui/kodact_mark.rs`) |
 | `page_ink` | `#7a1f3d` | 10.0:1 | `#7a1f3d` | 10.0:1 | marks drawn on a design page, on their halo (`ui/design_marks.rs`) |
 | `mark_heat_white` | `#fff6f8` | 1.0:1 | `#fff6f8` | 17.4:1 | the mark at its brightest as it arrives (onboarding); never at rest |
@@ -145,12 +145,12 @@ Contrast is the WCAG ratio of text on `stage`, of a colour on `surface`, or of w
 | `mark_heat_ember` | `#7a1f3d` | 9.5:1 | `#7a1f3d` | 1.8:1 | the mark's deep burgundy as it settles |
 | `mark_heat_iron` | `#2a0d17` | 16.9:1 | `#2a0d17` | 1.0:1 | the mark near dark, last before its own colour |
 | `fill_danger` | `#b82a1a` | 6.2:1 | `#ff8a7a` | 8.6:1 | destructive confirms |
-| `success` | `#2f6b2b` | 6.4:1 | `#9fd39a` | 9.6:1 | done, passed |
-| `danger` | `#b82a1a` | 6.2:1 | `#ff8a7a` | 7.2:1 | failed, errors |
-| `warning` | `#8a5600` | 6.2:1 | `#ffc85a` | 10.7:1 | needs you |
+| `success` | `#2f6b2b` | 6.4:1 | `#9fd39a` | 9.7:1 | done, passed |
+| `danger` | `#b82a1a` | 6.2:1 | `#ff8a7a` | 7.3:1 | failed, errors |
+| `warning` | `#8a5600` | 6.2:1 | `#ffc85a` | 10.8:1 | needs you |
 | `memory` | `#75591a` | 5.6:1 | `#e5c77a` | 8.5:1 | memory and rules, on its tint |
-| `skill` | `#5a44c0` | 6.9:1 | `#b4a2ff` | 7.5:1 | a skill named in the composer, bold |
-| `mode_auto` | `#6247c7` | 6.5:1 | `#a08cf2` | 5.9:1 | Auto mode |
+| `skill` | `#5a44c0` | 6.9:1 | `#b4a2ff` | 7.6:1 | a skill named in the composer, bold |
+| `mode_auto` | `#6247c7` | 6.5:1 | `#a08cf2` | 6.0:1 | Auto mode |
 | `mode_plan` | `#1f75cb` | 4.7:1 | `#428fdc` | 4.9:1 | Plan mode |
 | `mode_bypass` | `#a32c12` | 7.2:1 | `#ec5941` | 4.8:1 | Bypass permissions |
 

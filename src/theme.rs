@@ -154,14 +154,14 @@ impl Look {
         // `#edeae6` at night), as are all other buttons and work in progress.
         if dark {
             t(
-                // Neutral greys with no cast, the owner's rule: the sidebar
-                // a clear grey, the chat very dark inside it, the side panel
-                // a quiet step above the chat, the title bar between.
-                0x292929, 0x141414, 0x1f1f1f, 0x0d0d0d, 0xe0889f, 0xffffff, 0x3a1a24, 0xedeae6,
+                // Orca's night, measured from the owner's recording: the
+                // sidebar #292929, the chat #141414, cards and the composer
+                // #1e1e1e, the title bar and the side panel #171717.
+                0x292929, 0x141414, 0x1e1e1e, 0x0d0d0d, 0xe0889f, 0xffffff, 0x3a1a24, 0xedeae6,
                 0xffffff, 0xe0889f,
             )
-            .with_chrome(0x1b1b1b)
-            .with_panel(0x181818)
+            .with_chrome(0x171717)
+            .with_panel(0x171717)
         } else {
             t(
                 0xf0f0ef, 0xf8f8f7, 0xffffff, 0xf1f1f0, 0x7a1f3d, 0xffffff, 0xf3dde3, 0x1a1816,
@@ -316,7 +316,7 @@ impl Theme {
         (self.extra.chrome, self.extra.pane, self.colors.sidebar) =
             (c(k.chrome), c(k.canvas), c(k.canvas));
         (self.extra.stage, self.colors.canvas) = (c(k.stage), c(k.stage));
-        self.extra.selected = c(if self.is_dark { 0x3a3a3a } else { 0xffffff });
+        self.extra.selected = c(if self.is_dark { 0x404040 } else { 0xffffff });
         self.colors.surface = c(k.card);
         // The side panel: its own ground at night (a quiet step above the
         // chat), the sidebar's by day.
@@ -398,16 +398,15 @@ impl Theme {
             true,
             Colors {
                 canvas: rgb(0x141414).into(),
-                surface: rgb(0x1f1f1f).into(),
+                surface: rgb(0x1e1e1e).into(),
                 sidebar: rgb(0x292929).into(),
                 // Orca's inks: a cool white, a cool grey, a quiet one.
-                text: rgb(0xe2e6ec).into(),
-                text_strong: rgb(0xedf0f6).into(),
-                // A breath under white, so long replies don't glow on the
-                // dark session; headings keep pure white.
-                text_body: rgb(0xe2e6ec).into(),
-                text_muted: rgb(0xa9b0bc).into(),
-                text_subtle: rgb(0x868b93).into(),
+                text: rgb(0xe4e7ee).into(),
+                text_strong: rgb(0xe9edf8).into(),
+                // Orca's replies read in a soft grey, not near-white.
+                text_body: rgb(0xc8c8c8).into(),
+                text_muted: rgb(0xa0a8b7).into(),
+                text_subtle: rgb(0x8f9195).into(),
                 // The mock's 6.5% (spec `line`).
                 border: hsla(0., 0., 1., 0.065),
                 hover: hsla(0., 0., 1., 0.035),
@@ -830,10 +829,10 @@ impl ExtraColors {
                 // the title bar #09090a, the sidebar and side panel #0e0e0f,
                 // the session #0b0b0c, cards #131315 and raised ground #19191c
                 // above both, as the mock sets them.
-                chrome: rgb(0x1b1b1b).into(),
+                chrome: rgb(0x171717).into(),
                 pane: rgb(0x292929).into(),
                 stage: rgb(0x141414).into(),
-                panel: rgb(0x181818).into(),
+                panel: rgb(0x171717).into(),
                 // The filled action is paper on ink, as ink on paper in light.
                 // The filled action is the burgundy, lifted for the night,
                 // under a dark label.
@@ -1685,7 +1684,7 @@ mod signal_spec {
     #[test]
     fn surfaces_inks_and_signal_are_the_specs() {
         for (dark, want) in [
-            (true, [0x1b1b1b, 0x292929, 0x141414, 0x1f1f1f, 0x3a3a3a, 0x0d0d0d, 0xedf0f6, 0xe2e6ec, 0xa9b0bc, 0x868b93, 0xe0889f, 0xa8324f, 0xfff7ef, 0x9fd39a, 0xff8a7a]),
+            (true, [0x171717, 0x292929, 0x141414, 0x1e1e1e, 0x404040, 0x0d0d0d, 0xe9edf8, 0xe4e7ee, 0xa0a8b7, 0x8f9195, 0xe0889f, 0xa8324f, 0xfff7ef, 0x9fd39a, 0xff8a7a]),
             (false, [0xe9e9e8, 0xf0f0ef, 0xf8f8f7, 0xffffff, 0xffffff, 0xf1f1f0, 0x121213, 0x2a2a2c, 0x5e5e64, 0x8a8a90, 0x7a1f3d, 0x7a1f3d, 0xf08a1c, 0x2f6b2b, 0xb82a1a]),
         ] {
             let t = Theme::of(Look::Calm, dark);
