@@ -55,6 +55,7 @@ pub mod guide;
 pub mod heat_rail;
 pub mod hooks_editor;
 pub mod image_view;
+pub mod intro;
 pub mod kodact_mark;
 mod lens;
 pub mod markdown;

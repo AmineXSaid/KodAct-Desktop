@@ -27,6 +27,11 @@ use crate::state::{AppState, PanelTab, Screen, TitleMenu};
 use crate::theme::{self, ActiveTheme};
 
 pub struct Workspace {
+    /// The opening (`intro.rs`), while it plays: when it began. It is
+    /// armed when the workspace is made and starts on the first frame
+    /// drawn, so a slow start never eats its beginning.
+    intro: Option<std::time::Instant>,
+    intro_armed: bool,
     state: Entity<AppState>,
     sidebar: Entity<Sidebar>,
     chat: Entity<ChatView>,
@@ -184,6 +189,9 @@ impl Workspace {
             last_side_doc: None,
             focus: cx.focus_handle(),
             typed_at: None,
+            // Not over the first run's own welcome, which has its landing.
+            intro: None,
+            intro_armed: !first_run && super::intro::enabled(),
         };
         if first_run {
             ws.onboarding.update(cx, |o, cx| o.open(window, cx));
@@ -854,6 +862,20 @@ impl Render for Workspace {
         // and the chat's (laid out after it) both take part.
         super::select::begin_frame();
         let t = cx.theme().clone();
+        if std::mem::take(&mut self.intro_armed) {
+            self.intro = Some(std::time::Instant::now());
+            // Gone when it ends: the curtain must not keep the mouse.
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(super::intro::TOTAL_MS))
+                    .await;
+                let _ = this.update(cx, |w, cx| {
+                    w.intro = None;
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
         // Each window that just closed leaves over a beat of its own.
         let (palette_now, shortcuts_now, command_modal_now, map_now, title_now, chat_now, toast_now) = {
             let s = self.state.read(cx);
@@ -2581,6 +2603,22 @@ impl Render for Workspace {
             .child(self.attachment_editor.clone())
             .child(self.askpass.clone())
             .children(self.toast(toast_f, cx))
+            // The opening over everything; a key or a click skips it.
+            .when_some(self.intro, |d, since| {
+                d.capture_key_down(cx.listener(|w, _: &gpui::KeyDownEvent, _, cx| {
+                    if w.intro.take().is_some() {
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }))
+                .capture_any_mouse_down(cx.listener(|w, _: &gpui::MouseDownEvent, _, cx| {
+                    if w.intro.take().is_some() {
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }))
+                .child(super::intro::render(&t, since, window.viewport_size(), t.size.titlebar.into()))
+            })
     }
 }
 

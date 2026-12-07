@@ -35,10 +35,10 @@ use crate::theme::Theme;
 pub enum Mood {
     Working,
     Waiting,
-    // Ready for the end of a turn and the first run; not placed yet.
+    // Ready for the end of a turn; not placed yet.
     #[cfg_attr(not(test), allow(dead_code))]
     Done,
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// The pieces fly in and settle: the app's opening (`intro.rs`).
     Arriving,
     Rest,
 }
@@ -602,6 +602,17 @@ pub fn mark3d(t: &Theme, mood: Mood, size: f32, id: impl Into<ElementId>) -> Any
         .with_animation(id, anim, move |d, k| {
             d.child(frame(pose(mood, k * lap, &p), p, size))
         })
+        .into_any_element()
+}
+
+/// The mark in `mood` held at `ms` into it, `size` px square: for a caller
+/// that drives the clock itself (the opening, `intro.rs`).
+pub fn posed(t: &Theme, mood: Mood, ms: f32, size: f32) -> AnyElement {
+    let p = Palette::of(t);
+    div()
+        .size(px(size))
+        .flex_none()
+        .child(frame(pose(mood, ms, &p), p, size))
         .into_any_element()
 }
 
