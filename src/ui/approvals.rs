@@ -54,7 +54,7 @@ pub fn render(
         super::anim_icon::forget("inbox-title");
     }
     let badge = (n > 0).then(|| {
-        let hover = t.extra.accent.opacity(0.22);
+        let hover = t.extra.waits.opacity(0.22);
         div()
             .id("approvals")
             // Occludes the title bar's drag area (see workspace.rs).
@@ -66,8 +66,8 @@ pub fn render(
             .pl(px(7.))
             .pr(px(9.))
             .rounded(t.radius.pill)
-            .bg(t.extra.accent_soft)
-            .text_color(t.extra.accent)
+            .bg(t.extra.waits_tint)
+            .text_color(t.extra.waits)
             .text_size(t.text.caption)
             .font_weight(FontWeight::MEDIUM)
             .cursor_pointer()
@@ -366,7 +366,7 @@ fn row(
 /// The hand that marks what waits on you, waving once per new ask: a few
 /// swings about its wrist that die away over the motion token's length.
 fn wave(t: &Theme, newest: u64) -> AnyElement {
-    let hand = super::icon("icons/hand.svg", t.size.icon_xs, t.extra.accent);
+    let hand = super::icon("icons/hand.svg", t.size.icon_xs, t.extra.waits);
     if super::motion::reduced_motion() {
         return hand.into_any_element();
     }

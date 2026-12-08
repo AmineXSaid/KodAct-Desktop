@@ -761,6 +761,11 @@ pub struct ExtraColors {
     // (marigold). A failure uses `danger`. UI parts: 3:1 on the session.
     pub thought: Hsla,
     pub nudge: Hsla,
+    // What waits on you (the hand: a question, a permission): teal, a hue
+    // nothing else uses, so "your turn" never reads as the brand, as work
+    // under way (amber) or as a fault (red). `waits_tint` is its wash.
+    pub waits: Hsla,
+    pub waits_tint: Hsla,
     // Permission modes, as KodAct for VS Code tints them (forge-tokens.css).
     pub mode_edit: Hsla,   // Edit automatically
     pub mode_auto: Hsla,   // Auto
@@ -875,6 +880,8 @@ impl ExtraColors {
                 user_bubble: rgb(0x252525).into(),
                 thought: rgb(0x7cc0f5).into(),
                 nudge: rgb(0xffc85a).into(),
+                waits: rgb(0x5cd0c0).into(),
+                waits_tint: Hsla::from(rgb(0x5cd0c0)).opacity(0.14),
                 mode_edit: rgb(0x2da160).into(),
                 mode_auto: rgb(0xa08cf2).into(),
                 mode_plan: rgb(0x428fdc).into(),
@@ -976,6 +983,8 @@ impl ExtraColors {
                 user_bubble: rgb(0xffffff).into(),
                 thought: rgb(0x2f7cc0).into(),
                 nudge: rgb(0x9a6400).into(),
+                waits: rgb(0x0b7569).into(),
+                waits_tint: Hsla::from(rgb(0x0b7569)).opacity(0.10),
                 mode_edit: rgb(0x108548).into(),
                 mode_auto: rgb(0x6247c7).into(),
                 mode_plan: rgb(0x1f75cb).into(),

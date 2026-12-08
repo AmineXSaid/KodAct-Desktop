@@ -51,11 +51,11 @@ fn pending(info: &PermInfo, _b: usize, _cx: &ItemContext, t: &Theme) -> AnyEleme
         .gap(t.space.sm)
         .min_h(t.size.quiet_line)
         .text_size(t.text.body_sm)
-        .text_color(t.extra.accent)
+        .text_color(t.extra.waits)
         // The hand, as on a call that waits on you, in the lead gutter.
-        .child(super::lead_icon("icons/hand.svg", t.extra.accent, t))
+        .child(super::lead_icon("icons/hand.svg", t.extra.waits, t))
         .child(what)
-        .child(icon("icons/arrow-down.svg", t.size.icon_xs, t.extra.accent))
+        .child(icon("icons/arrow-down.svg", t.size.icon_xs, t.extra.waits))
         .into_any_element()
 }
 

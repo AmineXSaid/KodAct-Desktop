@@ -1107,7 +1107,7 @@ fn tokens(n: usize) -> String {
 }
 
 /// The working line while a permission or question waits on you: the mark
-/// still in the accent, "Waiting for you" in the accent, and for a
+/// still in the accent, "Waiting for you" in teal (`waits`), and for a
 /// permission the keys that answer it ("Y allow once · N deny"), else what
 /// it waits for in the quiet mono. Nothing here is heat; no work runs.
 fn waiting_line(t: &crate::theme::Theme, detail: Option<String>) -> gpui::AnyElement {
@@ -1131,12 +1131,13 @@ fn waiting_line(t: &crate::theme::Theme, detail: Option<String>) -> gpui::AnyEle
         .min_h(px(24.))
         .mt(px(4.))
         .text_size(t.text.body_sm)
-        .child(super::lead(super::activity::waiting(t, f32::from(t.size.icon_sm)), t).mr(px(2.)))
+        // The hand in teal, as everywhere a chat waits on you.
+        .child(super::lead_icon("icons/hand.svg", t.extra.waits, t).mr(px(2.)))
         .child(
             div()
                 .flex_none()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(t.extra.accent)
+                .text_color(t.extra.waits)
                 .child("Waiting for you"),
         )
         .when(permission, |d| {

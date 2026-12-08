@@ -224,7 +224,7 @@ pub fn render(
         })
         .child(if waiting && running > 0 {
             // Held on you: the accent's hand, not the heat.
-            icon("icons/hand.svg", t.size.icon_sm, t.extra.accent).into_any_element()
+            icon("icons/hand.svg", t.size.icon_sm, t.extra.waits).into_any_element()
         } else if running > 0 {
             status_icon(ToolStatus::Running, t, "tasks-pill-spin".into())
         } else {

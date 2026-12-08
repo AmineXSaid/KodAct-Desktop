@@ -434,7 +434,7 @@ impl Render for Sidebar {
                     // Its live state: the hand when something in it waits
                     // on you, the arc and how many while work runs.
                     .when(waiting > 0, |d| {
-                        d.child(icon("icons/hand.svg", t.size.icon_xs, t.extra.accent))
+                        d.child(icon("icons/hand.svg", t.size.icon_xs, t.extra.waits))
                     })
                     .when(working > 0, |d| {
                         d.child(
@@ -696,7 +696,7 @@ impl Render for Sidebar {
                                     // question, in the accent.
                                     .map(|d| match crate::state::waiting_for(c) {
                                         Some(asks) => d
-                                            .text_color(t.extra.accent)
+                                            .text_color(t.extra.waits)
                                             .child(if asks { "asks" } else { "you" }),
                                         None => d
                                             .text_color(t.colors.text_subtle)
@@ -1345,7 +1345,7 @@ pub fn rail(
 /// warning when it ended on an error, the link colour's dot when a reply is
 /// unread, a faint ring at rest.
 /// A chat row's second line, when there is something to say: the step it
-/// is on, what it waits on you for (accent), how it failed (danger), or,
+/// is on, what it waits on you for (teal, `waits`), how it failed (danger), or,
 /// finished while you were away, the files it changed.
 fn second_line(
     s: &crate::state::AppState,
@@ -1380,7 +1380,7 @@ fn second_line(
             if let Some(first) = w.get(..1) {
                 w = first.to_uppercase() + &w[1..];
             }
-            line(t.extra.accent).child(w).into_any_element()
+            line(t.extra.waits).child(w).into_any_element()
         }),
         ChatStatus::Error => match c.messages.last() {
             Some(Message::Notice { text, .. }) => Some(
@@ -1560,7 +1560,7 @@ pub fn status_mark(status: ChatStatus, id: usize, t: &crate::theme::Theme) -> gp
         // waits on you, the same hand the chat and the notification show.
         ChatStatus::Working => super::spinner::working(12., t.extra.warning, ("chat-working", id)),
         ChatStatus::NeedsYou => {
-            icon("icons/hand.svg", t.size.icon_sm, t.extra.accent).into_any_element()
+            icon("icons/hand.svg", t.size.icon_sm, t.extra.waits).into_any_element()
         }
         ChatStatus::Error => {
             icon("icons/triangle-alert.svg", t.size.icon_xs, t.extra.danger).into_any_element()

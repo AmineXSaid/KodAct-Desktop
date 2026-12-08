@@ -1953,7 +1953,7 @@ pub(super) fn tool_header(
         .when(has_body, |d| d.hover(move |s| s.text_color(strong)))
         .child(
             match call.status {
-                _ if waiting => super::lead_icon("icons/hand.svg", t.extra.accent, t),
+                _ if waiting => super::lead_icon("icons/hand.svg", t.extra.waits, t),
                 // Running: its own icon, as when done. The rail's ember dot
                 // and the working line say it is working (SPEC §1), not the row.
                 ToolStatus::Done | ToolStatus::Running => {

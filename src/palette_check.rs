@@ -414,6 +414,9 @@ fn coloured_text_reads_on_its_tint() {
                 x.ping_slow_fg,
                 Hsla::from(over(x.ping_slow_bg, card)),
             ),
+            // "1 needs you", and the words beside the hand.
+            ("waits", x.waits, card),
+            ("waits on its wash", x.waits, Hsla::from(over(x.waits_tint, card))),
         ];
         for (name, fg, bg) in pairs {
             let c = contrast(fg, bg);
