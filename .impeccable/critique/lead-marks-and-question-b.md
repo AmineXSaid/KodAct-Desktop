@@ -38,3 +38,10 @@ Seen on Linux only (Xvfb, lavapipe), light and dark. Not seen on Windows.
   motion), and the OS notification title ("✋ Chat has a question"; GPUI's
   notification takes no image). Notification verified on the Linux session
   bus (dbus-monitor); Windows toast not seen.
+
+## Follow-up: the hand in its own colour
+- The hand was the brand burgundy, which also means Send and reads close to
+  red. It now has its own token, `waits` (teal: #0b7569 by day, #5cd0c0 at
+  night) with `waits_tint`, a hue nothing else uses: the hand, "Asked you…",
+  the sidebar's "Question ·", "Waiting for you" and the "1 needs you" pill.
+  AA contrast checked in palette_check.
