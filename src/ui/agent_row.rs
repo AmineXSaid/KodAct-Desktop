@@ -73,20 +73,20 @@ pub fn render(
     };
 
     let mark: AnyElement = if stalled {
-        icon("icons/triangle-alert.svg", t.size.icon_xs, t.extra.warning).into_any_element()
+        icon("icons/triangle-alert.svg", t.size.icon_sm, t.extra.warning).into_any_element()
     } else if running {
         super::activity::heat(
             t,
-            f32::from(t.size.icon_xs),
+            f32::from(t.size.icon_sm),
             SharedString::from(format!("agent-turn-{key}")),
         )
     } else if stopped {
-        icon("icons/square.svg", t.size.icon_xs, t.colors.text_subtle).into_any_element()
+        icon("icons/square.svg", t.size.icon_sm, t.colors.text_subtle).into_any_element()
     } else if interrupted {
-        icon("icons/triangle-alert.svg", t.size.icon_xs, t.extra.warning).into_any_element()
+        icon("icons/triangle-alert.svg", t.size.icon_sm, t.extra.warning).into_any_element()
     } else if failed {
         div()
-            .size(t.size.icon_xs)
+            .size(t.size.icon_sm)
             .flex_none()
             .flex()
             .items_center()
@@ -94,7 +94,7 @@ pub fn render(
             .child(div().size(px(6.)).rounded(px(3.)).bg(t.extra.danger))
             .into_any_element()
     } else {
-        icon("icons/check.svg", t.size.icon_xs, t.colors.text_muted).into_any_element()
+        icon("icons/check.svg", t.size.icon_sm, t.colors.text_muted).into_any_element()
     };
 
     let status_summary = if stalled {
@@ -193,7 +193,7 @@ pub fn render(
                 .items_center()
                 .gap(t.space.xs + px(2.))
                 .min_h(t.size.quiet_line)
-                .child(div().flex_none().child(mark))
+                .child(super::lead(mark, t))
                 // The whole title, always: it wraps when the chat is narrow
                 // rather than being cut.
                 .child(

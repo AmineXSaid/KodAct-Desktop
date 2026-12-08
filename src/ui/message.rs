@@ -86,8 +86,6 @@ pub struct ItemContext {
     pub flash: Option<usize>,
     /// A jump to a block of this message: where the block sits in it.
     pub reveal: Option<std::rc::Rc<Reveal>>,
-    /// The waiting question card's "Other" field, when that card is here.
-    pub other: Option<gpui::Entity<gpui::component::input::InputState>>,
     /// Comments you left on lines of this message's changes, waiting to go
     /// with your next message; the line whose comment box is open (block,
     /// line) and its field; your initials, for a comment's avatar.
@@ -472,54 +470,44 @@ fn event_line(
     link: impl Fn(String, &'static str, &'static str) -> gpui::Stateful<gpui::Div>,
 ) -> AnyElement {
     let words = text.as_ref();
-    let (path, accent, tint) = if words.starts_with("Goal achieved") {
-        ("icons/target.svg", t.extra.success, t.extra.success_tint)
+    let (path, accent) = if words.starts_with("Goal achieved") {
+        ("icons/target.svg", t.extra.success)
     } else if words.starts_with("Goal") {
-        ("icons/target.svg", t.colors.primary, t.colors.primary_tint)
+        ("icons/target.svg", t.colors.primary)
     } else if interrupted {
-        (
-            "icons/circle-pause.svg",
-            t.colors.text_muted,
-            t.colors.hover,
-        )
+        ("icons/circle-pause.svg", t.colors.text_muted)
     } else if words.starts_with("Compact") {
-        ("icons/layers.svg", t.colors.text_muted, t.colors.hover)
+        ("icons/layers.svg", t.colors.text_muted)
     } else if words.starts_with("Finish check: met") || words.starts_with("Finished, verified") {
-        (
-            "icons/check.svg",
-            t.colors.text_muted,
-            t.colors.hover,
-        )
+        ("icons/check.svg", t.colors.text_muted)
     } else if words.starts_with("Finish")
         || words.starts_with("Changes not checked")
         || words.starts_with("Last check failed")
         || words.starts_with("Built, not run")
     {
-        (
-            "icons/list-todo.svg",
-            t.colors.primary,
-            t.colors.primary_tint,
-        )
+        ("icons/list-todo.svg", t.colors.primary)
     } else if words.starts_with("Background command") {
-        (
-            "icons/file-terminal.svg",
-            t.colors.text_muted,
-            t.colors.hover,
-        )
+        ("icons/file-terminal.svg", t.colors.text_muted)
     } else if words.starts_with("File no longer parses") || words.starts_with("Errors after") {
-        ("icons/bug.svg", t.extra.danger, t.extra.danger_tint)
+        ("icons/bug.svg", t.extra.danger)
     } else if words.starts_with("Nudge") {
         // KodAct stepping in: marigold, a nudge, never an alarm.
-        ("icons/zap.svg", t.extra.nudge, t.extra.nudge.opacity(t.extra.wash * 1.4))
+        ("icons/zap.svg", t.extra.nudge)
     } else if words.starts_with("Loop guard") || words.starts_with("Tool call repaired") {
-        ("icons/refresh-cw.svg", t.colors.text_muted, t.colors.hover)
+        ("icons/refresh-cw.svg", t.colors.text_muted)
     } else {
-        ("icons/info.svg", t.colors.text_muted, t.colors.hover)
+        ("icons/info.svg", t.colors.text_muted)
     };
     // "Goal not met yet: what is missing" leads with its event.
     let (lead, rest) = match words.split_once(": ") {
         Some((lead, rest)) if lead.len() <= 32 => (format!("{lead}:"), Some(rest.to_string())),
-        _ => (words.to_string(), None),
+        // "Interrupted. Tell KodAct…": the word leads, the advice is quiet.
+        _ => match words.split_once(". ") {
+            Some((lead, rest)) if lead.len() <= 32 => {
+                (format!("{lead}."), Some(rest.to_string()))
+            }
+            _ => (words.to_string(), None),
+        },
     };
     div()
         .flex()
@@ -527,22 +515,13 @@ fn event_line(
         .gap(t.space.sm)
         .py(t.space.xs)
         .text_size(t.text.body_sm)
-        .child(
-            div()
-                .flex_none()
-                .size(t.size.icon + px(4.))
-                .rounded_full()
-                .bg(tint)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icon(path, t.size.icon_xs, accent)),
-        )
+        // The same gutter as the calls above and below it (`lead`): the
+        // colour of the glyph says what kind of event, no disc behind it.
+        .child(super::lead_icon(path, accent, t).mt(px(2.)))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
-                .pt(px(1.))
                 .line_height(relative(1.5))
                 .text_color(t.colors.text_muted)
                 .child(
@@ -590,7 +569,8 @@ fn event_line(
 
 fn notice(text: &SharedString, error: bool, cx: &ItemContext, t: &Theme) -> AnyElement {
     let key = format!("{}-{}", cx.chat, cx.index);
-    let fg = t.extra.danger;
+    // Red only on the error card; an event line's links are plain ink.
+    let fg = if error { t.extra.danger } else { t.colors.text };
     let interrupted = !error && text.as_ref() == crate::state::INTERRUPTED;
     let copy_key: SharedString = format!("notice-{key}").into();
     let copied = cx.copied.as_ref() == Some(&copy_key);
@@ -1267,24 +1247,25 @@ fn thinking(
         .items_center()
         .gap(t.space.xs + px(2.))
         .min_h(t.size.quiet_line)
-        .px(px(2.))
+        .pr(px(2.))
         .text_size(t.text.body_sm)
         .text_color(t.colors.text_muted)
         .hover(move |s| s.text_color(strong))
-        .when(streaming, |d| {
-            d.child(super::activity::heat(
-                t,
-                f32::from(t.size.icon_sm),
-                SharedString::from(format!("think-strike-{key}")),
-            ))
-        })
-        .when(!streaming, |d| {
-            d.child(icon(
-                "icons/lightbulb.svg",
-                t.size.icon_xs,
-                t.extra.thought,
-            ))
-        })
+        .child(
+            if streaming {
+                super::lead(
+                    super::activity::heat(
+                        t,
+                        f32::from(t.size.icon_sm),
+                        SharedString::from(format!("think-strike-{key}")),
+                    ),
+                    t,
+                )
+            } else {
+                super::lead_icon("icons/lightbulb.svg", t.extra.thought, t)
+            }
+            .mr(px(2.)),
+        )
         .child(label.clone())
         .child(icon(
             if open {
@@ -1319,7 +1300,8 @@ fn thinking(
                     .id(SharedString::from(format!("think-body-{key}")))
                     .mt(px(2.))
                     .mb(t.space.xs)
-                    .ml(t.size.icon_xs / 2.)
+                    // The rule under the middle of the lead gutter.
+                    .ml(t.size.icon / 2. - px(1.))
                     .pl(t.space.md)
                     .border_l_2()
                     .border_color(t.colors.border)
@@ -1572,8 +1554,9 @@ fn status_icon(status: ToolStatus, t: &Theme) -> AnyElement {
         )
         .into_any_element(),
         // Stopped mid-way: neither failed nor done; it may have taken effect.
+        // Muted, not amber: a stop you asked for is not a fault.
         ToolStatus::Interrupted => {
-            icon("icons/circle-pause.svg", t.size.icon_sm, t.extra.warning).into_any_element()
+            icon("icons/circle-pause.svg", t.size.icon_sm, t.colors.text_muted).into_any_element()
         }
     }
 }
@@ -1945,39 +1928,42 @@ pub(super) fn tool_header(
         .items_center()
         .gap(t.space.xs + px(2.))
         .min_h(t.size.quiet_line)
-        .px(px(2.))
+        .pr(px(2.))
         .text_size(t.text.body_sm)
         .text_color(t.colors.text_muted)
         .when(has_body, |d| d.hover(move |s| s.text_color(strong)))
-        .child(match call.status {
-            _ if waiting => {
-                icon("icons/hand.svg", t.size.icon_xs, t.extra.accent).into_any_element()
+        .child(
+            match call.status {
+                _ if waiting => super::lead_icon("icons/hand.svg", t.extra.accent, t),
+                // Running: its own icon, as when done. The rail's ember dot
+                // and the working line say it is working (SPEC §1), not the row.
+                ToolStatus::Done | ToolStatus::Running => {
+                    super::lead_icon(call.kind.icon(), t.colors.text_subtle, t)
+                }
+                ToolStatus::Failed => {
+                    let full = SharedString::from(call.output.trim().to_string());
+                    let tint = if is_recovered {
+                        t.colors.text_subtle
+                    } else {
+                        t.extra.danger
+                    };
+                    super::lead(
+                        div()
+                            .id(SharedString::from(format!("tool-why-{key}")))
+                            .child(icon(call.kind.icon(), t.size.icon_sm, tint))
+                            .when(!full.is_empty(), |d| {
+                                d.tooltip(move |w, cx| {
+                                    gpui::component::tooltip::Tooltip::new(full.clone())
+                                        .build(w, cx)
+                                })
+                            }),
+                        t,
+                    )
+                }
+                s => super::lead(status_icon(s, t), t),
             }
-            // Running: its own icon, as when done. The rail's ember dot and
-            // the working line say it is working (SPEC §1), not the row.
-            ToolStatus::Done | ToolStatus::Running => {
-                icon(call.kind.icon(), t.size.icon_xs, t.colors.text_muted).into_any_element()
-            }
-            ToolStatus::Failed => {
-                let full = SharedString::from(call.output.trim().to_string());
-                let tint = if is_recovered {
-                    t.colors.text_muted
-                } else {
-                    t.extra.danger
-                };
-                div()
-                    .id(SharedString::from(format!("tool-why-{key}")))
-                    .flex_none()
-                    .child(icon(call.kind.icon(), t.size.icon_xs, tint))
-                    .when(!full.is_empty(), |d| {
-                        d.tooltip(move |w, cx| {
-                            gpui::component::tooltip::Tooltip::new(full.clone()).build(w, cx)
-                        })
-                    })
-                    .into_any_element()
-            }
-            s => status_icon(s, t),
-        })
+            .mr(px(2.)),
+        )
         .map(|d| match (&call.note, shell) {
             (Some(note), true) => d.child(
                 one_line(div())
@@ -1998,7 +1984,6 @@ pub(super) fn tool_header(
                     d.child(
                         div()
                             .flex_none()
-                            .when(unknown, |d| d.text_color(t.extra.warning))
                             .child(verb),
                     )
                 })
@@ -2036,7 +2021,7 @@ pub(super) fn tool_header(
             one_line(div())
                 .text_size(t.text.caption)
                 .text_color(if unknown {
-                    t.extra.warning
+                    t.colors.text_muted
                 } else if is_recovered {
                     t.colors.text_subtle
                 } else {
@@ -2072,11 +2057,7 @@ pub(super) fn tool_header(
                 div()
                     .flex_none()
                     .text_size(t.text.caption)
-                    .text_color(if unknown {
-                        t.extra.warning
-                    } else {
-                        t.colors.text_subtle
-                    })
+                    .text_color(t.colors.text_subtle)
                     .child(format!("· {out}"))
                     .into_any_element()
             }

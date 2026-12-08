@@ -707,7 +707,9 @@ impl RenderOnce for Segmented {
             .items_center()
             .p(px(3.))
             .gap(px(2.))
-            .rounded(t.radius.pill)
+            // Concentric with the segment inside it: its corner plus the
+            // padding and the border, so the selected one sits in the curve.
+            .rounded(t.radius.segment + px(3. + 1.))
             .bg(t.extra.sunk)
             .border_1()
             .border_color(t.colors.border);

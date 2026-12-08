@@ -88,6 +88,9 @@ pub struct Composer {
     ac_anchor: Option<(usize, gpui::Point<gpui::Pixels>, gpui::Pixels)>,
     /// The placeholder shown: (a project's, a question waits, a reply runs).
     placeholder_now: (bool, Option<bool>, bool, bool, Option<SharedString>),
+    /// The chat last looked at: arriving on one whose question waits puts
+    /// the keyboard here, where its number keys answer it.
+    chat_seen: Option<usize>,
     /// The chat column is narrow (a panel open beside it): the tray's
     /// folder and model show as icons, their names in tooltips. Set by the
     /// workspace from the column's width each frame.
@@ -124,6 +127,19 @@ impl Composer {
                 // An edited message comes back here to be changed and sent.
                 if let Some(text) = state.update(cx, |s, _| s.draft.take()) {
                     this.fill(&text, window, cx);
+                }
+                // Arriving on a chat whose question waits: the keyboard
+                // comes here (a question arriving while you type elsewhere
+                // leaves it where it is).
+                let (current, asks) = {
+                    let s = state.read(cx);
+                    (s.current, super::ask_panel::waiting(s).is_some())
+                };
+                if current != this.chat_seen {
+                    this.chat_seen = current;
+                    if asks {
+                        this.focus(window, cx);
+                    }
                 }
                 // A plain chat asks for anything; a project's, for work on it.
                 // While a question waits, what you type answers it.
@@ -244,6 +260,7 @@ impl Composer {
             ac_anchor: None,
             narrow: false,
             placeholder_now: (in_folder, None, false, false, None),
+            chat_seen: None,
             _subs: subs,
         }
     }
@@ -349,6 +366,28 @@ impl Composer {
         }
         self.state.update(cx, |s, cx| s.send(text, cx));
         self.input.update(cx, |i, cx| i.set_value("", window, cx));
+    }
+
+    /// A question waits and the box is empty: its number picks an option
+    /// (Esc, which skips it, arrives as StopReply). Anything else types as
+    /// usual: your own answer.
+    fn ask_key(&mut self, ev: &gpui::KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        let k = &ev.keystroke;
+        let m = &k.modifiers;
+        if m.control || m.alt || m.platform || m.function || !self.text(cx).is_empty() {
+            return false;
+        }
+        let Some((chat, msg, b, step, qs)) = super::ask_panel::waiting(self.state.read(cx)) else {
+            return false;
+        };
+        let n = qs.get(step).map_or(0, |q| q.options.len());
+        match k.key.parse::<usize>() {
+            Ok(d) if (1..=9).contains(&d) && d <= n && !m.shift => {
+                self.state.update(cx, |s, cx| s.choose(chat, msg, b, step, d - 1, cx));
+                true
+            }
+            _ => false,
+        }
     }
 
     /// The autocomplete's word and rows, when it is open.
@@ -851,6 +890,8 @@ impl Render for Composer {
         });
 
         let pending = super::attachments::pending(&t, &state, cx);
+        // A question the chat waits on opens the box on it (`ask_panel.rs`).
+        let ask = super::ask_panel::render(&t, &state, cx);
         let has_goal = {
             let s = self.state.read(cx);
             s.current.is_some_and(|c| {
@@ -1221,6 +1262,18 @@ impl Render for Composer {
             .capture_action(cx.listener(|this, _: &super::StopReply, _, cx| {
                 if this.close_menus(cx) {
                     cx.stop_propagation();
+                    return;
+                }
+                // A question waits and the box is empty: Esc skips it rather
+                // than stopping the reply (the panel's hint says so).
+                if this.text(cx).is_empty() {
+                    let waiting = super::ask_panel::waiting(this.state.read(cx));
+                    if let Some((chat, msg, b, _, _)) = waiting {
+                        this.state.update(cx, |s, cx| {
+                            s.answer(chat, msg, b, crate::state::Verdict::Denied, cx)
+                        });
+                        cx.stop_propagation();
+                    }
                 }
             }))
             // The text box binds ↑ ↓ Tab and Enter to its own actions, which
@@ -1298,6 +1351,9 @@ impl Render for Composer {
                 if this.completion_key(ev, window, cx) {
                     return cx.stop_propagation();
                 }
+                if this.ask_key(ev, cx) {
+                    return cx.stop_propagation();
+                }
                 this.menu_key(ev, window, cx)
             }))
             .children(model_menu)
@@ -1339,6 +1395,7 @@ impl Render for Composer {
                                 this.state
                                     .update(cx, |s, cx| s.add_attachment_paths(paths, cx));
                             }))
+                            .children(ask)
                             .children(pending)
                             // One card, as Claude's box: what you write, the
                             // full width; under it, inside the card, one row

@@ -55,10 +55,6 @@ pub struct ChatView {
     reveal: Option<(usize, std::rc::Rc<message::Reveal>)>,
     /// Frames the reveal has looked for its block; it gives up after a few.
     reveal_tries: u8,
-    /// The waiting question card's "Other" field, made with the first frame
-    /// (it needs the window), and the question it last showed.
-    other: Option<gpui::Entity<gpui::component::input::InputState>>,
-    other_for: Option<(usize, usize, usize, usize)>,
     /// The comment box's field, and the line it was last emptied for.
     comment: Option<gpui::Entity<gpui::component::input::TextareaState>>,
     comment_for: Option<(usize, usize, usize, usize)>,
@@ -105,8 +101,6 @@ impl ChatView {
             shown_jump: 0,
             reveal: None,
             reveal_tries: 0,
-            other: None,
-            other_for: None,
             comment: None,
             comment_for: None,
             _other_subs: vec![],
@@ -276,6 +270,10 @@ impl ChatView {
                 if thought || activity == Activity::Agents {
                     return None;
                 }
+                // A question waits in the composer, under its own line.
+                if activity == Activity::AwaitingYou && asks_question(c) {
+                    return None;
+                }
                 Some(match (activity, about) {
                     (Activity::AwaitingYou, _) => (activity, "Waiting for you".into(), waiting_on(c)),
                     (Activity::Compacting, _) => (activity, words, None),
@@ -397,6 +395,11 @@ pub(super) fn step_of(c: &Chat, mode: crate::modes::ModeId) -> Option<(Activity,
 
 /// What the reply waits on you for, as the waiting line says it:
 /// "permission · cargo bench", "question · Which stack?".
+/// The chat waits on a question (AskUserQuestion), not a permission.
+fn asks_question(c: &Chat) -> bool {
+    matches!(c.messages.last(), Some(Message::Assistant { blocks }) if blocks.iter().any(|b| matches!(b, Block::Permission { verdict: Verdict::Pending, info, .. } if !info.questions.is_empty())))
+}
+
 pub(super) fn waiting_on(c: &Chat) -> Option<String> {
     let Some(Message::Assistant { blocks }) = c.messages.last() else {
         return None;
@@ -708,60 +711,11 @@ impl ChatView {
         }
         Some(input)
     }
-
-    fn other_field(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::Entity<gpui::component::input::InputState>> {
-        use gpui::component::input::{InputEvent, InputState};
-        let Some((chat, msg, block, step, own)) = self.state.read(cx).waiting_question() else {
-            self.other_for = None;
-            return None;
-        };
-        let input = match &self.other {
-            Some(i) => i.clone(),
-            None => {
-                let i = cx.new(|cx| InputState::new(window, cx).placeholder("Type your answer"));
-                let state = self.state.clone();
-                self._other_subs.push(cx.subscribe_in(
-                    &i,
-                    window,
-                    move |_, i, ev: &InputEvent, _, cx| {
-                        let text = i.read(cx).value().to_string();
-                        match ev {
-                            InputEvent::Change => {
-                                state.update(cx, |s, cx| s.set_own_text(text, cx))
-                            }
-                            // Enter answers this question with it and moves on.
-                            InputEvent::PressEnter { .. } if !text.trim().is_empty() => state
-                                .update(cx, |s, cx| s.answer_in_words(text.trim().to_string(), cx)),
-                            _ => {}
-                        }
-                    },
-                ));
-                self.other = Some(i.clone());
-                i
-            }
-        };
-        let key = (chat, msg, block, step);
-        if self.other_for != Some(key) {
-            self.other_for = Some(key);
-            let text = own.unwrap_or_default();
-            input.update(cx, |i, cx| i.set_value(text, window, cx));
-        }
-        Some(input)
-    }
 }
 
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let other = self.other_field(window, cx);
         let comment = self.comment_field(window, cx);
-        let other_msg = self
-            .other_for
-            .map(|(_, m, _, _)| m)
-            .filter(|_| other.is_some());
         self.finish_reveal(window, cx);
         self.step_glide(window, cx);
         // Away once you are more than `FOLLOW` px up from the end.
@@ -919,7 +873,6 @@ impl Render for ChatView {
                             .flash
                             .filter(|(c, m, _)| *c == chat.id && *m == ix)
                             .map(|(_, _, b)| b),
-                        other: other.clone().filter(|_| other_msg == Some(ix)),
                         comments: s
                             .line_comments
                             .iter()
@@ -1174,11 +1127,11 @@ fn waiting_line(t: &crate::theme::Theme, detail: Option<String>) -> gpui::AnyEle
         .min_w_0()
         .flex()
         .items_center()
-        .gap(t.space.snug)
+        .gap(t.space.tight)
         .min_h(px(24.))
         .mt(px(4.))
         .text_size(t.text.body_sm)
-        .child(super::activity::waiting(t, f32::from(t.size.icon_sm)))
+        .child(super::lead(super::activity::waiting(t, f32::from(t.size.icon_sm)), t).mr(px(2.)))
         .child(
             div()
                 .flex_none()
@@ -1238,12 +1191,19 @@ fn working_line(
         .mt(px(4.))
         .text_size(t.text.body_sm)
         // The strike mark in ember, as everywhere work is going on; the
-        // words say what kind of step it is.
-        .child(super::activity::heat(
-            t,
-            f32::from(t.size.icon_sm),
-            SharedString::from(format!("working-mark-{activity:?}")),
-        ))
+        // words say what kind of step it is. In the lead gutter, so it
+        // stands in the column of the calls above it.
+        .child(
+            super::lead(
+                super::activity::heat(
+                    t,
+                    f32::from(t.size.icon_sm),
+                    SharedString::from(format!("working-mark-{activity:?}")),
+                ),
+                t,
+            )
+            .mr(px(2.)),
+        )
         .child(
             div()
                 .min_w_0()

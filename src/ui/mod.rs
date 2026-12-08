@@ -10,6 +10,7 @@ pub mod agent_strip;
 pub mod agents_editor;
 pub mod agents_view;
 pub mod approvals;
+pub mod ask_panel;
 pub mod askpass;
 pub mod attachment_editor;
 pub mod attachments;
@@ -299,6 +300,24 @@ gpui::actions!(
 /// A Lucide icon from the bundled set, tinted with a theme colour.
 pub fn icon(path: &'static str, size: Pixels, color: Hsla) -> Svg {
     svg().path(path).size(size).flex_none().text_color(color)
+}
+
+/// The gutter every quiet line in a reply leads with (a call, a thought,
+/// an event, a question): one 16px column, the mark centred in it at 14,
+/// so the marks stack in one line and the words after them align.
+pub fn lead(mark: impl IntoElement, t: &crate::theme::Theme) -> gpui::Div {
+    div()
+        .flex_none()
+        .size(t.size.icon)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(mark)
+}
+
+/// A Lucide glyph in the lead gutter (`lead`).
+pub fn lead_icon(path: &'static str, color: Hsla, t: &crate::theme::Theme) -> gpui::Div {
+    lead(icon(path, t.size.icon_sm, color), t)
 }
 
 /// KodAct's mark (`kodact_mark.rs`), `size` px square.

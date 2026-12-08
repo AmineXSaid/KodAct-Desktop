@@ -659,6 +659,12 @@ pub fn pick(qs: &mut [Question], step: &mut usize, q: usize, opt: usize) {
     }
 }
 
+/// After a pick on question `q`: every question has its answer and the
+/// pick was a single choice (a list of several waits for Submit).
+pub fn answers_complete(qs: &[Question], q: usize) -> bool {
+    qs.get(q).is_some_and(|x| !x.multi) && qs.iter().all(Question::answered)
+}
+
 /// Your own words as the answer to the question shown; true once every
 /// question has its answer.
 pub fn own_answer(qs: &mut [Question], step: &mut usize, text: String) -> bool {
@@ -11964,7 +11970,7 @@ fix everything under 8, render it again to check, then tell me the scores before
     }
 
     /// The questions on the card at (msg, block), as answered so far.
-    fn questions_at(&self, chat: usize, msg: usize, block: usize) -> Vec<Question> {
+    pub fn questions_at(&self, chat: usize, msg: usize, block: usize) -> Vec<Question> {
         match self
             .chats
             .iter()
@@ -12017,38 +12023,26 @@ fix everything under 8, render it again to check, then tell me the scores before
         cx.notify();
     }
 
-    /// Choose "Other" on question `q`: your own words replace the options
-    /// picked, typed in the card's field (`set_own_text`).
-    pub fn choose_other(
+    /// Choose option `opt` of question `q` in the composer's question panel:
+    /// one choice is the answer, so once every question has one they go to
+    /// KodAct at once; with several allowed it toggles (`pick`).
+    pub fn choose(
         &mut self,
         chat: usize,
         msg: usize,
         block: usize,
         q: usize,
+        opt: usize,
         cx: &mut Context<Self>,
     ) {
-        self.edit_questions(chat, msg, block, |qs, _| {
-            if let Some(question) = qs.get_mut(q) {
-                question.picked.clear();
-                question.own.get_or_insert_with(String::new);
-            }
-        });
-        cx.notify();
-    }
-
-    /// What you are typing as "Other" on the question the waiting card shows.
-    pub fn set_own_text(&mut self, text: String, cx: &mut Context<Self>) {
-        let Some(chat) = self.current else { return };
-        let Some((msg, block)) = self.pending_question(chat) else {
-            return;
-        };
+        let mut done = false;
         self.edit_questions(chat, msg, block, |qs, step| {
-            if let Some(question) = qs.get_mut(*step) {
-                if question.own.is_some() {
-                    question.own = Some(text);
-                }
-            }
+            pick(qs, step, q, opt);
+            done = answers_complete(qs, q);
         });
+        if done {
+            self.answer(chat, msg, block, Verdict::Allowed, cx);
+        }
         cx.notify();
     }
 
