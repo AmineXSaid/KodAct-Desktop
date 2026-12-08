@@ -77,35 +77,6 @@ pub fn working(size: f32, color: Hsla, id: impl Into<ElementId>) -> AnyElement {
         .into_any_element()
 }
 
-/// Waiting on you: a solid dot in `color`, a little smaller than the arc,
-/// breathing in brightness.
-pub fn waiting(size: f32, color: Hsla, id: impl Into<ElementId>) -> AnyElement {
-    let dot = move |c: Hsla| {
-        div()
-            .size(px(size))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(div().size(px(size * 0.58)).rounded_full().bg(c))
-    };
-    if super::motion::reduced_motion() {
-        return dot(color).into_any_element();
-    }
-    div()
-        .size(px(size))
-        .flex_none()
-        .with_animation(
-            id,
-            gpui::Animation::new(Duration::from_secs(2)).repeat(),
-            move |d, _| {
-                let k = 0.6 + 0.4 * (1. + (clock() * TAU / 2.).cos()) / 2.;
-                d.child(dot(color.opacity(k)))
-            },
-        )
-        .into_any_element()
-}
-
 #[cfg(test)]
 mod tests {
     use super::arc_at;

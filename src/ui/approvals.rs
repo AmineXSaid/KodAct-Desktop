@@ -72,14 +72,9 @@ pub fn render(
             .font_weight(FontWeight::MEDIUM)
             .cursor_pointer()
             .hover(move |d| d.bg(hover))
-            // The bell rings once each time a newer ask comes in.
-            .child(super::anim_icon::anim_icon(
-                "bell-ring",
-                "needs-bell",
-                t.size.icon_xs,
-                t.extra.accent,
-                super::anim_icon::Play::Replay { n: newest, first: true },
-            ))
+            // The hand, as on the chat and in the sidebar: it waves once
+            // each time a newer ask comes in (still, in reduced motion).
+            .child(wave(t, newest))
             .child(format!("{n} {} you", if n == 1 { "needs" } else { "need" }))
             .on_click(move |ev, _, cx| {
                 let at = super::click_down(ev);
@@ -366,4 +361,23 @@ fn row(
         Some(_) => div().into_any_element(),
         None => el.into_any_element(),
     }
+}
+
+/// The hand that marks what waits on you, waving once per new ask: a few
+/// swings about its wrist that die away over the motion token's length.
+fn wave(t: &Theme, newest: u64) -> AnyElement {
+    let hand = super::icon("icons/hand.svg", t.size.icon_xs, t.extra.accent);
+    if super::motion::reduced_motion() {
+        return hand.into_any_element();
+    }
+    hand.with_animation(
+        SharedString::from(format!("needs-wave-{newest}")),
+        gpui::Animation::new(Duration::from_millis(super::motion::played(t.motion_ms * 3))),
+        |svg, k| {
+            // Up to about 14° either way (radians: a percentage can't swing back).
+            let swing = (k * std::f32::consts::TAU * 2.).sin() * (1. - k) * 0.25;
+            svg.with_transformation(gpui::Transformation::rotate(gpui::radians(swing)))
+        },
+    )
+    .into_any_element()
 }

@@ -460,14 +460,13 @@ fn read_and_wrote(u: &crate::context::Usage) -> String {
 /// (wrapped in full, with Retry and Copy).
 /// A notice that is not an error: an event in the chat's course (a goal
 /// checked or met, the reply stopped, the context compacted). A quiet line,
-/// as Claude's: a tinted mark, the event in a few strong words, then the rest.
+/// with its mark in the lead gutter, the event in a few words, then the rest.
 fn event_line(
     text: &SharedString,
     interrupted: bool,
     key: &str,
     cx: &ItemContext,
     t: &Theme,
-    link: impl Fn(String, &'static str, &'static str) -> gpui::Stateful<gpui::Div>,
 ) -> AnyElement {
     let words = text.as_ref();
     let (path, accent) = if words.starts_with("Goal achieved") {
@@ -522,47 +521,67 @@ fn event_line(
             div()
                 .flex_1()
                 .min_w_0()
-                .line_height(relative(1.5))
-                .text_color(t.colors.text_muted)
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap(t.space.sm)
                 .child(
-                    gpui::StyledText::new(match &rest {
-                        Some(r) => format!("{lead} {r}"),
-                        None => lead.clone(),
-                    })
-                    .with_highlights([(
-                        0..lead.len(),
-                        gpui::HighlightStyle {
-                            color: Some(t.colors.text_strong),
-                            font_weight: Some(FontWeight::MEDIUM),
-                            ..Default::default()
-                        },
-                    )]),
-                ),
-        )
-        .when(interrupted && cx.last && cx.can_continue, |d| {
-            d.child(
-                link(format!("continue-{key}"), "Continue", "icons/play.svg").on_click(
-                    |_, window, app| window.dispatch_action(Box::new(super::ContinueReply), app),
-                ),
-            )
-        })
-        // A reply cut off when KodAct closed: one press picks it up.
-        .when(
-            words == crate::state::CLOSED_MID_REPLY && cx.last && !cx.busy,
-            |d| {
-                let (state, chat) = (cx.state.clone(), cx.chat);
-                d.child(
-                    link(format!("resume-{key}"), "Resume", "icons/play.svg").on_click(
-                        move |_, _, app| {
-                            state.update(app, |s, cx| {
-                                if s.current == Some(chat) {
-                                    s.send("Continue where you left off.".into(), cx);
-                                }
+                    div()
+                        .line_height(relative(1.5))
+                        .text_color(t.colors.text_muted)
+                        .child(
+                            gpui::StyledText::new(match &rest {
+                                Some(r) => format!("{lead} {r}"),
+                                None => lead.clone(),
                             })
-                        },
-                    ),
+                            .with_highlights([(
+                                0..lead.len(),
+                                gpui::HighlightStyle {
+                                    color: Some(t.colors.text),
+                                    font_weight: Some(FontWeight::MEDIUM),
+                                    ..Default::default()
+                                },
+                            )]),
+                        ),
                 )
-            },
+                // The way on, under the words it answers: a real button,
+                // not a link adrift at the far edge of the column.
+                .when(interrupted && cx.last && cx.can_continue, |d| {
+                    d.child(
+                        super::button::Button::secondary(
+                            SharedString::from(format!("continue-{key}")),
+                            "Continue",
+                        )
+                        .with_icon("icons/play.svg")
+                        .compact()
+                        .describe("Continue the reply where it stopped")
+                        .on_click(|_, window, app| {
+                            window.dispatch_action(Box::new(super::ContinueReply), app)
+                        }),
+                    )
+                })
+                // A reply cut off when KodAct closed: one press picks it up.
+                .when(
+                    words == crate::state::CLOSED_MID_REPLY && cx.last && !cx.busy,
+                    |d| {
+                        let (state, chat) = (cx.state.clone(), cx.chat);
+                        d.child(
+                            super::button::Button::secondary(
+                                SharedString::from(format!("resume-{key}")),
+                                "Resume",
+                            )
+                            .with_icon("icons/play.svg")
+                            .compact()
+                            .on_click(move |_, _, app| {
+                                state.update(app, |s, cx| {
+                                    if s.current == Some(chat) {
+                                        s.send("Continue where you left off.".into(), cx);
+                                    }
+                                })
+                            }),
+                        )
+                    },
+                ),
         )
         .into_any_element()
 }
@@ -596,7 +615,7 @@ fn notice(text: &SharedString, error: bool, cx: &ItemContext, t: &Theme) -> AnyE
             .child(label)
     };
     if !error {
-        return event_line(text, interrupted, &key, cx, t, link);
+        return event_line(text, interrupted, &key, cx, t);
     }
     div()
         .flex()

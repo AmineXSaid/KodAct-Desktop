@@ -27,3 +27,14 @@ Seen on Linux only (Xvfb, lavapipe), light and dark. Not seen on Windows.
 
 ## Left for later
 - Windows: the toast, the tray and close-to-tray are still unseen there.
+
+## Follow-up: Continue, and the hand everywhere
+- Continue was a red link adrift at the far right of the column. It is now
+  a compact secondary button under the words it answers (Resume as well).
+  An event's first sentence is in body ink, the rest muted.
+- The hand marks "waits on you" in every place: the chat line, the sidebar
+  row and group header (it replaces the breathing dot), the top bar pill
+  (it replaces the bell; it waves once per new ask, still in reduced
+  motion), and the OS notification title ("✋ Chat has a question"; GPUI's
+  notification takes no image). Notification verified on the Linux session
+  bus (dbus-monitor); Windows toast not seen.

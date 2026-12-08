@@ -64,12 +64,17 @@ impl Watch {
     }
 }
 
+/// The raised hand (U+270B) that marks a chat waiting on you.
+pub const HAND: &str = "\u{270B}";
+
 /// The notification for an ask: the chat's name over what it asks, in the
 /// words the inbox uses ("Run cargo test", "Which database?").
 pub fn notification(a: &InboxAsk) -> SystemNotification {
+    // The hand leads, as in the chat and the sidebar: GPUI's notification
+    // takes no image, so it is the character, which toasts draw in colour.
     let title = match a.kind {
-        AskKind::Permission => format!("{} needs your OK", a.title),
-        AskKind::Choice(_) | AskKind::Open => format!("{} has a question", a.title),
+        AskKind::Permission => format!("{HAND} {} needs your OK", a.title),
+        AskKind::Choice(_) | AskKind::Open => format!("{HAND} {} has a question", a.title),
     };
     let mut body = a.text.to_string();
     if let Some(code) = a.code.as_ref().filter(|c| !body.contains(c.as_ref())) {
@@ -145,10 +150,10 @@ mod tests {
     #[test]
     fn it_says_what_is_asked() {
         let n = notification(&ask(1, 2, AskKind::Permission));
-        assert_eq!(n.title.as_ref(), "Release checklist needs your OK");
+        assert_eq!(n.title.as_ref(), "\u{270B} Release checklist needs your OK");
         assert_eq!(n.body.as_ref(), "Run: cargo test");
         let q = notification(&ask(1, 2, AskKind::Choice(vec!["a".into()])));
-        assert_eq!(q.title.as_ref(), "Release checklist has a question");
+        assert_eq!(q.title.as_ref(), "\u{270B} Release checklist has a question");
         let long = InboxAsk { text: "x ".repeat(200).into(), code: None, ..ask(1, 1, AskKind::Open) };
         assert!(notification(&long).body.chars().count() <= 140);
     }

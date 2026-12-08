@@ -431,10 +431,10 @@ impl Render for Sidebar {
                                 .child(f)
                         }))
                     })
-                    // Its live state, as Orca's: a dot when something in it
-                    // waits on you, the arc and how many while work runs.
+                    // Its live state: the hand when something in it waits
+                    // on you, the arc and how many while work runs.
                     .when(waiting > 0, |d| {
-                        d.child(div().size(px(6.)).rounded_full().bg(t.extra.accent))
+                        d.child(icon("icons/hand.svg", t.size.icon_xs, t.extra.accent))
                     })
                     .when(working > 0, |d| {
                         d.child(
@@ -1556,10 +1556,12 @@ fn agent_rows(
 
 pub fn status_mark(status: ChatStatus, id: usize, t: &crate::theme::Theme) -> gpui::AnyElement {
     let inner: gpui::AnyElement = match status {
-        // A ring that turns while it works; whole and breathing in the
-        // accent while it waits on you.
+        // A ring that turns while it works; the hand in the accent while it
+        // waits on you, the same hand the chat and the notification show.
         ChatStatus::Working => super::spinner::working(12., t.extra.warning, ("chat-working", id)),
-        ChatStatus::NeedsYou => super::spinner::waiting(12., t.extra.accent, ("chat-needs", id)),
+        ChatStatus::NeedsYou => {
+            icon("icons/hand.svg", t.size.icon_sm, t.extra.accent).into_any_element()
+        }
         ChatStatus::Error => {
             icon("icons/triangle-alert.svg", t.size.icon_xs, t.extra.danger).into_any_element()
         }
