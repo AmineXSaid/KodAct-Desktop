@@ -193,6 +193,10 @@ pub struct WindowState {
     /// You allowed Bypass permissions behind its warning: it stays offered,
     /// and a chat reopened in Bypass starts in it.
     pub bypass_allowed: bool,
+    /// A system notification when a chat needs you and KodAct isn't in front.
+    pub notify_needs_you: bool,
+    /// Closing the window keeps KodAct running in the tray (Windows).
+    pub close_to_tray: bool,
 }
 
 impl Default for WindowState {
@@ -204,6 +208,8 @@ impl Default for WindowState {
             dark: false,
             theme: crate::theme::Look::default().id().into(),
             bypass_allowed: false,
+            notify_needs_you: true,
+            close_to_tray: true,
         }
     }
 }

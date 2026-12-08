@@ -4022,6 +4022,7 @@ dependencies = [
  "portable-pty",
  "pulldown-cmark",
  "quick-xml",
+ "raw-window-handle",
  "ring",
  "rustls",
  "ruzstd",
@@ -4035,6 +4036,7 @@ dependencies = [
  "ureq",
  "url",
  "webpki-roots 0.26.11",
+ "windows-sys 0.59.0",
  "yaml-rust2",
  "zip",
 ]

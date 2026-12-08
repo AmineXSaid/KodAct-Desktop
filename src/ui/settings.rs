@@ -900,6 +900,25 @@ impl Settings {
                     cx.notify();
                 })
             });
+        let (notify_on, tray_on) = (s.notify_needs_you, s.close_to_tray);
+        let state = self.state.clone();
+        let notify_row = super::button::Switch::new("notify-needs-you", notify_on, "Notify me when a chat needs me")
+            .on_toggle(move |on, _, cx| {
+                state.update(cx, |s, cx| {
+                    s.notify_needs_you = on;
+                    s.save_window();
+                    cx.notify();
+                })
+            });
+        let state = self.state.clone();
+        let tray_row = super::button::Switch::new("close-to-tray", tray_on, "Keep running in the tray")
+            .on_toggle(move |on, _, cx| {
+                state.update(cx, |s, cx| {
+                    s.close_to_tray = on;
+                    s.save_window();
+                    cx.notify();
+                })
+            });
         let browser_row = super::button::Switch::new("browser", browser, "Web browser")
             .on_toggle(|_, window, cx| window.dispatch_action(Box::new(super::ToggleBrowser), cx));
         // Each group is one white card with hairline rows: the setting on
@@ -984,7 +1003,23 @@ impl Settings {
             .map(&behaviour_row)
             .collect();
         let reasoning_rows = vec![behaviour_row(&crate::behaviour::CARRY)];
-        let groups: [(&str, Vec<AnyElement>); 6] = [
+        let mut outside = vec![Self::row(
+            t,
+            "Notify me when a chat needs me",
+            Some("When a chat asks for permission or a choice while KodAct isn't in front, a notification says so and the taskbar button flashes. Click it to open the chat."),
+            notify_row.into_any_element(),
+            false,
+        )];
+        if cfg!(windows) {
+            outside.push(Self::row(
+                t,
+                "Keep running in the tray",
+                Some("Closing the window keeps KodAct and its chats running, in the tray by the clock. Quit from the tray's menu."),
+                tray_row.into_any_element(),
+                false,
+            ));
+        }
+        let groups: [(&str, Vec<AnyElement>); 7] = [
             (
                 "You",
                 vec![
@@ -1015,6 +1050,7 @@ impl Settings {
                     true,
                 )],
             ),
+            ("While you're away", outside),
             (
                 "Safety",
                 vec![

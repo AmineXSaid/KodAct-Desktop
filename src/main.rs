@@ -49,6 +49,7 @@ mod mermaid;
 mod md_blocks;
 mod modes;
 mod names;
+mod notify;
 mod office;
 mod office_edit;
 mod office_render;
@@ -79,6 +80,7 @@ mod term_session;
 mod text_diff;
 mod theme;
 mod title;
+mod tray;
 mod ui;
 mod web_view;
 mod xlsx_style;
@@ -289,7 +291,12 @@ fn main() {
             theme::init(cx);
             ui::sync_component_theme(cx);
             bind_keys(cx);
-            cx.on_action(|_: &Quit, cx| cx.quit());
+            cx.on_action(|_: &Quit, cx| {
+                tray::remove();
+                cx.quit()
+            });
+            // Toasts carry KodAct's name and icon (Windows' AppUserModelID).
+            cx.set_app_identity(notify::APP_ID, notify::APP_NAME);
 
             let bounds = Bounds::centered(None, size(px(1120.), px(740.)), cx);
             let options = WindowOptions {

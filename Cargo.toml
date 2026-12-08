@@ -89,6 +89,10 @@ yaml-rust2 = { version = "=0.13.0", default-features = false }
 # Endpoint keys, in Windows Credential Manager (secrets.rs). MIT/Apache-2.0.
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "=3.6.3", default-features = false, features = ["windows-native"] }
+# The tray icon and hiding the window into it (tray.rs): Win32 by hand, at
+# the windows-sys GPUI's terminal already builds. MIT/Apache-2.0.
+windows-sys = { version = "=0.59.0", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+raw-window-handle = "=0.6.2"
 
 [build-dependencies]
 # The Windows .exe icon (build.rs): assets/kodact.rc compiled in. MIT.

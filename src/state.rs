@@ -2319,6 +2319,11 @@ pub struct AppState {
     pub default_mode: ModeId,
     /// Bypass permissions has been allowed, behind its warning.
     pub bypass_allowed: bool,
+    /// Tell the system when a chat needs you while KodAct isn't in front
+    /// (`notify.rs`); Settings > General.
+    pub notify_needs_you: bool,
+    /// Closing the window hides it in the tray (`tray.rs`); Settings > General.
+    pub close_to_tray: bool,
     /// KodAct CLI's nudges and reasoning carry-over, as settings.json has
     /// them (Settings > General, `behaviour.rs`).
     pub behaviour: Vec<(&'static str, bool)>,
@@ -2941,6 +2946,8 @@ impl AppState {
             kept_modes: Default::default(),
             default_mode: ModeId::Manual,
             bypass_allowed: crate::app_settings::load_window().bypass_allowed,
+            notify_needs_you: crate::app_settings::load_window().notify_needs_you,
+            close_to_tray: crate::app_settings::load_window().close_to_tray,
             behaviour: crate::behaviour::load(),
             behaviour_version: 0,
             browser: crate::browser::enabled(),
@@ -14788,6 +14795,8 @@ impl AppState {
             dark: self.dark,
             theme: self.look.id().into(),
             bypass_allowed: self.bypass_allowed,
+            notify_needs_you: self.notify_needs_you,
+            close_to_tray: self.close_to_tray,
         });
     }
 

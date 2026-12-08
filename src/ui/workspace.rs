@@ -32,6 +32,8 @@ pub struct Workspace {
     /// drawn, so a slow start never eats its beginning.
     intro: Option<std::time::Instant>,
     intro_armed: bool,
+    /// The asks already told to the system (`notify.rs`).
+    asks: crate::notify::Watch,
     state: Entity<AppState>,
     sidebar: Entity<Sidebar>,
     chat: Entity<ChatView>,
@@ -155,7 +157,7 @@ impl Workspace {
             cx.new(|cx| super::sheet_view::SheetEditor::new(state.clone(), window, cx));
         let files = cx.new(|cx| super::files_pane::FilesPane::new(state.clone(), window, cx));
         let first_run = state.read(cx).onboarding;
-        let ws = Self {
+        let mut ws = Self {
             state,
             sidebar,
             chat,
@@ -192,7 +194,9 @@ impl Workspace {
             // Not over the first run's own welcome, which has its landing.
             intro: None,
             intro_armed: !first_run && super::intro::enabled(),
+            asks: Default::default(),
         };
+        ws.watch_outside(window, cx);
         if first_run {
             ws.onboarding.update(cx, |o, cx| o.open(window, cx));
         } else {
@@ -205,6 +209,84 @@ impl Workspace {
             ws.composer.update(cx, |c, cx| c.focus(window, cx));
         }
         ws
+    }
+
+    /// Outside the window: a system notification when a chat needs you and
+    /// KodAct isn't in front (`notify.rs`), and the tray (`tray.rs`).
+    fn watch_outside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let state = self.state.clone();
+        // Each ask told once, only while you are elsewhere; taken back once
+        // it is answered. The tray's tooltip counts the chats waiting.
+        cx.observe_in(&state, window, |w, state, window, cx| {
+            let s = state.read(cx);
+            let (asks, on) = (s.waiting_asks(), s.notify_needs_you);
+            let chats: std::collections::HashSet<usize> = asks.iter().map(|a| a.chat).collect();
+            crate::tray::set_tip(crate::notify::tray_tip(chats.len()));
+            let change = w.asks.look(&asks);
+            for k in change.gone {
+                cx.dismiss_system_notification(&crate::notify::tag(k));
+            }
+            let away = !window.is_window_active() || crate::tray::hidden();
+            if on && away && !change.new.is_empty() {
+                for a in &change.new {
+                    cx.show_system_notification(crate::notify::notification(a));
+                }
+                if !crate::tray::hidden() {
+                    window.request_attention();
+                }
+            }
+        })
+        .detach();
+        // A notification clicked: KodAct in front, on the chat that asked.
+        let handle = window.window_handle();
+        let st = state.clone();
+        cx.on_system_notification_response(move |r, cx| {
+            let chat = crate::notify::parse_tag(&r.tag).map(|k| k.0);
+            let st = st.clone();
+            let _ = handle.update(cx, move |_, window, cx| {
+                crate::tray::show(window);
+                window.activate_window();
+                if let Some(chat) = chat {
+                    st.update(cx, |s, cx| s.open_chat(chat, cx));
+                }
+            });
+        });
+        let Some(events) = crate::tray::start() else {
+            return;
+        };
+        cx.spawn_in(window, async move |_, cx| {
+            while let Ok(e) = events.recv().await {
+                let _ = cx.update(|window, cx| match e {
+                    crate::tray::Event::Show => {
+                        crate::tray::show(window);
+                        window.activate_window();
+                    }
+                    crate::tray::Event::Quit => {
+                        crate::tray::remove();
+                        cx.quit();
+                    }
+                });
+            }
+        })
+        .detach();
+        // Closing hides the window in the tray, chats still working; the
+        // first time, a notification says where it went.
+        let told = std::cell::Cell::new(false);
+        window.on_window_should_close(cx, move |window, cx| {
+            if !state.read(cx).close_to_tray || !crate::tray::hide(window) {
+                crate::tray::remove();
+                return true;
+            }
+            if !told.replace(true) {
+                cx.show_system_notification(gpui::SystemNotification {
+                    tag: "kodact-tray".into(),
+                    title: "KodAct is still running".into(),
+                    body: "Your chats keep working. Click KodAct in the tray to come back, or quit from its menu.".into(),
+                    actions: vec![],
+                });
+            }
+            false
+        });
     }
 
     fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
