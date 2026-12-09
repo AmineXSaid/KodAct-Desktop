@@ -2310,6 +2310,16 @@ impl Settings {
                             .child(format!("Version {}", env!("CARGO_PKG_VERSION"))),
                     ),
             )
+            // Something wrong: a filled-in GitHub issue, read before it's sent.
+            .child(
+                div().flex().child(
+                    super::button::Button::secondary("about-report", "Report a problem")
+                        .with_icon("icons/bug.svg")
+                        .on_click(|_, window, cx| {
+                            window.dispatch_action(Box::new(super::ReportProblem), cx)
+                        }),
+                ),
+            )
             .child(self.engine_card(cli, engine, t))
             .child(row(
                 "Config folder",

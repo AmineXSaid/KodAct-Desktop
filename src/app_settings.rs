@@ -201,6 +201,9 @@ pub struct WindowState {
     pub auto_update: bool,
     /// An update handed to the setup: the next launch says how it went.
     pub pending_update: Option<crate::update::Pending>,
+    /// The stamp of the last crash the crash card asked about, so it asks
+    /// once per crash (`report.rs`).
+    pub crash_seen: Option<String>,
 }
 
 impl Default for WindowState {
@@ -216,6 +219,7 @@ impl Default for WindowState {
             close_to_tray: true,
             auto_update: true,
             pending_update: None,
+            crash_seen: None,
         }
     }
 }

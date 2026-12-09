@@ -113,6 +113,8 @@ pub mod starters;
 pub mod status_bar;
 pub mod tasks;
 pub mod update_card;
+pub mod crash_card;
+pub mod report;
 pub mod terminal;
 pub mod terminal_dock;
 pub mod text_editor;
@@ -164,6 +166,7 @@ gpui::actions!(
         ToggleBrowser,
         CheckForUpdates,
         RestartToUpdate,
+        ReportProblem,
         SetUpDocumentTools,
         InstallLibreOffice,
         OpenRemoteMenu,

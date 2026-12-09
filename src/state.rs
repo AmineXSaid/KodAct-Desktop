@@ -2343,6 +2343,14 @@ pub struct AppState {
     pub update_news: Option<crate::update::News>,
     /// An update handed to the setup, kept across the restart.
     pub pending_update: Option<crate::update::Pending>,
+    /// The Report a problem window is open (`ui/report.rs`).
+    pub report_open: bool,
+    /// The last crash, read once at launch; the report offers it.
+    pub last_crash: Option<crate::report::Crash>,
+    /// The crash card is up: KodAct closed unexpectedly last time.
+    pub crash_card: bool,
+    /// The stamp of the last crash the card asked about (window.json).
+    pub crash_seen: Option<String>,
     /// KodAct CLI's nudges and reasoning carry-over, as settings.json has
     /// them (Settings > General, `behaviour.rs`).
     pub behaviour: Vec<(&'static str, bool)>,
@@ -2972,6 +2980,10 @@ impl AppState {
             update_card: false,
             update_news: None,
             pending_update: crate::app_settings::load_window().pending_update,
+            report_open: false,
+            last_crash: None,
+            crash_card: false,
+            crash_seen: crate::app_settings::load_window().crash_seen,
             behaviour: crate::behaviour::load(),
             behaviour_version: 0,
             browser: crate::browser::enabled(),
@@ -4116,6 +4128,42 @@ impl AppState {
             self.turn_started.insert(chat, std::time::Instant::now());
             self.goal_waiting.insert(chat);
         }
+    }
+
+    /// Read the crash log once, off the main thread; a crash not asked
+    /// about before brings up the crash card.
+    pub fn look_for_crash(&mut self, cx: &mut Context<Self>) {
+        let read = cx
+            .background_executor()
+            .spawn(async { crate::report::read_last_crash() });
+        cx.spawn(async move |this, cx| {
+            let crash = read.await;
+            let _ = this.update(cx, |s, cx| {
+                s.crash_card = crash
+                    .as_ref()
+                    .is_some_and(|c| s.crash_seen.as_deref() != Some(c.stamp.as_str()));
+                s.last_crash = crash;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Open Report a problem; a crash card still up counts as answered.
+    pub fn open_report(&mut self, cx: &mut Context<Self>) {
+        if self.crash_card {
+            self.crash_answered(cx);
+        }
+        self.report_open = true;
+        cx.notify();
+    }
+
+    /// The crash card was answered: it doesn't ask about this crash again.
+    pub fn crash_answered(&mut self, cx: &mut Context<Self>) {
+        self.crash_card = false;
+        self.crash_seen = self.last_crash.as_ref().map(|c| c.stamp.clone());
+        self.save_window();
+        cx.notify();
     }
 
     /// How many chats have a reply running.
@@ -15002,6 +15050,7 @@ impl AppState {
             close_to_tray: self.close_to_tray,
             auto_update: self.auto_update,
             pending_update: self.pending_update.clone(),
+            crash_seen: self.crash_seen.clone(),
         });
     }
 

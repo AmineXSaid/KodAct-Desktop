@@ -7,7 +7,8 @@
 //! - failed: the setup couldn't install; you're still on this version, and
 //!   it tries again later.
 //!
-//! It never takes focus or covers the chat's middle: it rises once, and
+//! The workspace stacks it with the crash card (`crash_card.rs`) in that
+//! corner. It never takes focus or covers the chat's middle: it rises once, and
 //! Later (or ×) puts it away. A ready update stays one click away in the
 //! status bar, which brings the card back.
 
@@ -245,18 +246,11 @@ pub fn render(t: &Theme, state: &Entity<AppState>, cx: &App) -> Option<AnyElemen
         .child(actions),
         );
 
-    Some(
-        div()
-            .absolute()
-            .bottom(t.size.statusbar + t.space.md)
-            .right(t.space.lg)
-            .child(super::motion::notice(card, &format!("update-card-in-{key}"), false, t))
-            .into_any_element(),
-    )
+    Some(super::motion::notice(card, &format!("update-card-in-{key}"), false, t))
 }
 
 /// The card's mark: its glyph on a wash of its colour, a control's corners.
-fn mark(path: &'static str, tint: Hsla, wash: Hsla, t: &Theme) -> impl IntoElement {
+pub(super) fn mark(path: &'static str, tint: Hsla, wash: Hsla, t: &Theme) -> impl IntoElement {
     div()
         .flex_none()
         .size(t.size.control)

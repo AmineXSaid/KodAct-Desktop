@@ -53,6 +53,7 @@ pub struct Workspace {
     find: Entity<FindBar>,
     browser: Entity<super::browser_view::BrowserView>,
     confirm: Entity<ConfirmWindow>,
+    report: Entity<super::report::ReportWindow>,
     attachment_editor: Entity<super::attachment_editor::AttachmentEditor>,
     /// SSH's password and passphrase prompts.
     askpass: Entity<super::askpass::AskpassDialog>,
@@ -129,6 +130,7 @@ impl Workspace {
         let find = cx.new(|cx| FindBar::new(state.clone(), window, cx));
         let browser = cx.new(|cx| super::browser_view::BrowserView::new(state.clone(), window, cx));
         let confirm = cx.new(|cx| ConfirmWindow::new(state.clone(), window, cx));
+        let report = cx.new(|cx| super::report::ReportWindow::new(state.clone(), window, cx));
         let attachment_editor =
             cx.new(|cx| super::attachment_editor::AttachmentEditor::new(state.clone(), window, cx));
         let askpass = cx.new(|cx| super::askpass::AskpassDialog::new(state.clone(), window, cx));
@@ -175,6 +177,7 @@ impl Workspace {
             find,
             browser,
             confirm,
+            report,
             attachment_editor,
             askpass,
             doc_comments,
@@ -240,6 +243,7 @@ impl Workspace {
         // A new KodAct, looked for now and then (`update.rs`); one that is
         // ready when you quit installs then, whichever way you quit.
         state.update(cx, |s, cx| s.watch_updates(cx));
+        state.update(cx, |s, cx| s.look_for_crash(cx));
         cx.on_app_quit(|w: &mut Self, cx| {
             w.state.update(cx, |s, _| s.install_on_quit());
             async {}
@@ -2078,6 +2082,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &RestartToUpdate, _, cx| {
                 this.state.update(cx, |s, cx| s.restart_to_update(false, cx))
             }))
+            .on_action(cx.listener(|this, _: &ReportProblem, _, cx| {
+                this.state.update(cx, |s, cx| s.open_report(cx))
+            }))
             .on_action(cx.listener(|this, _: &SetUpDocumentTools, _, cx| {
                 this.state.update(cx, |s, cx| s.set_up_doc_tools(cx))
             }))
@@ -2715,7 +2722,20 @@ impl Render for Workspace {
             .children(self.chat_menu(chat_f, window, cx))
             .children(self.title_menu(title_f, window, cx))
             // Under the confirm's scrim, which it can raise.
-            .children(super::update_card::render(&t, &self.state, cx))
+            // The corner cards: a crash last time, an update.
+            .child(
+                div()
+                    .absolute()
+                    .bottom(t.size.statusbar + t.space.md)
+                    .right(t.space.lg)
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .gap(t.space.md)
+                    .children(super::crash_card::render(&t, &self.state, cx))
+                    .children(super::update_card::render(&t, &self.state, cx)),
+            )
+            .child(self.report.clone())
             .child(self.confirm.clone())
             .child(self.attachment_editor.clone())
             .child(self.askpass.clone())

@@ -330,6 +330,12 @@ impl CommandPalette {
                 ),
             },
             act(
+                "Report a problem",
+                "icons/bug.svg",
+                None,
+                Box::new(ReportProblem),
+            ),
+            act(
                 "Set up the document tools (Word, Excel, PowerPoint, PDF)",
                 "icons/file-text.svg",
                 None,

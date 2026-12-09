@@ -51,6 +51,7 @@ mod modes;
 mod names;
 mod notify;
 mod update;
+mod report;
 mod office;
 mod office_edit;
 mod office_render;
