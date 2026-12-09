@@ -6,13 +6,17 @@
 //! Once the ask is answered, here or anywhere, its notification is taken
 //! back. Settings > General turns it off.
 //!
+//! A permission carries Allow and Deny, and a question with a few choices a
+//! button for each, so it can be answered from the notification without
+//! bringing KodAct forward (`actions`, `parse_action`).
+//!
 //! This module decides what to say and when; `ui/workspace.rs` posts it.
 
 use std::collections::HashSet;
 
-use gpui::{SharedString, SystemNotification};
+use gpui::{SharedString, SystemNotification, SystemNotificationAction};
 
-use crate::state::{AskKind, InboxAsk};
+use crate::state::{AskAnswer, AskKind, InboxAsk};
 
 /// The process's identity for Windows (its AppUserModelID): toasts carry
 /// KodAct's name and icon, and the taskbar groups its windows.
@@ -85,7 +89,42 @@ pub fn notification(a: &InboxAsk) -> SystemNotification {
         tag: tag(key(a)).into(),
         title: clip(&title, 80).into(),
         body: SharedString::from(body),
-        actions: vec![],
+        actions: actions(&a.kind),
+    }
+}
+
+/// The most choices a notification offers as buttons: Windows shows five at
+/// most and a narrow toast wraps past three. More, and it opens the chat.
+const MOST_CHOICES: usize = 3;
+
+/// The buttons an ask's notification carries: Allow and Deny for a
+/// permission (Allow once, as the inbox: never "always" from a toast), one
+/// per choice for a short question, none for what only the chat can answer.
+pub fn actions(kind: &AskKind) -> Vec<SystemNotificationAction> {
+    let button = |id: String, label: String| SystemNotificationAction {
+        id: id.into(),
+        label: label.into(),
+    };
+    match kind {
+        AskKind::Permission => vec![
+            button("allow".into(), "Allow".into()),
+            button("deny".into(), "Deny".into()),
+        ],
+        AskKind::Choice(options) if (1..=MOST_CHOICES).contains(&options.len()) => options
+            .iter()
+            .enumerate()
+            .map(|(i, o)| button(format!("pick-{i}"), clip(o, 28)))
+            .collect(),
+        AskKind::Choice(_) | AskKind::Open => vec![],
+    }
+}
+
+/// The answer a pressed button gives; None for the body (open the chat).
+pub fn parse_action(id: &str) -> Option<AskAnswer> {
+    match id {
+        "allow" => Some(AskAnswer::Allow),
+        "deny" => Some(AskAnswer::Deny),
+        _ => id.strip_prefix("pick-")?.parse().ok().map(AskAnswer::Pick),
     }
 }
 
@@ -156,6 +195,30 @@ mod tests {
         assert_eq!(q.title.as_ref(), "\u{270B} Release checklist has a question");
         let long = InboxAsk { text: "x ".repeat(200).into(), code: None, ..ask(1, 1, AskKind::Open) };
         assert!(notification(&long).body.chars().count() <= 140);
+    }
+
+    #[test]
+    fn a_permission_and_a_short_question_answer_from_the_notification() {
+        let allow_deny: Vec<_> = actions(&AskKind::Permission)
+            .into_iter()
+            .map(|a| (a.id.to_string(), a.label.to_string()))
+            .collect();
+        assert_eq!(
+            allow_deny,
+            [("allow".into(), "Allow".into()), ("deny".into(), "Deny".into())]
+        );
+        let two = actions(&AskKind::Choice(vec!["Embed fonts".into(), "Substitute".into()]));
+        assert_eq!(two.len(), 2);
+        assert_eq!((two[1].id.as_ref(), two[1].label.as_ref()), ("pick-1", "Substitute"));
+        // Too many choices for a toast, or more than one question: open it.
+        assert!(actions(&AskKind::Choice(vec!["a".into(); 4])).is_empty());
+        assert!(actions(&AskKind::Open).is_empty());
+        for a in actions(&AskKind::Permission).iter().chain(&two) {
+            assert!(parse_action(&a.id).is_some(), "{}", a.id);
+        }
+        assert_eq!(parse_action("pick-1"), Some(AskAnswer::Pick(1)));
+        assert_eq!(parse_action("pick-x"), None);
+        assert_eq!(parse_action(""), None);
     }
 
     #[test]

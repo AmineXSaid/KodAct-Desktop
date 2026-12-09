@@ -241,12 +241,30 @@ impl Workspace {
         let handle = window.window_handle();
         let st = state.clone();
         cx.on_system_notification_response(move |r, cx| {
-            let chat = crate::notify::parse_tag(&r.tag).map(|k| k.0);
+            let key = crate::notify::parse_tag(&r.tag);
             let st = st.clone();
+            // A button: answer in place, KodAct stays where it is. Only the
+            // very ask the notification was for, and only while it waits:
+            // a stale toast never answers a newer ask.
+            let answer = r.action_id.as_deref().and_then(crate::notify::parse_action);
+            if let (Some(k), Some(answer)) = (key, answer) {
+                let answered = st.update(cx, |s, cx| {
+                    let waiting = s.waiting_asks();
+                    let Some(at) = waiting.iter().position(|a| crate::notify::key(a) == k) else {
+                        return false;
+                    };
+                    s.answer_ask(waiting[at].clone(), at, answer, cx);
+                    true
+                });
+                if answered {
+                    return;
+                }
+            }
+            // The body, or an ask already gone: bring KodAct forward on it.
             let _ = handle.update(cx, move |_, window, cx| {
                 crate::tray::show(window);
                 window.activate_window();
-                if let Some(chat) = chat {
+                if let Some((chat, _, _)) = key {
                     st.update(cx, |s, cx| s.open_chat(chat, cx));
                 }
             });
