@@ -237,6 +237,14 @@ impl Workspace {
             }
         })
         .detach();
+        // A new KodAct, looked for now and then (`update.rs`); one that is
+        // ready when you quit installs then, whichever way you quit.
+        state.update(cx, |s, cx| s.watch_updates(cx));
+        cx.on_app_quit(|w: &mut Self, cx| {
+            w.state.update(cx, |s, _| s.install_on_quit());
+            async {}
+        })
+        .detach();
         // A notification clicked: KodAct in front, on the chat that asked.
         let handle = window.window_handle();
         let st = state.clone();
@@ -2064,6 +2072,12 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ToggleBrowser, _, cx| {
                 this.state.update(cx, |s, cx| s.toggle_browser(cx))
             }))
+            .on_action(cx.listener(|this, _: &CheckForUpdates, _, cx| {
+                this.state.update(cx, |s, cx| s.check_for_update(true, cx))
+            }))
+            .on_action(cx.listener(|this, _: &RestartToUpdate, _, cx| {
+                this.state.update(cx, |s, cx| s.restart_to_update(false, cx))
+            }))
             .on_action(cx.listener(|this, _: &SetUpDocumentTools, _, cx| {
                 this.state.update(cx, |s, cx| s.set_up_doc_tools(cx))
             }))
@@ -2700,6 +2714,8 @@ impl Render for Workspace {
             }))
             .children(self.chat_menu(chat_f, window, cx))
             .children(self.title_menu(title_f, window, cx))
+            // Under the confirm's scrim, which it can raise.
+            .children(super::update_card::render(&t, &self.state, cx))
             .child(self.confirm.clone())
             .child(self.attachment_editor.clone())
             .child(self.askpass.clone())

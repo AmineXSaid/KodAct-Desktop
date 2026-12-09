@@ -56,6 +56,11 @@ fn in_use(file: &Path) -> bool {
     file.exists() && std::fs::OpenOptions::new().append(true).open(file).is_err()
 }
 
+/// Whether KodAct, or a chat's KodAct CLI, still holds its files in `dir`.
+pub fn busy(dir: &Path) -> bool {
+    in_use(&dir.join("KodAct.exe")) || in_use(&dir.join("bin").join("kodact.exe"))
+}
+
 pub const RUNNING: &str =
     "KodAct is open. Close it (and any kodact running in a terminal), then try again.";
 

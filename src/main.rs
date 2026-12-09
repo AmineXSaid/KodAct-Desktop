@@ -50,6 +50,7 @@ mod md_blocks;
 mod modes;
 mod names;
 mod notify;
+mod update;
 mod office;
 mod office_edit;
 mod office_render;

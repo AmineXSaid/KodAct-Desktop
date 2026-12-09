@@ -315,6 +315,20 @@ impl CommandPalette {
                 None,
                 Box::new(ToggleBrowser),
             ),
+            match &s.update {
+                crate::update::Status::Ready { release, .. } => act(
+                    &format!("Restart to update to KodAct {}", release.version),
+                    "icons/refresh-cw.svg",
+                    None,
+                    Box::new(RestartToUpdate),
+                ),
+                _ => act(
+                    "Check for updates",
+                    "icons/refresh-cw.svg",
+                    None,
+                    Box::new(CheckForUpdates),
+                ),
+            },
             act(
                 "Set up the document tools (Word, Excel, PowerPoint, PDF)",
                 "icons/file-text.svg",

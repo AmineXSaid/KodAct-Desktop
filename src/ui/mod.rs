@@ -112,6 +112,7 @@ pub mod source_view;
 pub mod starters;
 pub mod status_bar;
 pub mod tasks;
+pub mod update_card;
 pub mod terminal;
 pub mod terminal_dock;
 pub mod text_editor;
@@ -161,6 +162,8 @@ gpui::actions!(
         ToggleCommandPalette,
         ToggleTheme,
         ToggleBrowser,
+        CheckForUpdates,
+        RestartToUpdate,
         SetUpDocumentTools,
         InstallLibreOffice,
         OpenRemoteMenu,

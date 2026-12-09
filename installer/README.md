@@ -40,3 +40,24 @@ Needs `rustup target add x86_64-pc-windows-gnu`, `gcc-mingw-w64-x86-64`,
 cached). `KODACT_DIR` points at a KodAct CLI checkout (default `../kodact`; its `main`
 has the mid-turn steering protocol the app uses); the script stops on a
 checkout without it.
+
+## Updates (free: GitHub Releases, no server)
+
+Installed KodActs update themselves (`src/update.rs`). Each GitHub release carries the
+setup, `latest.json` (version, notes, the setup's address, size and SHA-256) and
+`latest.json.sig`, an Ed25519 signature by the release key. KodAct checks a little after
+launch and every six hours, downloads a newer setup in the background, and installs it
+only if the signature matches the key it was built with and the download matches the
+checksum. It installs when you press Restart, or when you quit; the setup runs as
+`KodAct-Setup.exe --update --dir <folder> --wait <pid> [--no-launch]`, keeps the choices
+made at install, and reopens KodAct (not after a quit). The next launch says how it went.
+
+Once, on your own computer:
+
+    cargo run --bin kodact-release -- keygen      # private key: ~/.kodact/release-key
+    git add assets/update_key.hex && git commit   # its public half, built into the app
+
+Back up `~/.kodact/release-key` and never commit it: lose it and installed KodActs can't
+take your updates; leak it and someone else could sign one. Then, for each release, bump
+`version` in Cargo.toml and run `scripts/release.sh "What changed"` (needs `gh` signed in).
+A build with an empty `assets/update_key.hex` never checks for updates.

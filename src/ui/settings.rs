@@ -1006,7 +1006,7 @@ impl Settings {
         let mut outside = vec![Self::row(
             t,
             "Notify me when a chat needs me",
-            Some("When a chat asks for permission or a choice while KodAct isn't in front, a notification says so and the taskbar button flashes. Click it to open the chat."),
+            Some("When a chat asks for permission or a choice while KodAct isn't in front, a notification says so and the taskbar button flashes. Answer from its buttons, or click it to open the chat."),
             notify_row.into_any_element(),
             false,
         )];
@@ -1019,7 +1019,60 @@ impl Settings {
                 false,
             ));
         }
-        let groups: [(&str, Vec<AnyElement>); 7] = [
+        // Updates (`update.rs`): the switch, then where it stands and the
+        // one thing to do (Check now, or Restart when one is ready).
+        let state = self.state.clone();
+        let auto_row = super::button::Switch::new("auto-update", s.auto_update, "Check for updates")
+            .on_toggle(move |on, _, cx| {
+                state.update(cx, |s, cx| {
+                    s.auto_update = on;
+                    s.save_window();
+                    if on {
+                        s.check_for_update(false, cx);
+                    }
+                    cx.notify();
+                })
+            });
+        let current = crate::update::CURRENT;
+        let (where_, ready) = match &s.update {
+            crate::update::Status::Checking => (format!("KodAct {current}. Checking…"), false),
+            crate::update::Status::UpToDate => (format!("KodAct {current}, the newest."), false),
+            crate::update::Status::Downloading(v) => (format!("KodAct {current}. Downloading {v}…"), false),
+            crate::update::Status::Ready { release, .. } => (
+                if release.notes.trim().is_empty() {
+                    format!("KodAct {} is ready to install.", release.version)
+                } else {
+                    format!("KodAct {} is ready to install: {}", release.version, release.notes.trim())
+                },
+                true,
+            ),
+            crate::update::Status::Failed(e) => (format!("KodAct {current}. The last check didn't work: {e}."), false),
+            crate::update::Status::Idle => (format!("KodAct {current}."), false),
+            crate::update::Status::Applying => ("Installing the update as KodAct closes…".to_string(), false),
+        };
+        let now_button = if ready {
+            super::button::Button::primary("update-now", "Restart to update")
+                .with_icon("icons/refresh-cw.svg")
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(super::RestartToUpdate), cx))
+        } else {
+            super::button::Button::secondary("update-now", "Check now")
+                .loading(matches!(
+                    s.update,
+                    crate::update::Status::Checking | crate::update::Status::Downloading(_)
+                ))
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(super::CheckForUpdates), cx))
+        };
+        let updates = vec![
+            Self::row(
+                t,
+                "Check for updates",
+                Some("Every few hours KodAct looks for a new version on GitHub, downloads it in the background and checks it is KodAct's own. It installs when you restart or quit, never in the middle of your work."),
+                auto_row.into_any_element(),
+                false,
+            ),
+            Self::row(t, "Version", Some(&where_), now_button.into_any_element(), false),
+        ];
+        let groups: [(&str, Vec<AnyElement>); 8] = [
             (
                 "You",
                 vec![
@@ -1051,6 +1104,7 @@ impl Settings {
                 )],
             ),
             ("While you're away", outside),
+            ("Updates", updates),
             (
                 "Safety",
                 vec![

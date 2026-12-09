@@ -58,6 +58,10 @@ impl ConfirmWindow {
                 s.confirm = None;
                 cx.notify();
             }),
+            Some(Confirm::RestartToUpdate) => self.state.update(cx, |s, cx| {
+                s.confirm = None;
+                s.restart_to_update(true, cx);
+            }),
             None => {}
         }
         window.dispatch_action(Box::new(super::FocusComposer), cx);
@@ -134,6 +138,21 @@ impl Render for ConfirmWindow {
                 "Revert",
                 )
             }
+            Confirm::RestartToUpdate => {
+                let working = s.working_chats();
+                (
+                    "Restart to update?",
+                    format!(
+                        "{working} {} finished: {} will stop",
+                        if working == 1 { "chat hasn't" } else { "chats haven't" },
+                        if working == 1 { "its reply" } else { "their replies" }
+                    )
+                    .into(),
+                    "KodAct closes, installs the new version and opens again. Your chats stay; a reply that was running stops where it is, and Continue picks it up.",
+                    vec![],
+                    "Restart and update",
+                )
+            }
             Confirm::Bypass => (
                 "Allow Bypass permissions?",
                 "KodAct runs every tool without asking you first".into(),
@@ -144,6 +163,7 @@ impl Render for ConfirmWindow {
         };
         let action_icon = match asked {
             Confirm::Bypass => "icons/triangle-alert.svg",
+            Confirm::RestartToUpdate => "icons/refresh-cw.svg",
             _ => "icons/trash.svg",
         };
         let mut list = div()
@@ -238,7 +258,12 @@ impl Render for ConfirmWindow {
                                     this.cancel(window, cx)
                                 }))
                                 .into_any_element(),
-                            super::button::Button::danger("confirm-delete", action)
+                            // Restarting stops work but loses nothing: not red.
+                            if asked == Confirm::RestartToUpdate {
+                                super::button::Button::primary("confirm-delete", action)
+                            } else {
+                                super::button::Button::danger("confirm-delete", action)
+                            }
                                 .with_icon(action_icon)
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.confirm(window, cx)

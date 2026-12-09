@@ -61,7 +61,7 @@ pub fn render(
         .bg(t.extra.chrome)
         .text_size(t.text.caption)
         .text_color(t.colors.text_muted)
-        .child(super::remote_menu::indicator(s, state, t))
+        .child(super::remote_menu::indicator(s, state.clone(), t))
         .when(!s.branch.is_empty(), |d| {
             d.child(
                 div()
@@ -79,6 +79,37 @@ pub fn render(
             )
         })
         .child(div().flex_1())
+        // A downloaded update (`update.rs`): one quiet place that says so,
+        // and one press installs it. Nothing shows while it checks or downloads.
+        .children(match &s.update {
+            crate::update::Status::Ready { release, .. } => Some(
+                div()
+                    .id("status-update")
+                    .h(t.size.statusbar - px(4.))
+                    .px(t.space.sm)
+                    .flex()
+                    .items_center()
+                    .gap(t.space.xs + px(2.))
+                    .rounded(t.radius.small)
+                    .cursor_pointer()
+                    .text_color(t.colors.primary)
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .hover(move |d| d.bg(hover))
+                    .child(icon("icons/refresh-cw.svg", t.size.icon_xs, t.colors.primary))
+                    .child(format!("KodAct {} is ready", release.version))
+                    // The card again: what's new, and Restart or Later.
+                    .on_click({
+                        let st = state.clone();
+                        move |_, _, cx| {
+                            st.update(cx, |s, cx| {
+                                s.update_card = !s.update_card;
+                                cx.notify();
+                            })
+                        }
+                    }),
+            ),
+            _ => None,
+        })
         .children(endpoint)
         .child(
             div()

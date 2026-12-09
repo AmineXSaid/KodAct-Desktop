@@ -4,6 +4,10 @@
 //!
 //!   KodAct-Setup.exe                 the window
 //!   KodAct-Setup.exe /S              installs everything, silently
+//!   KodAct-Setup.exe --update --dir <folder> [--wait <pid>] [--no-launch]
+//!                                    KodAct updating itself (`src/update.rs`): waits for it to
+//!                                    close, installs over <folder> keeping your choices, opens it
+//!                                    (not with --no-launch: you quit, and it installed meanwhile)
 //!   Uninstall.exe --uninstall [/S]   removes KodAct
 //!
 //! Off Windows, or run without a payload, it is a preview: the screens with an install played
@@ -69,10 +73,57 @@ fn main() {
         Mode::Preview
     };
 
+    if has("--update") && mode == Mode::Install {
+        let Some(dir) = value("--dir").map(PathBuf::from) else {
+            eprintln!("--update needs --dir");
+            std::process::exit(2);
+        };
+        let pid = value("--wait").and_then(|p| p.parse().ok());
+        std::process::exit(run_update(&exe, &dir, pid, !has("--no-launch")));
+    }
     if silent {
         std::process::exit(run_silent(&mode, &exe));
     }
     ui::run(mode, exe);
+}
+
+/// `--update`: no window. Waits (a minute at most) for KodAct and its chats to let go of
+/// their files, installs over `dir` with the choices made the first time (what is there
+/// stays; nothing new is added: no PATH entry, shortcut or pin you turned down), then opens
+/// KodAct again (unless `reopen` is off: you quit), whether it worked or not. What went wrong is left in
+/// `%TEMP%\KodAct-update.log`.
+fn run_update(exe: &std::path::Path, dir: &std::path::Path, pid: Option<u32>, reopen: bool) -> i32 {
+    let started = std::time::Instant::now();
+    while work::busy(dir) && started.elapsed() < std::time::Duration::from_secs(60) {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    let has_office = payload::Payload::open(exe)
+        .is_ok_and(|p| p.manifest.sizes.contains_key("libreoffice"));
+    let c = work::Choices {
+        dir: dir.to_path_buf(),
+        libreoffice: has_office && dir.join("libreoffice").exists(),
+        path: false,
+        nudges: false,
+        desktop: false,
+        taskbar: false,
+    };
+    let failed = std::cell::RefCell::new(None);
+    work::install(exe, &c, |r| {
+        if let work::Report::Failed(e) = r {
+            *failed.borrow_mut() = Some(e);
+        }
+    });
+    let failed = failed.into_inner();
+    if let Some(e) = &failed {
+        let _ = std::fs::write(
+            std::env::temp_dir().join("KodAct-update.log"),
+            format!("Updating KodAct (waited for process {pid:?}) failed: {e}\n"),
+        );
+    }
+    if reopen {
+        system::launch(dir);
+    }
+    i32::from(failed.is_some())
 }
 
 /// `/S`: every option on, no window; 0 when it worked.

@@ -2114,6 +2114,8 @@ pub enum Confirm {
     },
     /// Allow Bypass permissions (it runs every tool without asking)?
     Bypass,
+    /// Restart to update while chats are still working (they stop)?
+    RestartToUpdate,
 }
 
 /// A command `/` offers, and the group it is listed under.
@@ -2330,6 +2332,17 @@ pub struct AppState {
     pub notify_needs_you: bool,
     /// Closing the window hides it in the tray (`tray.rs`); Settings > General.
     pub close_to_tray: bool,
+    /// Look for a new KodAct now and then (`update.rs`); Settings > General.
+    pub auto_update: bool,
+    /// Where an update stands: checking, downloading, ready to restart.
+    pub update: crate::update::Status,
+    /// The update card (`update_card.rs`) is up: it rises once when an
+    /// update is ready; Later puts it away, the status bar brings it back.
+    pub update_card: bool,
+    /// How the last update went, said once by the card after it.
+    pub update_news: Option<crate::update::News>,
+    /// An update handed to the setup, kept across the restart.
+    pub pending_update: Option<crate::update::Pending>,
     /// KodAct CLI's nudges and reasoning carry-over, as settings.json has
     /// them (Settings > General, `behaviour.rs`).
     pub behaviour: Vec<(&'static str, bool)>,
@@ -2954,6 +2967,11 @@ impl AppState {
             bypass_allowed: crate::app_settings::load_window().bypass_allowed,
             notify_needs_you: crate::app_settings::load_window().notify_needs_you,
             close_to_tray: crate::app_settings::load_window().close_to_tray,
+            auto_update: crate::app_settings::load_window().auto_update,
+            update: Default::default(),
+            update_card: false,
+            update_news: None,
+            pending_update: crate::app_settings::load_window().pending_update,
             behaviour: crate::behaviour::load(),
             behaviour_version: 0,
             browser: crate::browser::enabled(),
@@ -4098,6 +4116,11 @@ impl AppState {
             self.turn_started.insert(chat, std::time::Instant::now());
             self.goal_waiting.insert(chat);
         }
+    }
+
+    /// How many chats have a reply running.
+    pub fn working_chats(&self) -> usize {
+        self.replies.len()
     }
 
     pub fn busy(&self) -> bool {
@@ -14773,6 +14796,192 @@ impl AppState {
 
     /// Answer the SSH prompt on screen (None cancels it); the next one, if
     /// any, shows.
+    /// Look for a new KodAct (`update.rs`): read the signed latest.json, and
+    /// when it is newer, download its setup and check it, so Restart is all
+    /// that is left. `asked`: the person pressed Check now, so every outcome
+    /// is said; the periodic check stays quiet unless an update is ready.
+    pub fn check_for_update(&mut self, asked: bool, cx: &mut Context<Self>) {
+        use crate::update::Status;
+        if !crate::update::enabled() {
+            if asked {
+                self.show_toast(
+                    if cfg!(windows) {
+                        "This build of KodAct can't update itself: it was built without the release key."
+                    } else {
+                        "KodAct updates itself on Windows, where its setup installs it."
+                    },
+                    cx,
+                );
+            }
+            return;
+        }
+        match &self.update {
+            Status::Checking | Status::Downloading(_) => return,
+            Status::Ready { release, .. } => {
+                if asked {
+                    let v = release.version.clone();
+                    self.show_toast(format!("KodAct {v} is ready: restart to update."), cx);
+                }
+                return;
+            }
+            _ => {}
+        }
+        self.update = Status::Checking;
+        cx.notify();
+        let dir = std::env::temp_dir().join("KodAct-updates");
+        cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async { crate::update::check() })
+                .await;
+            let release = match found {
+                Ok(Some(r)) => r,
+                Ok(None) => {
+                    let _ = this.update(cx, |s, cx| {
+                        s.update = Status::UpToDate;
+                        if asked {
+                            s.show_toast(format!("KodAct {} is the newest.", crate::update::CURRENT), cx);
+                        }
+                        cx.notify();
+                    });
+                    return;
+                }
+                Err(e) => {
+                    let _ = this.update(cx, |s, cx| {
+                        if asked {
+                            s.show_toast(format!("Couldn't check for updates: {e}."), cx);
+                        }
+                        s.update = Status::Failed(e);
+                        cx.notify();
+                    });
+                    return;
+                }
+            };
+            let version = release.version.clone();
+            let _ = this.update(cx, |s, cx| {
+                s.update = Status::Downloading(version);
+                cx.notify();
+            });
+            let wanted = release.clone();
+            let got = cx
+                .background_executor()
+                .spawn(async move { crate::update::download(&wanted, &dir, |_| ()) })
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                s.update = match got {
+                    Ok(setup) => {
+                        // Ready: the card rises once, quietly, in a corner.
+                        s.update_card = true;
+                        Status::Ready { release, setup }
+                    }
+                    Err(e) => {
+                        if asked {
+                            s.show_toast(format!("Couldn't download the update: {e}."), cx);
+                        }
+                        Status::Failed(e)
+                    }
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Look for an update a little after launch, then every six hours, while
+    /// Settings > General > Check for updates is on.
+    pub fn watch_updates(&mut self, cx: &mut Context<Self>) {
+        // The launch after an update says how it went, once.
+        if let Some(p) = self.pending_update.take() {
+            let log = crate::update::failure_log();
+            let news = crate::update::news(&p, crate::update::CURRENT, std::fs::read_to_string(&log).ok());
+            let _ = std::fs::remove_file(log);
+            self.update_news = Some(news);
+            self.save_window();
+            cx.notify();
+        }
+        if !crate::update::enabled() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let mut wait = Duration::from_secs(20);
+            loop {
+                cx.background_executor().timer(wait).await;
+                wait = Duration::from_secs(6 * 60 * 60);
+                let alive = this.update(cx, |s, cx| {
+                    if s.auto_update {
+                        s.check_for_update(false, cx);
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// The record the next launch reads, for the update about to install.
+    fn pending_for_install(&self) -> Option<crate::update::Pending> {
+        match &self.update {
+            crate::update::Status::Ready { release, .. } => Some(crate::update::Pending {
+                version: release.version.clone(),
+                notes: release.notes.clone(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// KodAct is quitting with an update ready: hand it to the setup, which
+    /// installs once KodAct has closed and leaves it closed, so the next
+    /// launch is the new version. Every way of quitting comes here
+    /// (`Workspace::watch_outside`); Restart has already handed it over.
+    pub fn install_on_quit(&mut self) {
+        let crate::update::Status::Ready { setup, .. } = &self.update else {
+            return;
+        };
+        let pending = self.pending_for_install();
+        let setup = setup.clone();
+        // Each chat's KodAct CLI ends now: on Windows a child outlives its
+        // parent, and the setup can't replace bin\kodact.exe while one runs.
+        self.sessions.clear();
+        if crate::update::apply(&setup, false).is_ok() {
+            self.pending_update = pending;
+            self.update = crate::update::Status::Applying;
+            self.save_window();
+        }
+    }
+
+    /// Install the downloaded update: the setup waits for KodAct to close,
+    /// installs, and opens it again. While chats work, ask first (`force`
+    /// is the answer): restarting stops them.
+    pub fn restart_to_update(&mut self, force: bool, cx: &mut Context<Self>) {
+        let crate::update::Status::Ready { setup, .. } = &self.update else {
+            self.show_toast("No update is ready yet.", cx);
+            return;
+        };
+        if !force && !self.replies.is_empty() {
+            self.confirm = Some(Confirm::RestartToUpdate);
+            cx.notify();
+            return;
+        }
+        let pending = self.pending_for_install();
+        let setup = setup.clone();
+        self.sessions.clear();
+        match crate::update::apply(&setup, true) {
+            Ok(()) => {
+                self.pending_update = pending;
+                self.update = crate::update::Status::Applying;
+                self.save_window();
+                crate::tray::remove();
+                cx.quit();
+            }
+            Err(e) => {
+                self.update = crate::update::Status::Failed(e.clone());
+                self.show_toast(format!("Couldn't update: {e}."), cx);
+            }
+        }
+    }
+
     pub fn answer_askpass(&mut self, answer: Option<String>, cx: &mut Context<Self>) {
         if let Some(r) = self.askpass.pop_front() {
             let _ = r.reply.send(answer);
@@ -14791,6 +15000,8 @@ impl AppState {
             bypass_allowed: self.bypass_allowed,
             notify_needs_you: self.notify_needs_you,
             close_to_tray: self.close_to_tray,
+            auto_update: self.auto_update,
+            pending_update: self.pending_update.clone(),
         });
     }
 

@@ -197,6 +197,10 @@ pub struct WindowState {
     pub notify_needs_you: bool,
     /// Closing the window keeps KodAct running in the tray (Windows).
     pub close_to_tray: bool,
+    /// Look for a new KodAct now and then (`update.rs`); Settings > General.
+    pub auto_update: bool,
+    /// An update handed to the setup: the next launch says how it went.
+    pub pending_update: Option<crate::update::Pending>,
 }
 
 impl Default for WindowState {
@@ -210,6 +214,8 @@ impl Default for WindowState {
             bypass_allowed: false,
             notify_needs_you: true,
             close_to_tray: true,
+            auto_update: true,
+            pending_update: None,
         }
     }
 }

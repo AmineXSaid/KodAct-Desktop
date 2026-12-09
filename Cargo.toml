@@ -13,6 +13,12 @@ publish = false
 name = "kodact-setup"
 path = "installer/setup/main.rs"
 
+# The release tool (installer/release.rs): makes the update key once, then signs each
+# release's latest.json. Run on the publisher's computer by scripts/release.sh.
+[[bin]]
+name = "kodact-release"
+path = "installer/release.rs"
+
 [dependencies]
 # GPUI Kit (Apache-2.0) re-exports its pinned GPUI snapshot (`gpui-pre` 0.3.8)
 # and gpui-component. Aliased as `gpui`, as its README advises, so `use gpui::...`
