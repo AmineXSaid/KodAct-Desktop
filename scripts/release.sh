@@ -28,6 +28,7 @@ fi
 
 setup="$(installer/build.sh | tail -1)"
 cargo run --quiet --bin kodact-release -- sign "$setup" --version "$version" --notes "$notes" --out target/installer
+cargo run --quiet --bin kodact-release -- winget "$setup" --version "$version" --notes "$notes" --out target/installer/winget
 gh release create "v$version" "$setup" target/installer/latest.json target/installer/latest.json.sig \
   --title "KodAct $version" --notes "${notes:-KodAct $version}"
-echo "Released v$version."
+echo "Released v$version. To list it in winget: scripts/winget.sh"

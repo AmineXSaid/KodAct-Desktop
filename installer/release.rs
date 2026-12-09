@@ -12,6 +12,12 @@
 //!       target/installer), for the release's assets. --base is where the setup is
 //!       downloaded from (default this repository's releases, `<base>/v<X>/<setup>`). The app installs nothing whose
 //!       latest.json this key didn't sign (`src/update.rs`).
+//!
+//!   kodact-release winget <KodAct-Setup-X.exe> --version X [--notes <text>] [--out <dir>]
+//!                         [--base <url>]
+//!       Writes the release's winget manifests (version, installer, en-US locale) into
+//!       <dir>/manifests/k/KodAct/KodAct/X (default target/installer/winget), as the
+//!       microsoft/winget-pkgs repository lays them out; `scripts/winget.sh` submits them.
 
 use std::path::{Path, PathBuf};
 
@@ -42,7 +48,19 @@ fn main() {
             ),
             _ => Err("usage: kodact-release sign <setup.exe> --version X [--notes ...]".into()),
         },
-        _ => Err("usage: kodact-release keygen | sign <setup.exe> --version X".into()),
+        Some("winget") => match (args.get(1), value("--version")) {
+            (Some(setup), Some(version)) if !setup.starts_with("--") => winget(
+                Path::new(setup),
+                &version,
+                &value("--notes").unwrap_or_default(),
+                &value("--out")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| "target/installer/winget".into()),
+                &value("--base").unwrap_or_else(|| DOWNLOADS.into()),
+            ),
+            _ => Err("usage: kodact-release winget <setup.exe> --version X [--notes ...]".into()),
+        },
+        _ => Err("usage: kodact-release keygen | sign | winget <setup.exe> --version X".into()),
     };
     if let Err(e) = done {
         eprintln!("kodact-release: {e}");
@@ -134,4 +152,135 @@ fn sign(
     println!("{}", out.join("latest.json").display());
     println!("{}", out.join("latest.json.sig").display());
     Ok(())
+}
+
+/// winget's name for KodAct, and the Apps & features key the setup writes
+/// (`installer/setup/system.rs`), which is how winget sees it installed.
+const PACKAGE: &str = "KodAct.KodAct";
+const PRODUCT_CODE: &str = "KodAct";
+const MANIFEST_VERSION: &str = "1.9.0";
+/// The setup's exit code when KodAct is open (`installer/setup/main.rs`).
+const IN_USE_EXIT: i32 = 2;
+
+fn winget(setup: &Path, version: &str, notes: &str, out: &Path, base: &str) -> Result<(), String> {
+    let bytes = std::fs::read(setup).map_err(|e| format!("{}: {e}", setup.display()))?;
+    let name = setup.file_name().and_then(|n| n.to_str()).ok_or("the setup's name isn't text")?;
+    let version = version.trim_start_matches('v');
+    let url = format!("{}/v{version}/{name}", base.trim_end_matches('/'));
+    let sha = hex(ring::digest::digest(&ring::digest::SHA256, &bytes).as_ref()).to_uppercase();
+    let dir = out.join("manifests/k/KodAct/KodAct").join(version);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    for (file, text) in manifests(version, &url, &sha, notes) {
+        let path = dir.join(file);
+        std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        println!("{}", path.display());
+    }
+    Ok(())
+}
+
+/// The three files of one winget release: (file name, YAML).
+fn manifests(version: &str, url: &str, sha256: &str, notes: &str) -> Vec<(String, String)> {
+    let head = |kind: &str| {
+        format!(
+            "# yaml-language-server: $schema=https://aka.ms/winget-manifest.{kind}.{MANIFEST_VERSION}.schema.json\n\n\
+             PackageIdentifier: {PACKAGE}\nPackageVersion: {version}\n"
+        )
+    };
+    let tail = |kind: &str| format!("ManifestType: {kind}\nManifestVersion: {MANIFEST_VERSION}\n");
+    let repo = DOWNLOADS.trim_end_matches("/releases/download");
+    let notes = notes.trim();
+    let notes = if notes.is_empty() {
+        String::new()
+    } else {
+        // A block, so nothing in the notes can break the YAML.
+        let body: String = notes.lines().map(|l| format!("  {l}\n")).collect();
+        format!("ReleaseNotes: |-\n{body}")
+    };
+    vec![
+        (
+            format!("{PACKAGE}.yaml"),
+            format!(
+                "{}DefaultLocale: en-US\n{}",
+                head("version"),
+                tail("version")
+            ),
+        ),
+        (
+            format!("{PACKAGE}.installer.yaml"),
+            format!(
+                "{}InstallerType: exe
+Scope: user
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+InstallerSwitches:
+  Silent: /S
+  SilentWithProgress: /S
+ExpectedReturnCodes:
+- InstallerReturnCode: {IN_USE_EXIT}
+  ReturnResponse: packageInUse
+UpgradeBehavior: install
+Commands:
+- kodact
+ProductCode: {PRODUCT_CODE}
+AppsAndFeaturesEntries:
+- DisplayName: KodAct
+  Publisher: KodAct
+  DisplayVersion: {version}
+  ProductCode: {PRODUCT_CODE}
+Installers:
+- Architecture: x64
+  InstallerUrl: {url}
+  InstallerSha256: {sha256}
+{}",
+                head("installer"),
+                tail("installer")
+            ),
+        ),
+        (
+            format!("{PACKAGE}.locale.en-US.yaml"),
+            format!(
+                "{}PackageLocale: en-US
+Publisher: KodAct
+PublisherUrl: {repo}
+PublisherSupportUrl: {repo}/issues
+PackageName: KodAct
+PackageUrl: {repo}
+License: Proprietary
+ShortDescription: The desktop app for the KodAct coding agent.
+Description: KodAct runs coding agents in chats beside your project, with a terminal, documents and remote hosts (WSL, SSH, containers).
+Moniker: kodact
+Tags:
+- ai
+- coding-agent
+- developer-tools
+ReleaseNotesUrl: {repo}/releases/tag/v{version}
+{notes}{}",
+                head("defaultLocale"),
+                tail("defaultLocale")
+            ),
+        ),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn winget_manifests_name_the_release_and_hold_the_notes_safely() {
+        let m = manifests("0.2.0", "https://x/v0.2.0/KodAct-Setup-0.2.0.exe", "AB12", "Faster: \"quoted\"\n# not a comment");
+        assert_eq!(m.len(), 3);
+        assert_eq!(m[0].0, "KodAct.KodAct.yaml");
+        let installer = &m[1].1;
+        assert!(installer.contains("PackageVersion: 0.2.0\n"));
+        assert!(installer.contains("InstallerSha256: AB12\n"));
+        assert!(installer.contains("Silent: /S\n"));
+        assert!(installer.contains("ManifestType: installer\nManifestVersion: 1.9.0\n"));
+        let locale = &m[2].1;
+        assert!(locale.contains("ReleaseNotes: |-\n  Faster: \"quoted\"\n  # not a comment\n"));
+        assert!(locale.contains("releases/tag/v0.2.0"));
+        assert!(!manifests("1", "u", "s", "  ")[2].1.contains("ReleaseNotes:"));
+    }
 }

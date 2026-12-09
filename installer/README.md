@@ -41,6 +41,17 @@ cached). `KODACT_DIR` points at a KodAct CLI checkout (default `../kodact`; its 
 has the mid-turn steering protocol the app uses); the script stops on a
 checkout without it.
 
+## winget (free)
+
+Each release can be listed in winget, so people install and upgrade with
+`winget install KodAct.KodAct` / `winget upgrade KodAct.KodAct`. `scripts/release.sh` writes
+the release's manifests (`kodact-release winget`) into `target/installer/winget/`;
+`scripts/winget.sh` then opens a pull request with them on `microsoft/winget-pkgs` from a fork
+in your account. Microsoft's checks install and uninstall the setup silently (`/S`); a
+moderator merges it, usually within a few days. The first time, sign the CLA when its bot
+asks. winget knows KodAct is installed by its Apps & features entry (`ProductCode: KodAct`),
+and the setup exits 2 when KodAct is open, which winget reports as "close it first".
+
 ## Updates (free: GitHub Releases, no server)
 
 Installed KodActs update themselves (`src/update.rs`). Each GitHub release carries the

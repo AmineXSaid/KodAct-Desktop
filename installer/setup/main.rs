@@ -126,13 +126,15 @@ fn run_update(exe: &std::path::Path, dir: &std::path::Path, pid: Option<u32>, re
     i32::from(failed.is_some())
 }
 
-/// `/S`: every option on, no window; 0 when it worked.
+/// `/S`: every option on, no window; 0 when it worked, 2 when KodAct is open (winget
+/// reads that as "close it first"), 1 for any other failure.
 fn run_silent(mode: &Mode, exe: &std::path::Path) -> i32 {
-    let failed = std::cell::Cell::new(false);
+    // 1: it failed; 2: KodAct is open (winget says "close it first").
+    let failed = std::cell::Cell::new(0);
     let report = |r: work::Report| {
         if let work::Report::Failed(e) = r {
             eprintln!("{e}");
-            failed.set(true);
+            failed.set(if e == work::RUNNING { 2 } else { 1 });
         }
     };
     match mode {
@@ -158,5 +160,5 @@ fn run_silent(mode: &Mode, exe: &std::path::Path) -> i32 {
             return 1;
         }
     }
-    i32::from(failed.get())
+    failed.get()
 }
