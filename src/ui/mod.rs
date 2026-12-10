@@ -115,6 +115,7 @@ pub mod tasks;
 pub mod update_card;
 pub mod crash_card;
 pub mod report;
+pub mod announcer;
 pub mod terminal;
 pub mod terminal_dock;
 pub mod text_editor;

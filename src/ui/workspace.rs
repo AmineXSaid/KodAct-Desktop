@@ -54,6 +54,7 @@ pub struct Workspace {
     browser: Entity<super::browser_view::BrowserView>,
     confirm: Entity<ConfirmWindow>,
     report: Entity<super::report::ReportWindow>,
+    announcer: Entity<super::announcer::Announcer>,
     attachment_editor: Entity<super::attachment_editor::AttachmentEditor>,
     /// SSH's password and passphrase prompts.
     askpass: Entity<super::askpass::AskpassDialog>,
@@ -131,6 +132,7 @@ impl Workspace {
         let browser = cx.new(|cx| super::browser_view::BrowserView::new(state.clone(), window, cx));
         let confirm = cx.new(|cx| ConfirmWindow::new(state.clone(), window, cx));
         let report = cx.new(|cx| super::report::ReportWindow::new(state.clone(), window, cx));
+        let announcer = cx.new(|cx| super::announcer::Announcer::new(state.clone(), cx));
         let attachment_editor =
             cx.new(|cx| super::attachment_editor::AttachmentEditor::new(state.clone(), window, cx));
         let askpass = cx.new(|cx| super::askpass::AskpassDialog::new(state.clone(), window, cx));
@@ -178,6 +180,7 @@ impl Workspace {
             browser,
             confirm,
             report,
+            announcer,
             attachment_editor,
             askpass,
             doc_comments,
@@ -2755,6 +2758,7 @@ impl Render for Workspace {
                     .children(super::crash_card::render(&t, &self.state, cx))
                     .children(super::update_card::render(&t, &self.state, cx)),
             )
+            .child(self.announcer.clone())
             .child(self.report.clone())
             .child(self.confirm.clone())
             .child(self.attachment_editor.clone())

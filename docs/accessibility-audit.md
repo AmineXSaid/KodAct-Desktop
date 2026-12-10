@@ -57,6 +57,25 @@ Remove, Update…) say which item they act on ("Delete:
 /design-systems:audit-system"). Settings reads as a dialog, and its sections
 as a tab list with the open one selected.
 
+## Fourth pass: spoken alerts
+
+A polite live region (`src/ui/announcer.rs`, nothing on screen) speaks when
+something changes that you'd otherwise only see:
+
+| When | Said |
+| --- | --- |
+| A chat starts waiting for an answer or approval | "Needs you: {title}" |
+| A reply finishes in a chat you aren't looking at | "Reply finished: {title}" |
+| A reply finishes in the open chat | "Reply finished" |
+| A chat ends on an error | "Ended on an error: {title}" |
+| Any toast | its text |
+
+Launching says nothing; only changes are news. Each thing said is a new node,
+so the same words twice are read twice. Checked on Linux by listening on
+AT-SPI: sending a starter gave one `object:announcement` with "… needs you".
+On Windows AccessKit raises the matching UI Automation live-region event; that
+is not yet checked with Narrator or NVDA.
+
 ## Still to do, by priority
 
 1. ~~**Keyboard reach.**~~ Done in the second pass (above), except a chat
@@ -64,9 +83,7 @@ as a tab list with the open one selected.
    the chat's menu (right-click, or the command palette) has the same
    actions.
 2. ~~**The `theme::*_button` helpers.**~~ Done in the third pass (above).
-3. **Announcements (medium).** Nothing is said when a chat starts needing you
-   or a reply finishes while you're elsewhere in the app. The OS notification
-   covers the case where KodAct isn't in front.
+3. ~~**Announcements.**~~ Done in the fourth pass (above).
 4. **Long replies (medium).** A reply is read as one block. Moving through it
    by paragraph or heading needs each block to be its own node.
 5. **Text size (medium).** Documents zoom, but the interface doesn't follow
