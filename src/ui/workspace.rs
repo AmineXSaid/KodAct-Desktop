@@ -422,6 +422,7 @@ impl Workspace {
         let state = self.state.clone();
         let title = div()
             .id("chat-title")
+            .map(|d| super::button::reachable(d, &t))
             .role(gpui::accesskit::Role::Button)
             .aria_label(SharedString::from(format!("Chat: {}", c.title)))
             // Occludes the title bar's drag area (on Windows a click there
@@ -503,6 +504,7 @@ impl Workspace {
                 .id(id)
                 .role(gpui::accesskit::Role::Button)
                 .aria_label(tip)
+                .map(|d| super::button::reachable(d, &t))
                 .aria_expanded(on)
                 .occlude()
                 // No tooltip over its own open menu or pane.
@@ -558,6 +560,7 @@ impl Workspace {
                 < f32::from(t.size.title_commands) + side_w.max(40.) + 520.;
         let commands = div()
             .id("title-commands")
+            .map(|d| super::button::reachable(d, &t))
             .role(gpui::accesskit::Role::Button)
             .aria_label("Search commands, chats and models")
             .occlude()
@@ -647,6 +650,7 @@ impl Workspace {
                                     .child(
                                         div()
                                             .id("project")
+                                            .map(|d| super::button::reachable(d, &t))
                                             .role(gpui::accesskit::Role::ComboBox)
                                             .aria_label(SharedString::from(format!("Project: {}", s.project)))
                                             .aria_expanded(s.switcher_open)

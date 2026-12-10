@@ -35,12 +35,25 @@ buttons and New chat. These were missing:
 The chat view is pixel for pixel the same as before: the changes are only
 in the accessibility tree.
 
+## Second pass: the keyboard
+
+`ui::button::reachable` gives a hand-drawn control what `Button` has: a Tab
+stop, Enter or Space to press it, a 2px ring drawn inside it in the focus
+colour while the keyboard put it there (nothing moves), and a mouse press
+that leaves the focus where it was. Tab now goes in screen order through the
+title bar (project, needs you, search, panel toggles), the sidebar (New chat,
+the nav, every group header and chat, Account, Settings), the composer (attach,
+mode, project, design, reasoning, model, Send or Stop), the starters, the
+buttons under a reply, and the status bar (where chats run, the terminal, a
+ready update). Checked in light and dark: Enter on the model picker opens it,
+and a mouse click on a chat opens it with no ring left behind.
+
 ## Still to do, by priority
 
-1. **Keyboard reach (high).** Sidebar chats, title bar buttons and status bar
-   items have no Tab stop, so a keyboard user reaches them only through the
-   command palette (Ctrl+K) and shortcuts. They need `tab_index` and a visible
-   focus ring like `Button`'s.
+1. ~~**Keyboard reach.**~~ Done in the second pass (above), except a chat
+   row's Pin and More buttons. Those show only on hover, so Tab skips them;
+   the chat's menu (right-click, or the command palette) has the same
+   actions.
 2. **The `theme::*_button` helpers (high).** About 100 buttons, mostly in
    Settings and the editors, are drawn by these helpers without a role. Moving
    them to `ui::button::Button` gives them a role, a name and a focus ring.

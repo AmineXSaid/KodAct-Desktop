@@ -262,6 +262,7 @@ fn action_button(
         .id(id)
         .role(gpui::accesskit::Role::Button)
         .aria_label(tip)
+        .map(|d| super::button::reachable(d, t))
         .size(t.size.hit_sm)
         .flex()
         .items_center()

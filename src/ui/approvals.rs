@@ -57,6 +57,7 @@ pub fn render(
         let hover = t.extra.waits.opacity(0.22);
         div()
             .id("approvals")
+            .map(|d| super::button::reachable(d, &t))
             .role(gpui::accesskit::Role::Button)
             .aria_label(SharedString::from(format!("{n} {} you", if n == 1 { "chat needs" } else { "chats need" })))
             // Occludes the title bar's drag area (see workspace.rs).

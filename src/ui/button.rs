@@ -135,6 +135,27 @@ fn focus_edge(t: &Theme) -> Hsla {
     t.colors.primary
 }
 
+/// Reachable from the keyboard, for a clickable row or control drawn by
+/// hand (not a `Button`): a Tab stop in the window's order, Enter or Space
+/// clicks it (GPUI does that for a focused element with a click), and the
+/// focus edge as a 2px ring drawn inside it while the keyboard put it there,
+/// so nothing moves. A mouse press leaves the focus where it was (the
+/// composer keeps it), as a `Button` does.
+pub fn reachable<E: gpui::StatefulInteractiveElement>(el: E, t: &Theme) -> E {
+    let edge = focus_edge(t);
+    el.tab_index(0)
+        .focus_visible(move |s| {
+            s.shadow(vec![gpui::BoxShadow {
+                color: edge,
+                offset: gpui::point(gpui::px(0.), gpui::px(0.)),
+                blur_radius: gpui::px(0.),
+                spread_radius: gpui::px(2.),
+                inset: true,
+            }])
+        })
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+}
+
 /// A labelled button (an icon before or after the label is optional), or an
 /// icon-only square when it has no label.
 #[derive(IntoElement)]
@@ -530,7 +551,8 @@ pub fn send_button(
         SendState::Busy => {
             let ink = t.colors.text;
             let (rest, hover) = (ink.opacity(0.08), ink.opacity(0.14));
-            base.aria_label("Stop the reply")
+            reachable(base, t)
+                .aria_label("Stop the reply")
                 .bg(rest)
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
@@ -544,7 +566,8 @@ pub fn send_button(
             let p = Variant::Accent.paint(t);
             let hover = p.hover_bg;
             let face = t.button_face(hover);
-            base.aria_label("Send")
+            reachable(base, t)
+                .aria_label("Send")
                 .bg(t.button_face(p.bg))
                 .shadow(t.elevation_button())
                 .cursor_pointer()
@@ -775,6 +798,7 @@ pub fn selector(t: &Theme, id: impl Into<ElementId>, open: bool) -> gpui::Statef
     div()
         .id(id)
         .role(accesskit::Role::ComboBox)
+        .map(|d| reachable(d, t))
         .flex()
         .flex_none()
         .items_center()

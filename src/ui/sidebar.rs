@@ -391,6 +391,7 @@ impl Render for Sidebar {
             list = list.child(
                 div()
                     .id(SharedString::from(format!("group-{gkey}")))
+                    .map(|d| super::button::reachable(d, &t))
                     .role(gpui::accesskit::Role::Button)
                     .aria_label(SharedString::from(format!(
                         "{name}, {} {}{}",
@@ -493,6 +494,7 @@ impl Render for Sidebar {
                 list = list.child(
                     div()
                         .id(("pinned-project", p.id))
+                        .map(|d| super::button::reachable(d, &t))
                         .role(gpui::accesskit::Role::Button)
                         .aria_label(SharedString::from(format!("Project {}", p.name)))
                         .aria_selected(active)
@@ -573,6 +575,7 @@ impl Render for Sidebar {
                 );
                 let row = div()
                     .id(("chat", id))
+                    .map(|d| super::button::reachable(d, &t))
                     .role(gpui::accesskit::Role::Button)
                     .aria_label(SharedString::from(said))
                     .aria_selected(selected)
@@ -825,6 +828,7 @@ impl Render for Sidebar {
                 list = list.child(
                     div()
                         .id(SharedString::from(format!("group-more-{gkey}")))
+                        .map(|d| super::button::reachable(d, &t))
                         .role(gpui::accesskit::Role::Button)
                         .aria_label(SharedString::from(if hidden > 0 {
                             format!("Show {hidden} more")
@@ -946,6 +950,7 @@ impl Render for Sidebar {
                    keys: Option<SharedString>| {
             div()
                 .id(SharedString::from(format!("nav-{key}")))
+                .map(|d| super::button::reachable(d, &t))
                 .role(gpui::accesskit::Role::Button)
                 .aria_label(label)
                 .aria_selected(on)
@@ -1039,6 +1044,7 @@ impl Render for Sidebar {
                         div()
                             .id("new-chat")
                             .group("nav")
+                            .map(|d| super::button::reachable(d, &t))
                             .role(gpui::accesskit::Role::Button)
                             .aria_label("New chat")
                             .flex()
@@ -1160,6 +1166,7 @@ impl Render for Sidebar {
                     .child(
                         div()
                             .id("sidebar-account")
+                            .map(|d| super::button::reachable(d, &t))
                             .role(gpui::accesskit::Role::Button)
                             .aria_label("Your account")
                             .flex_1()
@@ -1235,6 +1242,7 @@ impl Render for Sidebar {
                     .child(
                         div()
                             .id("sidebar-settings")
+                            .map(|d| super::button::reachable(d, &t))
                             .role(gpui::accesskit::Role::Button)
                             .aria_label("Settings")
                             .size(t.size.control)

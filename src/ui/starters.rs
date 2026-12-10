@@ -94,6 +94,7 @@ pub fn render(
         div()
             .id(("starter", i))
             .role(gpui::accesskit::Role::Button)
+            .map(|d| super::button::reachable(d, t))
             .aria_label(st.title)
             .aria_description(hint)
             .flex()
