@@ -126,6 +126,9 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, scale: f32) -> 
             .child(
                 crate::theme::ghost_button(t, if is_open { "Viewing" } else { "View" })
                     .id(("document-view", i))
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label(if is_open { "Viewing" } else { "View" })
+                    .map(|d| crate::ui::button::reachable(d, t))
                     .on_click(move |_, _, cx| {
                         cx.stop_propagation();
                         let f = to_view.clone();

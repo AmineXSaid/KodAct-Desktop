@@ -439,6 +439,9 @@ impl ProjectsView {
                         d.child(
                             theme::text_button(t, "Restore")
                                 .id(("project-restore", id))
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label("Restore")
+                                .map(|d| crate::ui::button::reachable(d, t))
                                 .text_size(t.text.caption)
                                 .on_click(move |_, _, cx| {
                                     cx.stop_propagation();
@@ -735,6 +738,9 @@ impl ProjectsView {
                                     .child(
                                         theme::primary_button(t, "New project")
                                             .id("open-folder")
+                                            .role(gpui::accesskit::Role::Button)
+                                            .aria_label("New project")
+                                            .map(|d| crate::ui::button::reachable(d, t))
                                             .flex_none()
                                             .ml(t.space.xs)
                                             .on_click(move |_, _, cx| {
@@ -975,6 +981,9 @@ impl ProjectsView {
                                 d.child(
                                     theme::ghost_button(t, "Save as project")
                                         .id("project-save")
+                                        .role(gpui::accesskit::Role::Button)
+                                        .aria_label("Save as project")
+                                        .map(|d| crate::ui::button::reachable(d, t))
                                         .on_click(move |_, _, cx| {
                                             save_state.update(cx, |s, cx| s.save_project(id, cx))
                                         }),

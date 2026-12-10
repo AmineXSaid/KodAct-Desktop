@@ -98,7 +98,10 @@ pub fn render(
                             .child(icon("icons/clock.svg", t.size.icon_xs, t.colors.text_subtle))
                             .child(div().text_size(t.text.caption).text_color(t.colors.text_subtle).child(ago(row.when)))
                             .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(t.text.caption).font_weight(FontWeight::MEDIUM).text_color(t.colors.text).child(row.asked.clone()))
-                            .child(theme::ghost_button(t, "Restore").id(SharedString::from(format!("restore-{chat}-{i}"))).text_size(t.text.caption).py(px(2.)).px(t.space.sm).on_click(move |_, _, cx| st.update(cx, |s, cx| s.restore_version(chat, i, cx)))),
+                            .child(theme::ghost_button(t, "Restore").id(SharedString::from(format!("restore-{chat}-{i}")))
+                            .role(gpui::accesskit::Role::Button)
+                            .aria_label("Restore")
+                            .map(|d| crate::ui::button::reachable(d, t)).text_size(t.text.caption).py(px(2.)).px(t.space.sm).on_click(move |_, _, cx| st.update(cx, |s, cx| s.restore_version(chat, i, cx)))),
                     )
                     .child(div().text_size(t.text.caption).line_height(relative(1.45)).text_color(t.colors.text_body).child(row.preview.clone())),
             );

@@ -253,6 +253,9 @@ impl Render for ProjectGithub {
                 .child(
                     theme::ghost_button(&t, "Ask KodAct to set up git")
                         .id("gh-init")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Ask KodAct to set up git")
+                        .map(|d| crate::ui::button::reachable(d, &t))
                         .on_click(move |_, _, cx| {
                             ask.update(cx, |s, cx| {
                                 s.ask_forge(id, "Set this folder up as a git repository: git init, a .gitignore that fits what's here, and a first commit. Tell me what you left out and why.".into(), cx)
@@ -358,6 +361,9 @@ impl Render for ProjectGithub {
                 d.child(
                     theme::ghost_button(&t, "Pull")
                         .id("gh-pull")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Pull")
+                        .map(|d| crate::ui::button::reachable(d, &t))
                         .on_click(move |_, _, cx| pull.update(cx, |s, cx| s.repo_pull(id, cx))),
                 )
             })
@@ -548,6 +554,9 @@ impl Render for ProjectGithub {
                                 d.child(
                                     theme::text_button(&t, "Ask KodAct to fix")
                                         .id("gh-run-fix")
+                                        .role(gpui::accesskit::Role::Button)
+                                        .aria_label("Ask KodAct to fix")
+                                        .map(|d| crate::ui::button::reachable(d, &t))
                                         .text_size(t.text.caption)
                                         .on_click(move |_, _, cx| {
                                             let text = fix.clone();

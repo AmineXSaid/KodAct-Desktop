@@ -467,6 +467,9 @@ impl Onboarding {
             .on_click(cx.listener(|this, _, window, cx| this.go(Step::Name, window, cx)));
         let keep = crate::theme::primary_button(&t, "Continue")
             .id("onboarding-keep")
+            .role(gpui::accesskit::Role::Button)
+            .aria_label("Continue")
+            .map(|d| crate::ui::button::reachable(d, &t))
             .on_click(cx.listener(|this, _, window, cx| this.finish(window, cx)));
         div()
             .w_full()

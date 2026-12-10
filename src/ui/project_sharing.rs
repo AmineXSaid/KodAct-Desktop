@@ -108,6 +108,9 @@ impl Render for ProjectSharing {
                 .child(
                     theme::ghost_button(&t, "Import a setup…")
                         .id("share-import")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Import a setup…")
+                        .map(|d| crate::ui::button::reachable(d, &t))
                         .on_click(cx.listener(move |this, _, _, cx| this.import(id, cx))),
                 )
                 .into_any_element();
@@ -143,6 +146,9 @@ impl Render for ProjectSharing {
                 .child(
                     theme::ghost_button(&t, "Commit")
                         .id("share-commit")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Commit")
+                        .map(|d| crate::ui::button::reachable(d, &t))
                         .on_click(move |_, _, cx| {
                             commit.update(cx, |s, cx| s.share_commit(id, memory, cx))
                         }),
@@ -181,11 +187,17 @@ impl Render for ProjectSharing {
                 .child(
                     theme::ghost_button(&t, "Export…")
                         .id("share-export")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Export…")
+                        .map(|d| crate::ui::button::reachable(d, &t))
                         .on_click(move |_, _, cx| export.update(cx, |s, cx| s.share_export(id, memory, cx))),
                 )
                 .child(
                     theme::ghost_button(&t, "Import…")
                         .id("share-import")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Import…")
+                        .map(|d| crate::ui::button::reachable(d, &t))
                         .on_click(cx.listener(move |this, _, _, cx| this.import(id, cx))),
                 ),
         )

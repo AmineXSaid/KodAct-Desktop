@@ -211,11 +211,17 @@ pub fn banner(s: &AppState, state: Entity<AppState>, t: &Theme) -> Option<AnyEle
             .child(
                 crate::theme::ghost_button(t, "Retry")
                     .id("remote-retry")
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label("Retry")
+                    .map(|d| crate::ui::button::reachable(d, t))
                     .on_click(move |_, _, cx| retry.update(cx, |s, cx| s.retry_remote(cx))),
             )
             .child(
                 crate::theme::text_button(t, "Close remote connection")
                     .id("remote-banner-close")
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label("Close remote connection")
+                    .map(|d| crate::ui::button::reachable(d, t))
                     .on_click(move |_, _, cx| close.update(cx, |s, cx| s.close_remote(cx))),
             )
             .into_any_element(),

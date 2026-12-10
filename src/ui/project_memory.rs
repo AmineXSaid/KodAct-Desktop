@@ -101,6 +101,9 @@ impl Render for ProjectMemory {
                         .child(
                             theme::text_button(&t, "Cancel")
                                 .id("memory-cancel")
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label("Cancel")
+                                .map(|d| crate::ui::button::reachable(d, &t))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.editing = false;
                                     cx.notify();
@@ -109,6 +112,9 @@ impl Render for ProjectMemory {
                         .child(
                             theme::primary_button(&t, "Save")
                                 .id("memory-save")
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label("Save")
+                                .map(|d| crate::ui::button::reachable(d, &t))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let text = this.editor.read(cx).value().to_string();
                                     this.editing = false;
@@ -217,6 +223,9 @@ impl Render for ProjectMemory {
                 .child(
                     theme::ghost_button(&t, if has { "Edit" } else { "Write it" })
                         .id("memory-edit")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label(if has { "Edit" } else { "Write it" })
+                        .map(|d| crate::ui::button::reachable(d, &t))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             let text = m.trim_end().to_string();
                             this.editor.update(cx, |e, cx| {
@@ -240,6 +249,9 @@ impl Render for ProjectMemory {
                             },
                         )
                         .id("memory-clear")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label(if confirm { "Click again to forget all" } else { "Forget everything" })
+                        .map(|d| crate::ui::button::reachable(d, &t))
                         .text_size(t.text.caption)
                         .when(confirm, |b| b.text_color(t.extra.danger))
                         .on_click(cx.listener(move |this, _, _, cx| {

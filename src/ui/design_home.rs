@@ -231,6 +231,9 @@ impl DesignHome {
                             .child(
                                 theme::text_button(t, "Cancel")
                                     .id("routine-cancel")
+                                    .role(gpui::accesskit::Role::Button)
+                                    .aria_label("Cancel")
+                                    .map(|d| crate::ui::button::reachable(d, t))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.routine_form = false;
                                         cx.notify();
@@ -239,6 +242,9 @@ impl DesignHome {
                             .child(
                                 theme::primary_button(t, "Make routine")
                                     .id("routine-make")
+                                    .role(gpui::accesskit::Role::Button)
+                                    .aria_label("Make routine")
+                                    .map(|d| crate::ui::button::reachable(d, t))
                                     .when(!ready, |d| d.opacity(0.5))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         let Ok(when) = this.schedule(cx) else { return };
@@ -310,6 +316,9 @@ fn card(
         let (state, id) = (state.clone(), id.clone());
         theme::text_button(t, crate::i18n::tr("Use"))
             .id(SharedString::from(format!("use-{kind:?}-{id}")))
+            .role(gpui::accesskit::Role::Button)
+            .aria_label(crate::i18n::tr("Use"))
+            .map(|d| crate::ui::button::reachable(d, t))
             .text_color(t.colors.primary)
             .on_click(move |_, _, cx| state.update(cx, |s, cx| s.design_start_from(kind, &id, cx)))
     };
@@ -317,6 +326,9 @@ fn card(
         let state = state.clone();
         theme::text_button(t, crate::i18n::tr("Preview"))
             .id(SharedString::from(format!("look-{kind:?}-{id}")))
+            .role(gpui::accesskit::Role::Button)
+            .aria_label(crate::i18n::tr("Preview"))
+            .map(|d| crate::ui::button::reachable(d, t))
             .on_click(move |_, _, cx| state.update(cx, |s, cx| s.design_preview(&p, cx)))
     });
     div()
@@ -542,6 +554,9 @@ impl Render for DesignHome {
             let st = state.clone();
             theme::ghost_button(&t, crate::i18n::tr("Open a Figma file…"))
                 .id("gallery-figma")
+                .role(gpui::accesskit::Role::Button)
+                .aria_label(crate::i18n::tr("Open a Figma file…"))
+                .map(|d| crate::ui::button::reachable(d, &t))
                 .on_click(move |_, _, cx| {
                     let picked = cx.prompt_for_paths(gpui::PathPromptOptions {
                         files: true,
@@ -578,6 +593,9 @@ impl Render for DesignHome {
             t.colors.text_muted,
         ))
         .id("gallery-routines")
+        .role(gpui::accesskit::Role::Button)
+        .aria_label(format!("{} · {}", crate::i18n::tr("Routines"), routines.len()))
+        .map(|d| crate::ui::button::reachable(d, &t))
         .on_click(cx.listener(|this, _, _, cx| {
             this.routines_open = !this.routines_open;
             cx.notify();
@@ -619,9 +637,18 @@ impl Render for DesignHome {
                                     )),
                             ),
                     )
-                    .child(theme::text_button(&t, crate::i18n::tr("Run now")).id(SharedString::from(format!("run-{a}"))).on_click(move |_, _, cx| run.update(cx, |s, cx| s.run_routine(&a, cx))))
-                    .child(theme::text_button(&t, if r.enabled { crate::i18n::tr("Turn off") } else { crate::i18n::tr("Turn on") }).id(SharedString::from(format!("flip-{b}"))).on_click(move |_, _, cx| flip.update(cx, |s, cx| s.toggle_routine(&b, cx))))
-                    .child(theme::text_button(&t, crate::i18n::tr("Delete")).id(SharedString::from(format!("del-{c}"))).on_click(move |_, _, cx| del.update(cx, |s, cx| s.delete_routine(&c, cx))))
+                    .child(theme::text_button(&t, crate::i18n::tr("Run now")).id(SharedString::from(format!("run-{a}")))
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label(crate::i18n::tr("Run now"))
+                    .map(|d| crate::ui::button::reachable(d, &t)).on_click(move |_, _, cx| run.update(cx, |s, cx| s.run_routine(&a, cx))))
+                    .child(theme::text_button(&t, if r.enabled { crate::i18n::tr("Turn off") } else { crate::i18n::tr("Turn on") }).id(SharedString::from(format!("flip-{b}")))
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label(if r.enabled { crate::i18n::tr("Turn off") } else { crate::i18n::tr("Turn on") })
+                    .map(|d| crate::ui::button::reachable(d, &t)).on_click(move |_, _, cx| flip.update(cx, |s, cx| s.toggle_routine(&b, cx))))
+                    .child(theme::text_button(&t, crate::i18n::tr("Delete")).id(SharedString::from(format!("del-{c}")))
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label(crate::i18n::tr("Delete"))
+                    .map(|d| crate::ui::button::reachable(d, &t)).on_click(move |_, _, cx| del.update(cx, |s, cx| s.delete_routine(&c, cx))))
             });
             div()
                 .flex()
@@ -651,6 +678,9 @@ impl Render for DesignHome {
                                 theme::ghost_button(&t, crate::i18n::tr("New routine…"))
                                     .flex_none()
                                     .id("routine-new")
+                                    .role(gpui::accesskit::Role::Button)
+                                    .aria_label(crate::i18n::tr("New routine…"))
+                                    .map(|d| crate::ui::button::reachable(d, &t))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.routine_form = true;
                                         cx.notify();
@@ -666,6 +696,9 @@ impl Render for DesignHome {
             let st = state.clone();
             theme::ghost_button(&t, crate::i18n::tr("From a website…"))
                 .id("gallery-from-site")
+                .role(gpui::accesskit::Role::Button)
+                .aria_label(crate::i18n::tr("From a website…"))
+                .map(|d| crate::ui::button::reachable(d, &t))
                 .on_click(move |_, _, cx| st.update(cx, |s, cx| s.design_from_website(cx)))
         });
         let cards: Vec<_> = entries
@@ -684,6 +717,9 @@ impl Render for DesignHome {
                 ),
             )
             .id("gallery-more")
+            .role(gpui::accesskit::Role::Button)
+            .aria_label(format!("{} ({} {})", crate::i18n::tr("Show more"), total - self.shown, crate::i18n::tr("left")))
+            .map(|d| crate::ui::button::reachable(d, &t))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.shown += PAGE;
                 cx.notify();
@@ -703,6 +739,9 @@ impl Render for DesignHome {
                 .children(elsewhere.map(|(g, n)| {
                     theme::ghost_button(&t, format!("Show {} ({n})", g.label()))
                         .id("gallery-elsewhere")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label(format!("Show {} ({n})", g.label()))
+                        .map(|d| crate::ui::button::reachable(d, &t))
                         .on_click(move |_, _, cx| st.update(cx, |s, cx| s.set_gallery_tab(g, cx)))
                 }))
         });

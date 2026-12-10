@@ -136,6 +136,9 @@ impl Render for SheetEditor {
         let add = |id: &'static str, label: &'static str| {
             theme::ghost_button(&t, "")
                 .id(id)
+                .role(gpui::accesskit::Role::Button)
+                .aria_label("")
+                .map(|d| crate::ui::button::reachable(d, &t))
                 .h(t.size.control)
                 .px(t.space.sm)
                 .gap(px(4.))

@@ -172,6 +172,9 @@ impl AgentsEditor {
         let catalog = s.engine.catalog.clone();
         let add = theme::primary_button(t, "New agent")
             .id("new-agent")
+            .role(gpui::accesskit::Role::Button)
+            .aria_label("New agent")
+            .map(|d| crate::ui::button::reachable(d, t))
             .on_click(cx.listener(|this, _, window, cx| this.open(None, window, cx)))
             .into_any_element();
         let mut out = div().flex().flex_col().gap(px(10.)).child(kit::header(
@@ -244,6 +247,9 @@ impl AgentsEditor {
                 })),
                 theme::danger_button(t, "Delete")
                     .id("confirm-delete")
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label("Delete")
+                    .map(|d| crate::ui::button::reachable(d, t))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.confirm = None;
                         let (path, name) = (path.clone(), name.clone());
@@ -295,6 +301,7 @@ impl AgentsEditor {
                     "Edit",
                     false,
                 )
+                .aria_label(SharedString::from(format!("{}: {}", "Edit", a.name)))
                 .on_click(
                     cx.listener(move |this, _, window, cx| {
                         this.open(Some(edit.clone()), window, cx)
@@ -309,6 +316,7 @@ impl AgentsEditor {
                     "Delete",
                     true,
                 )
+                .aria_label(SharedString::from(format!("{}: {}", "Delete", a.name)))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.confirm = Some(del.clone());
                     cx.notify();

@@ -261,6 +261,9 @@ impl Render for DocComments {
                             .child(
                                 theme::ghost_button(&t, "Comment")
                                     .id("comment-add")
+                                    .role(gpui::accesskit::Role::Button)
+                                    .aria_label("Comment")
+                                    .map(|d| crate::ui::button::reachable(d, &t))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.submit(false, window, cx)
                                     })),
@@ -268,6 +271,9 @@ impl Render for DocComments {
                             .child(
                                 theme::primary_button(&t, "Ask KodAct to change this")
                                     .id("comment-ask")
+                                    .role(gpui::accesskit::Role::Button)
+                                    .aria_label("Ask KodAct to change this")
+                                    .map(|d| crate::ui::button::reachable(d, &t))
                                     .when(busy, |d| d.opacity(0.5))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.submit(true, window, cx)
@@ -419,6 +425,9 @@ impl Render for DocComments {
                                 },
                             )
                             .id("comments-send")
+                            .role(gpui::accesskit::Role::Button)
+                            .aria_label(if open == 1 { "Send 1 comment".to_string() } else { format!("Send {open} comments") })
+                            .map(|d| crate::ui::button::reachable(d, &t))
                             .when(busy, |d| d.opacity(0.5))
                             .on_click(move |_, _, cx| {
                                 st.update(cx, |s, cx| s.send_doc_comments(cx))

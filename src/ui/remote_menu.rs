@@ -587,7 +587,10 @@ impl Render for RemotePicker {
                             .flex()
                             .justify_end()
                             .gap(t.space.sm)
-                            .child(theme::ghost_button(&t, "Cancel").id("remote-untrust").on_click(move |_, _, cx| {
+                            .child(theme::ghost_button(&t, "Cancel").id("remote-untrust")
+                            .role(gpui::accesskit::Role::Button)
+                            .aria_label("Cancel")
+                            .map(|d| crate::ui::button::reachable(d, &t)).on_click(move |_, _, cx| {
                                 cancel.update(cx, |s, cx| {
                                     if let Some(m) = &mut s.remote_menu {
                                         m.host_key = None;
@@ -598,6 +601,9 @@ impl Render for RemotePicker {
                             .child(
                                 theme::primary_button(&t, "Trust and connect")
                                     .id("remote-trust")
+                                    .role(gpui::accesskit::Role::Button)
+                                    .aria_label("Trust and connect")
+                                    .map(|d| crate::ui::button::reachable(d, &t))
                                     .on_click(move |_, _, cx| trust.update(cx, |s, cx| s.trust_host(cx))),
                             ),
                     ),

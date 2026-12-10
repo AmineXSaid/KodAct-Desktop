@@ -214,6 +214,9 @@ impl McpEditor {
             (s.engine.mcp_checking, s.engine.mcp_error.clone(), s.browser);
         let add = theme::primary_button(t, "Add server")
             .id("add-server")
+            .role(gpui::accesskit::Role::Button)
+            .aria_label("Add server")
+            .map(|d| crate::ui::button::reachable(d, t))
             .on_click(cx.listener(|this, _, window, cx| this.open(None, window, cx)))
             .into_any_element();
         let mut out = div().flex().flex_col().gap(px(10.)).child(kit::header(
@@ -322,6 +325,9 @@ impl McpEditor {
                 })),
                 theme::danger_button(t, "Remove")
                     .id("confirm-delete")
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label("Remove")
+                    .map(|d| crate::ui::button::reachable(d, t))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.confirm = None;
                         let name = name.clone();
@@ -449,6 +455,7 @@ impl McpEditor {
                     "Edit",
                     false,
                 )
+                .aria_label(SharedString::from(format!("{}: {}", "Edit", server.name)))
                 .on_click(
                     cx.listener(move |this, _, window, cx| {
                         this.open(Some(edit.clone()), window, cx)
@@ -463,6 +470,7 @@ impl McpEditor {
                     "Remove",
                     true,
                 )
+                .aria_label(SharedString::from(format!("{}: {}", "Remove", server.name)))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.confirm = Some(this_one.clone());
                     cx.notify();

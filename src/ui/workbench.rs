@@ -490,6 +490,9 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                 Some(
                     crate::theme::ghost_button(t, "Switch to Plan")
                         .id("plan-empty-switch")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Switch to Plan")
+                        .map(|d| crate::ui::button::reachable(d, t))
                         .on_click(move |_, _, cx| {
                             planner.update(cx, |s, cx| {
                                 s.set_mode(crate::modes::ModeId::Plan, cx)

@@ -262,6 +262,7 @@ impl Marketplaces {
                             "Update",
                             false,
                         )
+                        .aria_label(SharedString::from(format!("{}: {}", "Update", p.name)))
                         .on_click(cx.listener(move |this, _, _, cx| this.install(&r1, &p1, cx))),
                     )
                     .child(
@@ -272,6 +273,7 @@ impl Marketplaces {
                             "Remove",
                             true,
                         )
+                        .aria_label(SharedString::from(format!("{}: {}", "Remove", p.name)))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.remove(dir.clone(), name.clone(), cx)
                         })),
@@ -280,6 +282,9 @@ impl Marketplaces {
             card = card.child(
                 theme::ghost_button(t, if busy { "Installing…" } else { "Install" })
                     .id(SharedString::from(format!("install-plugin-{key}")))
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label(if busy { "Installing…" } else { "Install" })
+                    .map(|d| crate::ui::button::reachable(d, t))
                     .when(busy, |d| d.opacity(0.6))
                     .when(!busy, |d| {
                         d.on_click(cx.listener(move |this, _, _, cx| this.install(&r2, &p2, cx)))
@@ -318,6 +323,9 @@ impl Render for Marketplaces {
                     .child(
                         theme::primary_button(&t, if adding { "Adding…" } else { "Add marketplace" })
                             .id("add-market")
+                            .role(gpui::accesskit::Role::Button)
+                            .aria_label(if adding { "Adding…" } else { "Add marketplace" })
+                            .map(|d| crate::ui::button::reachable(d, &t))
                             .when(adding, |d| d.opacity(0.6))
                             .when(!adding, |d| d.on_click(cx.listener(|this, _, window, cx| this.add(window, cx)))),
                     ),
@@ -362,6 +370,7 @@ impl Render for Marketplaces {
                             "Remove this marketplace (installed plugins stay)",
                             true,
                         )
+                        .aria_label(SharedString::from(format!("{}: {}", "Remove this marketplace (installed plugins stay)", name)))
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.forget(forget.clone(), cx)),
                         ),

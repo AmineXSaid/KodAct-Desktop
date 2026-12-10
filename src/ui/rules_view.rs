@@ -321,6 +321,9 @@ impl RulesView {
                 theme::primary_button(t, "New rule")
                     .flex_none()
                     .id("rules-new")
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label("New rule")
+                    .map(|d| crate::ui::button::reachable(d, t))
                     .on_click(cx.listener(|this, _, window, cx| this.start_create(window, cx))),
             )
     }
@@ -580,6 +583,9 @@ impl RulesView {
                 .child(
                     theme::text_button(t, "Cancel")
                         .id("rule-cancel")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Cancel")
+                        .map(|d| crate::ui::button::reachable(d, t))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.editing = false;
                             this.error = None;
@@ -589,12 +595,18 @@ impl RulesView {
                 .child(
                     theme::primary_button(t, "Save")
                         .id("rule-save")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Save")
+                        .map(|d| crate::ui::button::reachable(d, t))
                         .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
                 )
         } else {
             div().child(
                 theme::ghost_button(t, "Edit")
                     .id("rule-edit")
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label("Edit")
+                    .map(|d| crate::ui::button::reachable(d, t))
                     .on_click(cx.listener(|this, _, window, cx| this.start_edit(window, cx))),
             )
         };
@@ -816,7 +828,10 @@ impl RulesView {
                     .flex()
                     .justify_end()
                     .gap(t.space.sm)
-                    .child(theme::text_button(t, "Cancel").id("rule-new-cancel").on_click(cx.listener(|this, _, _, cx| {
+                    .child(theme::text_button(t, "Cancel").id("rule-new-cancel")
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label("Cancel")
+                    .map(|d| crate::ui::button::reachable(d, t)).on_click(cx.listener(|this, _, _, cx| {
                         this.creating = false;
                         this.error = None;
                         cx.notify();
@@ -824,6 +839,9 @@ impl RulesView {
                     .child(
                         theme::primary_button(t, "Create")
                             .id("rule-create")
+                            .role(gpui::accesskit::Role::Button)
+                            .aria_label("Create")
+                            .map(|d| crate::ui::button::reachable(d, t))
                             .when(!ready, |d| d.opacity(0.5).cursor_default())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if ready {

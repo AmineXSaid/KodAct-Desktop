@@ -351,6 +351,9 @@ impl Render for ProjectRail {
                         .child(
                             theme::text_button(&t, "Cancel")
                                 .id("instr-cancel")
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label("Cancel")
+                                .map(|d| crate::ui::button::reachable(d, &t))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.editing = false;
                                     cx.notify();
@@ -359,6 +362,9 @@ impl Render for ProjectRail {
                         .child(
                             theme::primary_button(&t, "Save")
                                 .id("instr-save")
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label("Save")
+                                .map(|d| crate::ui::button::reachable(d, &t))
                                 .on_click(cx.listener(move |this, _, _, cx| this.save(id, cx))),
                         ),
                 )
@@ -388,6 +394,9 @@ impl Render for ProjectRail {
                 .child(
                     theme::ghost_button(&t, "Write instructions")
                         .id("instr-write")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Write instructions")
+                        .map(|d| crate::ui::button::reachable(d, &t))
                         .on_click(cx.listener(move |this, _, window, cx| this.edit(&b, window, cx))),
                 )
                 .into_any_element()
@@ -439,7 +448,10 @@ impl Render for ProjectRail {
                                     crate::context::short(crate::project_ctx::tokens(text))
                                 )),
                         )
-                        .child(theme::ghost_button(&t, "Edit").id("instr-edit").on_click(
+                        .child(theme::ghost_button(&t, "Edit").id("instr-edit")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Edit")
+                        .map(|d| crate::ui::button::reachable(d, &t)).on_click(
                             cx.listener(move |this, _, window, cx| this.edit(&b, window, cx)),
                         )),
                 )

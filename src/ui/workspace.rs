@@ -961,6 +961,9 @@ impl Workspace {
                                 .child(
                                     theme::text_button(&t, "Open")
                                         .id("toast-open")
+                                        .role(gpui::accesskit::Role::Button)
+                                        .aria_label("Open")
+                                        .map(|d| crate::ui::button::reachable(d, &t))
                                         .on_click(move |_, _, cx| {
                                             opener.update(cx, |s, cx| s.toast_open(cx))
                                         }),
@@ -968,6 +971,9 @@ impl Workspace {
                                 .child(
                                     theme::text_button(&t, "Show in folder")
                                         .id("toast-reveal")
+                                        .role(gpui::accesskit::Role::Button)
+                                        .aria_label("Show in folder")
+                                        .map(|d| crate::ui::button::reachable(d, &t))
                                         .on_click(move |_, _, cx| {
                                             revealer.update(cx, |s, cx| s.toast_reveal(cx))
                                         }),

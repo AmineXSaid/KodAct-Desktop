@@ -48,15 +48,22 @@ buttons under a reply, and the status bar (where chats run, the terminal, a
 ready update). Checked in light and dark: Enter on the model picker opens it,
 and a mouse click on a chat opens it with no ring left behind.
 
+## Third pass: Settings and the editors
+
+All 102 buttons drawn by the `theme::*_button` helpers now have a role,
+their own label as their name, and `reachable` (Tab, Enter or Space, the
+ring). The editors' icon buttons (`editor_kit::icon_button`: Edit, Delete,
+Remove, Update…) say which item they act on ("Delete:
+/design-systems:audit-system"). Settings reads as a dialog, and its sections
+as a tab list with the open one selected.
+
 ## Still to do, by priority
 
 1. ~~**Keyboard reach.**~~ Done in the second pass (above), except a chat
    row's Pin and More buttons. Those show only on hover, so Tab skips them;
    the chat's menu (right-click, or the command palette) has the same
    actions.
-2. **The `theme::*_button` helpers (high).** About 100 buttons, mostly in
-   Settings and the editors, are drawn by these helpers without a role. Moving
-   them to `ui::button::Button` gives them a role, a name and a focus ring.
+2. ~~**The `theme::*_button` helpers.**~~ Done in the third pass (above).
 3. **Announcements (medium).** Nothing is said when a chat starts needing you
    or a reply finishes while you're elsewhere in the app. The OS notification
    covers the case where KodAct isn't in front.

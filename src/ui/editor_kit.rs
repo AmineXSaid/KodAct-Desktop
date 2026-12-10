@@ -449,6 +449,9 @@ pub fn icon_button(
     };
     div()
         .id(id)
+        .role(gpui::accesskit::Role::Button)
+        .aria_label(tip)
+        .map(|d| super::button::reachable(d, t))
         .size(t.size.control)
         .flex()
         .flex_none()
@@ -495,11 +498,17 @@ pub fn cancel_button(t: &Theme, id: &'static str) -> gpui::Stateful<gpui::Div> {
     theme::text_button(t, "Cancel")
         .text_size(t.text.body_sm)
         .id(id)
+        .role(gpui::accesskit::Role::Button)
+        .aria_label("Cancel")
+        .map(|d| crate::ui::button::reachable(d, t))
 }
 
 pub fn save_button(t: &Theme, id: &'static str, saving: bool) -> gpui::Stateful<gpui::Div> {
     theme::primary_button(t, if saving { "Saving…" } else { "Save" })
         .id(id)
+        .role(gpui::accesskit::Role::Button)
+        .aria_label(if saving { "Saving…" } else { "Save" })
+        .map(|d| crate::ui::button::reachable(d, t))
         .when(saving, |d| d.opacity(0.6))
 }
 

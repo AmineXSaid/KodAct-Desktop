@@ -120,6 +120,9 @@ pub fn render(t: &Theme, d: &Diagnosis, state: &Entity<AppState>) -> impl IntoEl
                     },
                 )
                 .id("diag-again")
+                .role(gpui::accesskit::Role::Button)
+                .aria_label(if d.running { "Checking…" } else { "Check again" })
+                .map(|d| crate::ui::button::reachable(d, t))
                 .when(!d.running, |b| {
                     b.on_click(move |_, _, cx| again.update(cx, |s, cx| s.diagnose(&name, cx)))
                 })

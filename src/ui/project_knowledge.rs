@@ -240,6 +240,9 @@ impl ProjectKnowledge {
                     },
                 )
                 .id("gh-look")
+                .role(gpui::accesskit::Role::Button)
+                .aria_label(if self.gh_loading { "Reading…" } else { "Look" })
+                .map(|d| crate::ui::button::reachable(d, t))
                 .on_click(cx.listener(|this, _, _, cx| this.gh_look(cx))),
             );
         let mut list = div()
@@ -406,11 +409,17 @@ impl ProjectKnowledge {
                     .child(
                         theme::text_button(t, "Cancel")
                             .id("gh-cancel")
+                            .role(gpui::accesskit::Role::Button)
+                            .aria_label("Cancel")
+                            .map(|d| crate::ui::button::reachable(d, t))
                             .on_click(cx.listener(|this, _, window, cx| this.gh_close(window, cx))),
                     )
                     .child(
                         theme::primary_button(t, "Add to knowledge")
                             .id("gh-add")
+                            .role(gpui::accesskit::Role::Button)
+                            .aria_label("Add to knowledge")
+                            .map(|d| crate::ui::button::reachable(d, t))
                             .when(!ready, |d| d.opacity(0.5))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 let picks: Vec<String> = this.gh_picked.iter().cloned().collect();
@@ -457,6 +466,9 @@ impl ProjectKnowledge {
                         d.child(
                             theme::text_button(t, "Cancel")
                                 .id("gh-cancel-top")
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label("Cancel")
+                                .map(|d| crate::ui::button::reachable(d, t))
                                 .on_click(cx.listener(|this, _, window, cx| this.gh_close(window, cx))),
                         )
                     }),
@@ -758,7 +770,10 @@ impl Render for ProjectKnowledge {
                         .flex()
                         .justify_end()
                         .gap(t.space.sm)
-                        .child(theme::text_button(&t, "Cancel").id("note-cancel").on_click(
+                        .child(theme::text_button(&t, "Cancel").id("note-cancel")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Cancel")
+                        .map(|d| crate::ui::button::reachable(d, &t)).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.writing = false;
                                 cx.notify();
@@ -767,6 +782,9 @@ impl Render for ProjectKnowledge {
                         .child(
                             theme::primary_button(&t, "Add note")
                                 .id("note-save")
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label("Add note")
+                                .map(|d| crate::ui::button::reachable(d, &t))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.save_note(id, window, cx)
                                 })),
@@ -841,6 +859,9 @@ impl Render for ProjectKnowledge {
                 .child(
                     theme::text_button(&t, "Sync")
                         .id(("knowledge-repo-sync", i))
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Sync")
+                        .map(|d| crate::ui::button::reachable(d, &t))
                         .text_size(t.text.caption)
                         .on_click(move |_, _, cx| {
                             let repo = r1.clone();
@@ -1038,6 +1059,9 @@ impl Render for ProjectKnowledge {
                         .child(
                             theme::ghost_button(&t, "+ Add")
                                 .id("knowledge-add-trigger")
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label("+ Add")
+                                .map(|d| crate::ui::button::reachable(d, &t))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.add_open = !this.add_open;
                                     cx.notify();

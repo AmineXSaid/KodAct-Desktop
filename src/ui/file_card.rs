@@ -350,6 +350,9 @@ pub fn download_button(
     let to_save = file.clone();
     crate::theme::ghost_button(t, "Download")
         .id(SharedString::from(format!("file-dl-{key}")))
+        .role(gpui::accesskit::Role::Button)
+        .aria_label("Download")
+        .map(|d| crate::ui::button::reachable(d, t))
         .flex_none()
         .on_click(move |_, _, cx| {
             cx.stop_propagation();

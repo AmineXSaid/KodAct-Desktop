@@ -173,6 +173,9 @@ impl Render for EnvEditor {
                 .child(
                     theme::primary_button(&t, "Save")
                         .id("env-save")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Save")
+                        .map(|d| crate::ui::button::reachable(d, &t))
                         .when(!dirty, |d| d.opacity(0.5))
                         .when(dirty, |d| {
                             d.on_click(cx.listener(|this, _, _, cx| this.save(cx)))

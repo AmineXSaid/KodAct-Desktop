@@ -787,6 +787,9 @@ impl Render for BrowserView {
                 d.child(
                     crate::theme::text_button(&t, "Guides")
                         .id("web-guides-off")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Guides")
+                        .map(|d| crate::ui::button::reachable(d, &t))
                         .flex_none()
                         .tooltip(|window, cx| {
                             gpui::component::tooltip::Tooltip::new("Take the layout guides off")
@@ -802,6 +805,9 @@ impl Render for BrowserView {
                 d.child(
                     crate::theme::text_button(&t, super::design_bar::percent(zoom))
                         .id("web-zoom-reset")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label(super::design_bar::percent(zoom))
+                        .map(|d| crate::ui::button::reachable(d, &t))
                         .flex_none()
                         .tooltip(|window, cx| {
                             gpui::component::tooltip::Tooltip::new("Back to 100%").build(window, cx)
@@ -1112,6 +1118,9 @@ impl Render for BrowserView {
                     .child(
                         crate::theme::ghost_button(&t, "Try again")
                             .id("web-retry")
+                            .role(gpui::accesskit::Role::Button)
+                            .aria_label("Try again")
+                            .map(|d| crate::ui::button::reachable(d, &t))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.state.update(cx, |s, cx| {
                                     s.web_page.error = None;
@@ -1209,6 +1218,9 @@ impl Render for BrowserView {
                                 .child(
                                     crate::theme::ghost_button(&t, "Comment…")
                                         .id("design-marks-comment")
+                                        .role(gpui::accesskit::Role::Button)
+                                        .aria_label("Comment…")
+                                        .map(|d| crate::ui::button::reachable(d, &t))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.drawing = None;
                                             this.state.update(cx, |s, cx| s.design_comment_on_marks(cx))
@@ -1217,6 +1229,9 @@ impl Render for BrowserView {
                                 .child(
                                     crate::theme::text_button(&t, "Clear")
                                         .id("design-marks-clear")
+                                        .role(gpui::accesskit::Role::Button)
+                                        .aria_label("Clear")
+                                        .map(|d| crate::ui::button::reachable(d, &t))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.state.update(cx, |s, cx| s.design_clear_marks(cx))
                                         })),
@@ -1330,6 +1345,9 @@ impl Render for BrowserView {
                             crate::theme::ghost_button(&t, "Show")
                         }
                         .id("web-design-follow")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label(if following { "Stop following" } else { "Show" })
+                        .map(|d| crate::ui::button::reachable(d, &t))
                             .flex_none()
                             .on_click(move |_, _, cx| {
                                 state.update(cx, |s, cx| s.design_set_follow(!following, cx))
@@ -1669,6 +1687,9 @@ fn present_controls(t: &Theme, cx: &Context<BrowserView>) -> impl IntoElement {
                 .child(
                     crate::theme::text_button(t, "Exit · Esc")
                         .id("present-exit")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Exit · Esc")
+                        .map(|d| crate::ui::button::reachable(d, t))
                         .on_click(|_, window, cx| {
                             window.dispatch_action(Box::new(super::Present), cx)
                         }),
@@ -1749,6 +1770,9 @@ fn dialog_card(d: &PageDialog, t: &Theme, cx: &mut Context<BrowserView>) -> impl
                             d.child(
                                 crate::theme::ghost_button(t, "Cancel")
                                     .id("web-dialog-cancel")
+                                    .role(gpui::accesskit::Role::Button)
+                                    .aria_label("Cancel")
+                                    .map(|d| crate::ui::button::reachable(d, t))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.send(
                                             Cmd::Dialog {
@@ -1770,6 +1794,9 @@ fn dialog_card(d: &PageDialog, t: &Theme, cx: &mut Context<BrowserView>) -> impl
                                 },
                             )
                             .id("web-dialog-ok")
+                            .role(gpui::accesskit::Role::Button)
+                            .aria_label(if d.kind == "beforeunload" { "Leave" } else { "OK" })
+                            .map(|d| crate::ui::button::reachable(d, t))
                             .on_click(cx.listener(
                                 move |this, _, _, cx| {
                                     this.send(

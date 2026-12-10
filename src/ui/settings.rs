@@ -1343,6 +1343,7 @@ impl Settings {
                             "Edit this endpoint",
                             false,
                         )
+                        .aria_label(SharedString::from(format!("{}: {}", "Edit this endpoint", p.name)))
                         .on_click(cx.listener(
                             move |this, _, window, cx| {
                                 this.open_form(Some(edit_p.clone()), window, cx)
@@ -1358,6 +1359,7 @@ impl Settings {
                             "Diagnose: DNS, connection, TLS and the key, step by step",
                             false,
                         )
+                        .aria_label(SharedString::from(format!("{}: {}", "Diagnose: DNS, connection, TLS and the key, step by step", p.name)))
                         .on_click(move |_, _, cx| state.update(cx, |s, cx| s.diagnose(&name, cx)))
                     })
                     .child(
@@ -1561,6 +1563,9 @@ impl Settings {
             .child(
                 theme::text_button(t, "Cancel")
                     .id("cancel-form")
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label("Cancel")
+                    .map(|d| crate::ui::button::reachable(d, t))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.form = false;
                         cx.notify();
@@ -1570,6 +1575,9 @@ impl Settings {
                 d.child(
                     theme::ghost_button(t, "Save anyway")
                         .id("save-anyway")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Save anyway")
+                        .map(|d| crate::ui::button::reachable(d, t))
                         .on_click(
                             cx.listener(|this, _, window, cx| {
                                 this.check_and_save(true, window, cx)
@@ -2350,6 +2358,8 @@ impl Render for Settings {
         let hover = t.colors.hover;
         let mut side = div()
             .id("settings-nav")
+            .role(gpui::accesskit::Role::TabList)
+            .aria_label("Settings sections")
             .w(t.size.settings_nav)
             .flex_1()
             .min_h_0()
@@ -2392,6 +2402,10 @@ impl Render for Settings {
                 side = side.child(
                     div()
                         .id(SharedString::from(format!("tab-{label}")))
+                        .role(gpui::accesskit::Role::Tab)
+                        .aria_label(label)
+                        .aria_selected(on)
+                        .map(|d| super::button::reachable(d, &t))
                         .flex()
                         .flex_none()
                         .items_center()
@@ -2471,6 +2485,8 @@ impl Render for Settings {
         );
         let panel = div()
             .id("settings-panel")
+            .role(gpui::accesskit::Role::Dialog)
+            .aria_label("Settings")
             .occlude()
             .relative()
             .w(t.size.settings_width)

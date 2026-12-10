@@ -102,6 +102,9 @@ impl Render for ProfilesEditor {
                     .child(
                         theme::primary_button(&t, "New profile")
                             .id("new-profile")
+                            .role(gpui::accesskit::Role::Button)
+                            .aria_label("New profile")
+                            .map(|d| crate::ui::button::reachable(d, &t))
                             .on_click(cx.listener(|this, _, window, cx| this.create(window, cx))),
                     ),
             )
@@ -164,6 +167,9 @@ impl Render for ProfilesEditor {
                     )),
                     theme::danger_button(&t, "Delete")
                         .id("confirm-delete")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Delete")
+                        .map(|d| crate::ui::button::reachable(d, &t))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.confirm = None;
                             let n = name.clone();
@@ -236,6 +242,7 @@ impl Render for ProfilesEditor {
                             "Open its file to edit it",
                             false,
                         )
+                        .aria_label(SharedString::from(format!("{}: {}", "Open its file to edit it", p.name)))
                         .on_click(move |_, _, cx| cx.open_with_system(&path)),
                     )
                     .child(
@@ -246,6 +253,7 @@ impl Render for ProfilesEditor {
                             "Delete",
                             true,
                         )
+                        .aria_label(SharedString::from(format!("{}: {}", "Delete", p.name)))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.confirm = Some(del_name.clone());
                             cx.notify();

@@ -165,6 +165,9 @@ impl SlashCommands {
         let catalog = s.engine.catalog.clone();
         let add = theme::primary_button(t, "New command")
             .id("new-command")
+            .role(gpui::accesskit::Role::Button)
+            .aria_label("New command")
+            .map(|d| crate::ui::button::reachable(d, t))
             .on_click(cx.listener(|this, _, window, cx| this.open(None, window, cx)))
             .into_any_element();
         let mut out = div().flex().flex_col().gap(px(10.)).child(kit::header(
@@ -249,6 +252,9 @@ impl SlashCommands {
                 })),
                 theme::danger_button(t, "Delete")
                     .id("confirm-delete")
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label("Delete")
+                    .map(|d| crate::ui::button::reachable(d, t))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.delete(path.clone(), name.clone(), cx)
                     })),
@@ -288,6 +294,7 @@ impl SlashCommands {
                     "Edit",
                     false,
                 )
+                .aria_label(SharedString::from(format!("{}: {}", "Edit", format!("/{}", c.name))))
                 .on_click(
                     cx.listener(move |this, _, window, cx| {
                         this.open(Some(edit.clone()), window, cx)
@@ -302,6 +309,7 @@ impl SlashCommands {
                     "Delete",
                     true,
                 )
+                .aria_label(SharedString::from(format!("{}: {}", "Delete", format!("/{}", c.name))))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.confirm = Some(del.clone());
                     cx.notify();

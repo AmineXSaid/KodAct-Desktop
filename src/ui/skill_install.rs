@@ -477,6 +477,13 @@ impl Render for SkillInstall {
             theme::ghost_button(&t, busy.unwrap_or("Look again"))
         }
         .id("install-find")
+        .role(gpui::accesskit::Role::Button)
+        .aria_label(if self.looked.is_none() {
+            busy.unwrap_or("Find skills")
+        } else {
+            busy.unwrap_or("Look again")
+        })
+        .map(|d| crate::ui::button::reachable(d, &t))
         .when(busy.is_some(), |d| d.opacity(0.6))
         .when(busy.is_none(), |d| {
             d.on_click(cx.listener(|this, _, _, cx| this.look(cx)))
@@ -547,6 +554,9 @@ impl Render for SkillInstall {
                         .child(
                             theme::primary_button(&t, "Add marketplace")
                                 .id("install-add-market")
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label("Add marketplace")
+                                .map(|d| crate::ui::button::reachable(d, &t))
                                 .on_click(cx.listener(|this, _, _, cx| this.add_marketplace(cx))),
                         ),
                 );
@@ -564,7 +574,10 @@ impl Render for SkillInstall {
                             (!can).then(|| (t.colors.text_muted, "Plugins install on this computer; open a local project to add it.".to_string())),
                         ))
                         .when(can, |d| {
-                            d.child(theme::ghost_button(&t, "Install plugin").id("install-plugin").on_click(cx.listener(|this, _, _, cx| this.install_plugin(cx))))
+                            d.child(theme::ghost_button(&t, "Install plugin").id("install-plugin")
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label("Install plugin")
+                                .map(|d| crate::ui::button::reachable(d, &t)).on_click(cx.listener(|this, _, _, cx| this.install_plugin(cx))))
                         }),
                 );
             }
@@ -598,8 +611,11 @@ impl Render for SkillInstall {
                                 .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
                         )
                         .child(
-                            theme::primary_button(&t, label)
+                            theme::primary_button(&t, label.clone())
                                 .id("install-go")
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label(label)
+                                .map(|d| crate::ui::button::reachable(d, &t))
                                 .when(busy.is_some() || picked == 0, |d| d.opacity(0.6))
                                 .when(busy.is_none() && picked > 0, |d| {
                                     d.on_click(cx.listener(|this, _, _, cx| this.install(cx)))

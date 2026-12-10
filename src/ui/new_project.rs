@@ -218,6 +218,9 @@ impl Render for NewProject {
                         .child(
                             theme::ghost_button(&t, "Choose folder…")
                                 .id("np-open")
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label("Choose folder…")
+                                .map(|d| crate::ui::button::reachable(d, &t))
                                 .flex_none()
                                 .on_click(move |_, _, cx| {
                                     super::projects::open_folder(picker.clone(), cx)
@@ -271,6 +274,9 @@ impl Render for NewProject {
                                 .child(
                                     theme::primary_button(&t, "Create project")
                                         .id("np-create")
+                                        .role(gpui::accesskit::Role::Button)
+                                        .aria_label("Create project")
+                                        .map(|d| crate::ui::button::reachable(d, &t))
                                         .flex_none()
                                         .on_click(cx.listener(|this, _, _, cx| this.create(cx))),
                                 ),
@@ -478,6 +484,9 @@ impl Render for NewProject {
                         .child(
                             theme::primary_button(&t, "Clone and open")
                                 .id("np-clone")
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label("Clone and open")
+                                .map(|d| crate::ui::button::reachable(d, &t))
                                 .flex_none()
                                 .on_click(cx.listener(|this, _, _, cx| this.clone_it(cx))),
                         ),

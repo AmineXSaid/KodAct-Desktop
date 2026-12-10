@@ -209,6 +209,9 @@ impl Render for PluginsEditor {
         let browse =
             theme::ghost_button(&t, "Marketplaces")
                 .id("open-marketplaces")
+                .role(gpui::accesskit::Role::Button)
+                .aria_label("Marketplaces")
+                .map(|d| crate::ui::button::reachable(d, &t))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.state.update(cx, |s, cx| s.open_marketplaces(cx))
                 }))
@@ -252,6 +255,9 @@ impl Render for PluginsEditor {
                         .child(
                             theme::primary_button(&t, "Add folder")
                                 .id("add-plugin")
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label("Add folder")
+                                .map(|d| crate::ui::button::reachable(d, &t))
                                 .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
                         ),
                 )
@@ -295,6 +301,7 @@ impl Render for PluginsEditor {
                                 "Stop loading this folder (it stays on disk)",
                                 true,
                             )
+                            .aria_label(SharedString::from(format!("{}: {}", "Stop loading this folder (it stays on disk)", d)))
                             .on_click(cx.listener(
                                 move |this, _, _, cx| {
                                     let dirs: Vec<String> = this

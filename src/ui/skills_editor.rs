@@ -152,6 +152,9 @@ impl SkillsEditor {
             .child(
                 theme::ghost_button(t, "Install skill")
                     .id("install-skill")
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label("Install skill")
+                    .map(|d| crate::ui::button::reachable(d, t))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.state.update(cx, |s, cx| s.install_skill(cx));
                     })),
@@ -159,6 +162,9 @@ impl SkillsEditor {
             .child(
                 theme::primary_button(t, "New skill")
                     .id("new-skill")
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label("New skill")
+                    .map(|d| crate::ui::button::reachable(d, t))
                     .on_click(cx.listener(|this, _, window, cx| this.open(None, window, cx))),
             )
             .into_any_element();
@@ -259,6 +265,9 @@ impl SkillsEditor {
                 })),
                 theme::danger_button(t, "Delete")
                     .id("confirm-delete")
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label("Delete")
+                    .map(|d| crate::ui::button::reachable(d, t))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.confirm = None;
                         let (dir, name) = (dir.clone(), name.clone());
@@ -336,6 +345,7 @@ impl SkillsEditor {
                         "Copy to this project's machine (WSL, SSH)",
                         false,
                     )
+                    .aria_label(SharedString::from(format!("{}: {}", "Copy to this project's machine (WSL, SSH)", sk.name)))
                     .on_click(cx.listener(move |this, _, _, cx| this.copy_to_remote(&copy, cx))),
                 )
             })
@@ -348,6 +358,7 @@ impl SkillsEditor {
                         "Update",
                         false,
                     )
+                    .aria_label(SharedString::from(format!("{}: {}", "Update", sk.name)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let (dir, name) = (update_dir.clone(), update_name.clone());
                         this.state.update(cx, |s, cx| {
@@ -392,6 +403,7 @@ impl SkillsEditor {
                     "Edit",
                     false,
                 )
+                .aria_label(SharedString::from(format!("{}: {}", "Edit", sk.name)))
                 .on_click(
                     cx.listener(move |this, _, window, cx| {
                         this.open(Some(edit.clone()), window, cx)
@@ -406,6 +418,7 @@ impl SkillsEditor {
                     "Delete",
                     true,
                 )
+                .aria_label(SharedString::from(format!("{}: {}", "Delete", sk.name)))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.confirm = Some(del.clone());
                     cx.notify();

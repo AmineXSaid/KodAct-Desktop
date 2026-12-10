@@ -179,6 +179,7 @@ impl PermissionsEditor {
                     "Remove this rule",
                     true,
                 )
+                .aria_label(SharedString::from(format!("{}: {}", "Remove this rule", rule)))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let r = r.clone();
                     this.state.update(cx, |s, cx| {
@@ -246,6 +247,9 @@ impl Render for PermissionsEditor {
             .child(
                 theme::primary_button(&t, "Add rule")
                     .id("add-rule")
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label("Add rule")
+                    .map(|d| crate::ui::button::reachable(d, &t))
                     .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
             );
         let mut out = div()
