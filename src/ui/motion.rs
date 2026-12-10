@@ -1,8 +1,39 @@
 //! Motion settings shared by the animated pieces.
 
-/// Motion turned down: `KODACT_REDUCED_MOTION=1` shows still frames instead.
+/// Motion turned down: still frames instead. Windows' own setting decides
+/// (Settings > Accessibility > Visual effects > Animation effects off), or
+/// `KODACT_REDUCED_MOTION=1` (`0` forces motion on). Read once per run.
 pub fn reduced_motion() -> bool {
-    std::env::var("KODACT_REDUCED_MOTION").is_ok_and(|v| v == "1")
+    static REDUCED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *REDUCED.get_or_init(|| match std::env::var("KODACT_REDUCED_MOTION").as_deref() {
+        Ok("1") => true,
+        Ok("0") => false,
+        _ => system_animations_off(),
+    })
+}
+
+/// Windows' "Animation effects" switch, off.
+#[cfg(windows)]
+fn system_animations_off() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION,
+    };
+    let mut on: i32 = 1;
+    // SAFETY: SPI_GETCLIENTAREAANIMATION writes one BOOL to the pointer given.
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            &mut on as *mut i32 as *mut core::ffi::c_void,
+            0,
+        )
+    };
+    ok != 0 && on == 0
+}
+
+#[cfg(not(windows))]
+fn system_animations_off() -> bool {
+    false
 }
 
 /// For looking at a transition frame by frame: `KODACT_SLOW_MOTION=8` plays

@@ -391,6 +391,14 @@ impl Render for Sidebar {
             list = list.child(
                 div()
                     .id(SharedString::from(format!("group-{gkey}")))
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label(SharedString::from(format!(
+                        "{name}, {} {}{}",
+                        rows.len(),
+                        if rows.len() == 1 { "chat" } else { "chats" },
+                        if waiting > 0 { format!(", {waiting} need you") } else { String::new() }
+                    )))
+                    .aria_expanded(!folded)
                     .group("group-head")
                     .flex()
                     .items_center()
@@ -485,6 +493,9 @@ impl Render for Sidebar {
                 list = list.child(
                     div()
                         .id(("pinned-project", p.id))
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label(SharedString::from(format!("Project {}", p.name)))
+                        .aria_selected(active)
                         .flex()
                         .items_center()
                         .gap(t.space.sm)
@@ -548,8 +559,23 @@ impl Render for Sidebar {
                     .map(|p| p.name.clone());
                 let (state_menu, state_right) = (self.state.clone(), self.state.clone());
                 let sub = second_line(s, c, status, &t);
+                let said = format!(
+                    "{}{}{}",
+                    c.title,
+                    match status {
+                        ChatStatus::Working => ", working",
+                        ChatStatus::NeedsYou => ", needs you",
+                        ChatStatus::Error => ", ended on an error",
+                        ChatStatus::Unread => ", new reply",
+                        ChatStatus::Idle => "",
+                    },
+                    if pinned { ", pinned" } else { "" }
+                );
                 let row = div()
                     .id(("chat", id))
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label(SharedString::from(said))
+                    .aria_selected(selected)
                     .group("row")
                     .flex()
                     .items_center()
@@ -728,6 +754,8 @@ impl Render for Sidebar {
                                     .child(
                                         div()
                                             .id(("pin", id))
+                                            .role(gpui::accesskit::Role::Button)
+                                            .aria_label(if pinned { "Unpin" } else { "Pin" })
                                             .p(px(3.))
                                             .rounded(t.radius.small)
                                             .hover(move |st| st.bg(hover))
@@ -748,6 +776,8 @@ impl Render for Sidebar {
                                     .child(
                                         div()
                                             .id(("chat-more", id))
+                                            .role(gpui::accesskit::Role::Button)
+                                            .aria_label("More for this chat")
                                             .p(px(3.))
                                             .rounded(t.radius.small)
                                             .hover(move |st| st.bg(hover))
@@ -795,6 +825,12 @@ impl Render for Sidebar {
                 list = list.child(
                     div()
                         .id(SharedString::from(format!("group-more-{gkey}")))
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label(SharedString::from(if hidden > 0 {
+                            format!("Show {hidden} more")
+                        } else {
+                            "Show less".to_string()
+                        }))
                         .flex()
                         .items_center()
                         .h(t.size.row)
@@ -910,6 +946,9 @@ impl Render for Sidebar {
                    keys: Option<SharedString>| {
             div()
                 .id(SharedString::from(format!("nav-{key}")))
+                .role(gpui::accesskit::Role::Button)
+                .aria_label(label)
+                .aria_selected(on)
                 .on_hover(super::anim_icon::track(format!("nav-{key}")))
                 .group("nav")
                 .flex()
@@ -1121,6 +1160,8 @@ impl Render for Sidebar {
                     .child(
                         div()
                             .id("sidebar-account")
+                            .role(gpui::accesskit::Role::Button)
+                            .aria_label("Your account")
                             .flex_1()
                             .min_w_0()
                             .flex()
@@ -1194,6 +1235,8 @@ impl Render for Sidebar {
                     .child(
                         div()
                             .id("sidebar-settings")
+                            .role(gpui::accesskit::Role::Button)
+                            .aria_label("Settings")
                             .size(t.size.control)
                             .flex()
                             .items_center()

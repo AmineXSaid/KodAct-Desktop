@@ -1,0 +1,59 @@
+# Accessibility audit: first pass (December 2026)
+
+How it was checked: the app ran on Linux under Xvfb with AT-SPI on, and its
+accessibility tree was read the way a screen reader (Orca) reads it. GPUI
+builds one tree through AccessKit for every system, so on Windows Narrator
+and NVDA should get the same nodes. That hasn't been confirmed on Windows.
+
+A node reaches a screen reader only if it has a role (`.role(...)`). Plain
+text has none, so it is silent unless a parent names it.
+
+## Before
+
+The start screen exposed 15 nodes: the composer's controls, the four starter
+buttons and New chat. These were missing:
+
+- the whole sidebar: Search chats, Documents, Projects, every chat, the group
+  headers, the account and Settings;
+- the title bar: the project picker, "N needs you", search, the panel toggles;
+- the status bar: where chats run, the terminal, a ready update;
+- **every message in a chat.** A screen reader user could send a message but
+  couldn't hear the reply.
+
+## Fixed in this pass
+
+| Where | Now |
+|---|---|
+| Messages | Each message is one article: "You: …" or "KodAct: …", in plain words with the Markdown marks dropped. A reply's tool calls ("Ran cargo test"), asks ("Asked: … (waiting for you)") and files come one per line. |
+| Sidebar | Every chat is a button named by its title and state ("PPTX export keeps fonts, needs you", "…, working", "…, pinned"), selected when open. Group headers say their size and whether they're open; Pin, More, the nav rows, Account and Settings are named. |
+| Title bar | The project picker, the chat title, "1 chat needs you", search and the panel toggles (open or closed). |
+| Status bar | Where chats run (and whether connected), Show or Hide the terminal, a ready update. |
+| Dialogs | Every window built on the shared frame (Report a problem, confirmations, Settings' editors) reads as a dialog named by its title. |
+| Home | The greeting is a heading. |
+| Motion | Reduced motion now follows Windows' own switch (Settings > Accessibility > Visual effects > Animation effects), not only `KODACT_REDUCED_MOTION=1`. |
+
+The chat view is pixel for pixel the same as before: the changes are only
+in the accessibility tree.
+
+## Still to do, by priority
+
+1. **Keyboard reach (high).** Sidebar chats, title bar buttons and status bar
+   items have no Tab stop, so a keyboard user reaches them only through the
+   command palette (Ctrl+K) and shortcuts. They need `tab_index` and a visible
+   focus ring like `Button`'s.
+2. **The `theme::*_button` helpers (high).** About 100 buttons, mostly in
+   Settings and the editors, are drawn by these helpers without a role. Moving
+   them to `ui::button::Button` gives them a role, a name and a focus ring.
+3. **Announcements (medium).** Nothing is said when a chat starts needing you
+   or a reply finishes while you're elsewhere in the app. The OS notification
+   covers the case where KodAct isn't in front.
+4. **Long replies (medium).** A reply is read as one block. Moving through it
+   by paragraph or heading needs each block to be its own node.
+5. **Text size (medium).** Documents zoom, but the interface doesn't follow
+   Windows' text-size setting and has no zoom of its own.
+6. **Field labels (low).** Some text boxes are named by their placeholder.
+   Report a problem's box is called "What you were doing…" instead of
+   "What happened?".
+
+Already good: text contrast is held to WCAG AA by `src/palette_check.rs`, and
+the shortcuts sheet (F1) lists every binding.

@@ -422,6 +422,8 @@ impl Workspace {
         let state = self.state.clone();
         let title = div()
             .id("chat-title")
+            .role(gpui::accesskit::Role::Button)
+            .aria_label(SharedString::from(format!("Chat: {}", c.title)))
             // Occludes the title bar's drag area (on Windows a click there
             // would start a window move).
             .occlude()
@@ -499,6 +501,9 @@ impl Workspace {
         let toggle = |id: &'static str, path: &'static str, tip: &'static str, on: bool| {
             div()
                 .id(id)
+                .role(gpui::accesskit::Role::Button)
+                .aria_label(tip)
+                .aria_expanded(on)
                 .occlude()
                 // No tooltip over its own open menu or pane.
                 .when(!on, |d| {
@@ -553,6 +558,8 @@ impl Workspace {
                 < f32::from(t.size.title_commands) + side_w.max(40.) + 520.;
         let commands = div()
             .id("title-commands")
+            .role(gpui::accesskit::Role::Button)
+            .aria_label("Search commands, chats and models")
             .occlude()
             .flex()
             .flex_none()
@@ -640,6 +647,9 @@ impl Workspace {
                                     .child(
                                         div()
                                             .id("project")
+                                            .role(gpui::accesskit::Role::ComboBox)
+                                            .aria_label(SharedString::from(format!("Project: {}", s.project)))
+                                            .aria_expanded(s.switcher_open)
                                             .occlude()
                                             .flex()
                                             .items_center()
@@ -2978,6 +2988,9 @@ fn greeting_line(line: &str, split: bool, t: &crate::theme::Theme) -> impl IntoE
         t.size.home_heading
     };
     div()
+        .id("greeting")
+        .role(gpui::accesskit::Role::Heading)
+        .aria_label(SharedString::from(line.to_string()))
         .w_full()
         .flex()
         .justify_center()

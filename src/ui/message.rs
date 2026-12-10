@@ -150,6 +150,79 @@ pub(super) fn mark(el: AnyElement, b: usize, cx: &ItemContext) -> AnyElement {
 }
 
 pub fn render(m: &Message, cx: &ItemContext, t: &Theme) -> AnyElement {
+    let shown = render_shown(m, cx, t);
+    // A screen reader reads the message as one node, in plain words; the
+    // buttons under it stay reachable inside it.
+    match spoken(m) {
+        Some(words) => div()
+            .id(SharedString::from(format!("msg-{}-{}", cx.chat, cx.index)))
+            .role(gpui::accesskit::Role::Article)
+            .aria_label(words)
+            .w_full()
+            .child(shown)
+            .into_any_element(),
+        None => shown,
+    }
+}
+
+/// What a screen reader says for a message: who said it and its words, as
+/// plain text (no Markdown marks); a reply's tool calls and asks in a line
+/// each. Nothing for a turn's footer.
+pub fn spoken(m: &Message) -> Option<String> {
+    match m {
+        Message::User { text, .. } => Some(format!("You: {}", plain(text))),
+        Message::Assistant { blocks } => {
+            let lines: Vec<String> = blocks
+                .iter()
+                .filter_map(|b| match b {
+                    Block::Text(text) => Some(plain(text)),
+                    Block::Thinking { .. } => None,
+                    Block::Tool(call) => Some(
+                        format!("{} {}", call.kind.verb(call.status), call.target)
+                            .trim()
+                            .to_string(),
+                    ),
+                    Block::Permission { title, verdict, .. } => Some(format!(
+                        "Asked: {title}{}",
+                        if *verdict == Verdict::Pending {
+                            " (waiting for you)"
+                        } else {
+                            ""
+                        }
+                    )),
+                    Block::File(f) => Some(format!("Made a file: {}", f.name)),
+                })
+                .filter(|l| !l.is_empty())
+                .collect();
+            Some(format!("KodAct: {}", lines.join("\n")))
+        }
+        Message::Notice { text, .. } => Some(plain(text)),
+        Message::TurnEnd { .. } => None,
+    }
+}
+
+/// Markdown as the words it shows: marks dropped, code kept, a line between
+/// blocks.
+fn plain(md: &str) -> String {
+    use pulldown_cmark::{Event, Parser, TagEnd};
+    let mut out = String::new();
+    for ev in Parser::new(md) {
+        match ev {
+            Event::Text(s) | Event::Code(s) => out.push_str(&s),
+            Event::SoftBreak => out.push(' '),
+            Event::HardBreak => out.push('\n'),
+            Event::End(TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::Item | TagEnd::CodeBlock)
+                if !out.ends_with('\n') =>
+            {
+                out.push('\n');
+            }
+            _ => {}
+        }
+    }
+    out.trim().to_string()
+}
+
+fn render_shown(m: &Message, cx: &ItemContext, t: &Theme) -> AnyElement {
     match m {
         Message::User {
             text,
@@ -3846,6 +3919,19 @@ fn test_passed(out: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_screen_reader_hears_plain_words() {
+        assert_eq!(
+            super::plain("## Plan\n\nRun **`cargo test`**, then\nship.\n\n- one\n- two"),
+            "Plan\nRun cargo test, then ship.\none\ntwo"
+        );
+        let said = super::spoken(&crate::state::Message::Notice {
+            text: "Stopped *here*".into(),
+            error: false,
+        });
+        assert_eq!(said.as_deref(), Some("Stopped here"));
+    }
+
     #[test]
     fn a_folded_change_shows_its_first_hunk() {
         use crate::state::{DiffKind::*, DiffLine};

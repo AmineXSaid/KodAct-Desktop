@@ -85,6 +85,8 @@ pub fn render(
             crate::update::Status::Ready { release, .. } => Some(
                 div()
                     .id("status-update")
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label(gpui::SharedString::from(format!("KodAct {} is ready to install", release.version)))
                     .h(t.size.statusbar - px(4.))
                     .px(t.space.sm)
                     .flex()
@@ -114,6 +116,8 @@ pub fn render(
         .child(
             div()
                 .id("status-terminal")
+                .role(gpui::accesskit::Role::Button)
+                .aria_label(if open { "Hide the terminal" } else { "Show the terminal" })
                 .mr(t.space.sm)
                 .h(t.size.statusbar - px(4.))
                 .px(t.space.sm)

@@ -282,6 +282,11 @@ pub fn window(
     body: impl IntoElement,
     footer: Vec<AnyElement>,
 ) -> Stateful<gpui::Div> {
+    let title_text: SharedString = title_text.into();
+    // A screen reader hears it as a dialog, by its title.
+    let base = base
+        .role(gpui::accesskit::Role::Dialog)
+        .aria_label(title_text.clone());
     let head = header(
         t,
         title(t, title_text),

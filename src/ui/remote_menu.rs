@@ -993,6 +993,8 @@ pub fn indicator(s: &AppState, state: Entity<AppState>, t: &Theme) -> AnyElement
     let wash = t.colors.hover;
     div()
         .id("remote-indicator")
+        .role(gpui::accesskit::Role::Button)
+        .aria_label(SharedString::from(format!("Where chats run: {tip}")))
         .flex()
         .flex_none()
         .items_center()
