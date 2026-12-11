@@ -854,8 +854,6 @@ impl Render for Composer {
             (Some(_), None) => "Choose a model".into(),
             (Some(_), Some(p)) => p.display().to_string().into(),
         };
-        // Where the endpoint runs, quietly after the name: "· local".
-        let model_where: Option<&'static str> = s.active_profile().map(|p| p.locality());
         // A chat under way: its folder is the title bar's chip, and the
         // design chip only shows for a design chat.
         let started = s.chat().is_some_and(|c| !c.messages.is_empty());
@@ -1027,12 +1025,6 @@ impl Render for Composer {
                         .text_color(t.colors.text)
                         .child(model_name.clone()),
                 )
-                .children(model_where.map(|w| {
-                    div()
-                        .flex_none()
-                        .text_color(t.colors.text_subtle)
-                        .child(format!("· {w}"))
-                }))
             })
             .when(self.narrow && !picker_open, |d| {
                 let tip = model_name.clone();

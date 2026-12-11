@@ -229,9 +229,10 @@ fn card(
                 // Folded, the card still says its gist at the end; open,
                 // its body says it.
                 .child(div().flex_1())
-                // (The Environment card says where it runs open or folded.)
+                // (Open, the Environment card's Runs on row says where it
+                // runs, so its gist shows only folded.)
                 .children(trail)
-                .children(gist.filter(|_| folded || matches!(name, "Environment" | "Context" | "Used in this chat")).map(|g| {
+                .children(gist.filter(|_| gist_shows(name, folded)).map(|g| {
                     div()
                         .min_w_0()
                         .overflow_hidden()
@@ -264,6 +265,15 @@ fn card(
 /// The Environment card's body, as a key-value grid: where the agent runs,
 /// its folder and its branch. The first two open what they name (the remote
 /// menu, moving the chat to another project).
+/// Whether a card's header says its gist: folded always (the summary of
+/// what it hides); open only where the body has no row that says the same.
+fn gist_shows(name: &str, folded: bool) -> bool {
+    folded || matches!(name, "Context" | "Used in this chat")
+}
+
+/// The Folder row of a chat with no folder.
+const NO_FOLDER: &str = "None (plain chat)";
+
 fn environment(
     t: &Theme,
     state: &Entity<AppState>,
@@ -356,13 +366,16 @@ fn environment(
                 .id("session-move")
                 .min_w_0()
                 .cursor_pointer()
-                .font_family(t.font_mono.clone())
-                .text_size(t.text.caption)
+                // One face per kind of value: a path in mono, words in the
+                // body's sans.
+                .when(folder.is_some(), |d| {
+                    d.font_family(t.font_mono.clone()).text_size(t.text.caption)
+                })
                 .hover(move |d| d.text_color(hover))
                 .tooltip(move |w, cx| {
                     gpui::component::tooltip::Tooltip::new(folder_tip.clone()).build(w, cx)
                 })
-                .child(text(folder.map_or("No folder: a plain chat".to_string(), |p| {
+                .child(text(folder.map_or(NO_FOLDER.to_string(), |p| {
                     // A remote folder reads as its own path there.
                     crate::remote::Remote::parse(&p.path)
                         .map_or_else(|| home_short(&p.path), |r| r.path)
@@ -952,6 +965,18 @@ pub fn context_readout(s: &AppState, chat: usize) -> Option<(f32, String)> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn where_a_chat_runs_is_said_once() {
+        // Open, the Runs on row says it; the header would say it again.
+        assert!(!super::gist_shows("Environment", false));
+        assert!(super::gist_shows("Environment", true));
+        // Every folded card keeps a summary.
+        for name in ["Context", "Used in this chat", "Changes"] {
+            assert!(super::gist_shows(name, true), "{name}");
+        }
+        assert_eq!(super::NO_FOLDER, "None (plain chat)");
+    }
 
     #[test]
     fn every_part_of_the_context_has_its_own_swatch() {

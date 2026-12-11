@@ -287,12 +287,12 @@ impl Render for Sidebar {
         let hover = t.colors.hover;
         let projects_open = matches!(s.screen, Screen::Projects | Screen::Project(_));
         let loading = s.loading;
-        // Under your name: "local · 3 endpoints", or the remote the chat
-        // runs on.
+        // Under your name: how many endpoints there are ("3 endpoints").
+        // Whether the one in use is local or remote is the status bar's to
+        // say, beside its round trip: one place for each fact.
         let runs_on: SharedString = {
             let n = s.endpoints.as_ref().map_or(0, |e| e.profiles.len());
-            let place = s.active_profile().map_or("local", |p| p.locality());
-            format!("{place} · {n} endpoint{}", if n == 1 { "" } else { "s" }).into()
+            format!("{n} endpoint{}", if n == 1 { "" } else { "s" }).into()
         };
 
         let mut list = div()
@@ -1220,8 +1220,7 @@ impl Render for Sidebar {
                                             .text_color(t.colors.text_body)
                                             .child(name),
                                     )
-                                    // Where its chats run, and how many
-                                    // endpoints there are to run them on.
+                                    // How many endpoints there are.
                                     .child(
                                         div()
                                             .overflow_hidden()

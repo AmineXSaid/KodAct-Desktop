@@ -943,15 +943,15 @@ pub fn indicator(s: &AppState, state: Entity<AppState>, t: &Theme) -> AnyElement
         &str,
         SharedString,
     ) = match &look {
-        // Where it runs, always shown as VS Code does: this computer's plug
-        // when nothing is remote, quiet; the burgundy block is for a live
-        // remote connection.
+        // Where it runs, as VS Code shows it: this computer's plug alone
+        // when nothing is remote, quiet (the chat's Environment card names
+        // it); the burgundy block, named, is for a live remote connection.
         Look::Local => (
             gpui::transparent_black(),
             t.colors.text_muted,
-            Some("This computer".into()),
+            None,
             "icons/plug.svg",
-            "Open a remote window: WSL, SSH host or container (Ctrl+Alt+O)".into(),
+            "This computer · open a remote window: WSL, SSH host or container (Ctrl+Alt+O)".into(),
         ),
         Look::Busy(msg) => (
             t.extra.warning_tint,
