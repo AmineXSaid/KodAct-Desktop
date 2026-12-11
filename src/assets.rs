@@ -48,6 +48,8 @@ icons!(
     "boxes",
     "notebook-pen",
     "gauge",
+    "context-ring",
+    "shield-check",
     "lightbulb",
     "paw-print",
     "circle-user",

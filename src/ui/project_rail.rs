@@ -573,7 +573,7 @@ impl Render for ProjectRail {
             .child(theme::rule(&t))
             .child(row(
                 Part::Context,
-                "icons/gauge.svg",
+                "icons/context-ring.svg",
                 "Context",
                 "View".into(),
                 cx,

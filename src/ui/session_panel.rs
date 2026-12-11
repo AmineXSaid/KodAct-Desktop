@@ -890,7 +890,7 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
         .child(card(
             t,
             state,
-            ("icons/gauge.svg", "Context"),
+            ("icons/context-ring.svg", "Context"),
             none_yet(
                 context_empty,
                 usage.map(|u| format!("{} / {}", kilo(u.used()), kilo(u.window))),

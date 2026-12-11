@@ -121,7 +121,7 @@ impl ModeId {
 
     pub fn icon(self) -> &'static str {
         match self {
-            ModeId::Manual => "icons/hand.svg",
+            ModeId::Manual => "icons/shield-check.svg",
             ModeId::AcceptEdits => "icons/pencil.svg",
             ModeId::Auto => "icons/zap.svg",
             ModeId::Plan => "icons/scroll-text.svg",
@@ -304,5 +304,26 @@ mod tests {
         assert_eq!(flag_settings(None), None);
         let p = std::path::Path::new("/x/work.json");
         assert_eq!(flag_settings(Some(p)).as_deref(), Some("/x/work.json"));
+    }
+
+    #[test]
+    fn a_mode_never_borrows_the_hand_that_means_waiting_on_you() {
+        // The hand marks a chat that waits on you (the sidebar, the top
+        // bar's badge); a permission mode is a setting, so it has its own.
+        let all = [
+            ModeId::Manual,
+            ModeId::AcceptEdits,
+            ModeId::Auto,
+            ModeId::Plan,
+            ModeId::Bypass,
+            ModeId::DontAsk,
+        ];
+        for m in all {
+            assert_ne!(m.icon(), "icons/hand.svg", "{m:?}");
+        }
+        let mut icons: Vec<_> = all.iter().map(|m| m.icon()).collect();
+        icons.sort();
+        icons.dedup();
+        assert_eq!(icons.len(), all.len(), "each mode its own icon");
     }
 }
