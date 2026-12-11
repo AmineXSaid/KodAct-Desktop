@@ -1067,6 +1067,12 @@ impl FileRef {
                 return h.trim().to_string().into();
             }
         }
+        // A page: its own title (or first heading), as a browser tab names it.
+        if self.is_html() {
+            if let Some(t) = crate::ui::file_card::page_words(&self.content).0 {
+                return t.into();
+            }
+        }
         self.name
             .rsplit_once('.')
             .map_or(self.name.to_string(), |(stem, _)| stem.to_string())
@@ -1233,7 +1239,6 @@ impl Device {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DocMenu {
     Zoom,
-    More,
     /// A Markdown file's title: Rename, Versions.
     Title,
     /// Its headings, to jump to.
@@ -1462,7 +1467,8 @@ impl Chat {
                 return None;
             }
         }
-        (!edit || file.is_diagram()).then_some(file)
+        (!edit || file.is_diagram() || crate::diagram::has_svg(&file.name, &file.content))
+            .then_some(file)
     }
 
     /// A new, empty chat with a fresh conversation id.
@@ -15762,10 +15768,10 @@ pub fn doc_version_key(f: &FileRef) -> SharedString {
 /// A written document's card: Markdown, a diagram, an Office file or a PDF.
 fn file_card(name: String, ext: String, full: String, bytes: Vec<u8>) -> Option<FileRef> {
     {
-        // An HTML page gets a card only when it is a diagram (Diagram
-        // Design's pages are); other pages stay a tool row.
+        // An HTML page gets a card only when it holds a drawing (Diagram
+        // Design's pages do); other pages stay a tool row.
         if matches!(ext.as_str(), "html" | "htm")
-            && !crate::diagram::is_diagram(&name, &String::from_utf8_lossy(&bytes))
+            && !crate::diagram::has_svg(&name, &String::from_utf8_lossy(&bytes))
         {
             return None;
         }

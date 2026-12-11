@@ -764,7 +764,7 @@ impl Workspace {
             crate::ui::documents::all(s)
                 .into_iter()
                 .take(3)
-                .map(|(f, ..)| f)
+                .map(|d| d.file)
                 .filter(|f| {
                     f.bytes
                         .as_ref()
@@ -794,7 +794,7 @@ impl Workspace {
             let cards: Vec<gpui::AnyElement> = recent
                 .into_iter()
                 .enumerate()
-                .map(|(i, (f, chat, _chat_title))| {
+                .map(|(i, crate::ui::documents::Doc { file: f, chat, .. })| {
                     let thumb = f
                         .bytes
                         .as_ref()

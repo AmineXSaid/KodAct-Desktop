@@ -5,13 +5,14 @@
 //!
 //! - [`header`]: the title row, `panel_header` (44px) tall.
 //! - [`toolbar`]: the second row, `panel_toolbar` (36px) tall, in groups of
-//!   compact icon buttons set apart by hairlines. Below a width threshold the
-//!   trailing groups collapse into a "..." popover (`collapsed_from`).
+//!   compact icon buttons set apart by hairlines. When they don't fit, the
+//!   trailing groups wrap to a second row of the same bar (`rows_for`),
+//!   never into a popover over the content.
 //! - [`footer`]: the status line, `panel_footer` (32px) tall.
 //! - [`close_button`]: the one close control.
 
 use gpui::{
-    deferred, div, prelude::*, px, AnyElement, App, ClickEvent, ElementId, FontWeight, IntoElement,
+    div, prelude::*, px, AnyElement, App, ClickEvent, ElementId, FontWeight, IntoElement,
     SharedString, Stateful, Window,
 };
 
@@ -146,103 +147,108 @@ const GAP: f32 = 2.;
 /// A divider's width with its margins, and the "..." button's width.
 const DIVIDER_W: f32 = 9.;
 
-/// How many leading groups fit in `available` px (a divider between each),
-/// leaving room for the "..." button when any are left out: the trailing
-/// groups collapse first. All of them when they fit.
-pub fn collapsed_from(widths: &[f32], more_w: f32, available: f32) -> usize {
-    let total: f32 = widths.iter().sum::<f32>() + DIVIDER_W * widths.len().saturating_sub(1) as f32;
-    if total <= available {
-        return widths.len();
-    }
-    let mut used = more_w;
-    let mut shown = 0;
+/// How the groups lay out in rows `available` px wide: how many groups each
+/// row takes, in order. Each row takes as many as fit (a divider between
+/// each); a group wider than the row still gets a row of its own. One row
+/// when they all fit.
+pub fn rows_for(widths: &[f32], available: f32) -> Vec<usize> {
+    let mut rows: Vec<usize> = vec![];
+    let (mut used, mut n) = (0f32, 0usize);
     for w in widths {
-        let next = used + w + if shown > 0 { DIVIDER_W } else { 0. };
-        if next > available {
-            break;
+        let next = used + w + if n > 0 { DIVIDER_W } else { 0. };
+        if n > 0 && next > available {
+            rows.push(n);
+            (used, n) = (*w, 1);
+        } else {
+            (used, n) = (next, n + 1);
         }
-        used = next;
-        shown += 1;
     }
-    shown
+    if n > 0 {
+        rows.push(n);
+    }
+    rows
 }
 
-/// The tool row. `width` is the panel's width; groups that do not fit move,
-/// last first, into a "..." popover (`more_open` says whether it is open;
-/// `on_more` toggles it).
-#[allow(dead_code)] // the file view's toolbar (next step) is its first user
+/// The rows `toolbar` lays the groups in: the first leaves `trailing_w` px
+/// for what ends it.
+fn lines(widths: &[f32], available: f32, trailing_w: f32) -> Vec<usize> {
+    let first = rows_for(widths, available - trailing_w)
+        .first()
+        .copied()
+        .unwrap_or(0);
+    let mut lines = vec![first];
+    lines.extend(rows_for(&widths[first.min(widths.len())..], available));
+    lines
+}
+
+/// Where group `index` lands in `toolbar`: its row and its left edge in that
+/// row, in px from the row's padding, so a menu can hang under it.
+pub fn group_place(t: &Theme, width: f32, widths: &[f32], trailing_w: f32, index: usize) -> (usize, f32) {
+    let pad = f32::from(t.space.md + t.space.sm);
+    let mut at = 0;
+    for (row, n) in lines(widths, width - pad, trailing_w).into_iter().enumerate() {
+        if index < at + n {
+            let x = widths[at..index].iter().map(|w| w + DIVIDER_W).sum();
+            return (row, x);
+        }
+        at += n;
+    }
+    (0, 0.)
+}
+
+/// The tool row. `width` is the panel's width. Groups that don't fit go on
+/// a second row (and a third) under it, in the same fixed bar above the
+/// content: a tool is never hidden in a menu that covers the page it works
+/// on. `trailing` (with its width) ends the first row: the file's place.
 pub fn toolbar(
     t: &Theme,
     width: f32,
     groups: Vec<Group>,
-    more_open: bool,
-    on_more: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    trailing: Option<(AnyElement, f32)>,
 ) -> gpui::Div {
-    let more_w = f32::from(t.size.tool_btn);
     let pad = f32::from(t.space.md + t.space.sm);
+    let trailing_w = trailing.as_ref().map_or(0., |(_, w)| *w);
     let widths: Vec<f32> = groups.iter().map(|g| g.width).collect();
-    let shown = collapsed_from(&widths, more_w, width - pad);
-    let mut row = div()
+    // The first row leaves the trailing part its room; later rows have all.
+    let lines = lines(&widths, width - pad, trailing_w);
+    let line = || {
+        div()
+            .flex_none()
+            .h(t.size.panel_toolbar)
+            .flex()
+            .items_center()
+            .gap(px(GAP))
+            .pl(t.space.md)
+            .pr(t.space.sm)
+    };
+    let mut groups = groups.into_iter();
+    let mut trailing = trailing.map(|(e, _)| e);
+    let mut bar = div()
         .flex_none()
-        .h(t.size.panel_toolbar)
         .flex()
-        .items_center()
-        .gap(px(GAP))
-        .pl(t.space.md)
-        .pr(t.space.sm)
+        .flex_col()
         .bg(t.extra.panel)
         .border_b_1()
         .border_color(t.colors.border);
-    let mut hidden: Vec<Group> = Vec::new();
-    for (i, g) in groups.into_iter().enumerate() {
-        if i < shown {
+    for (r, n) in lines.into_iter().enumerate() {
+        if r > 0 && n == 0 {
+            continue;
+        }
+        let mut row = line();
+        for (i, g) in groups.by_ref().take(n).enumerate() {
             if i > 0 {
                 row = row.child(divider(t));
             }
             row = row.child(div().flex().items_center().gap(px(GAP)).children(g.tools));
-        } else {
-            hidden.push(g);
         }
+        if let Some(e) = trailing.take().filter(|_| r == 0) {
+            row = row
+                .child(div().flex_1().min_w(t.space.md))
+                .child(div().flex_shrink(1.).min_w_0().child(e));
+        }
+        bar = bar.child(row);
     }
-    if hidden.is_empty() {
-        return row;
-    }
-    let menu = more_open.then(|| {
-        deferred(super::motion::unfold(
-            div()
-                .absolute()
-                .top(t.size.panel_toolbar)
-                .right(t.space.sm)
-                .flex()
-                .flex_col()
-                .gap(t.space.xs)
-                .p(t.space.sm)
-                .bg(t.colors.surface)
-                .border_1()
-                .border_color(t.colors.border)
-                .rounded(t.radius.card)
-                .shadow(t.elevation_popover())
-                .children(
-                    hidden
-                        .into_iter()
-                        .map(|g| div().flex().items_center().gap(px(GAP)).children(g.tools)),
-                ),
-            "panel-toolbar-more",
-            false,
-            false,
-            t,
-        ))
-        .with_priority(2)
-    });
-    row.child(div().flex_1())
-        .child(
-            Button::icon("panel-toolbar-more", "icons/ellipsis.svg", "More tools")
-                .compact()
-                .selected(more_open)
-                .on_click(on_more),
-        )
-        .children(menu)
-        .relative()
+    bar
 }
 
 /// The status line: what is on the left (a position, a size) and what is on
@@ -339,16 +345,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn everything_shows_while_it_fits() {
-        assert_eq!(collapsed_from(&[60., 60., 90.], 28., 400.), 3);
+    fn everything_is_one_row_while_it_fits() {
+        assert_eq!(rows_for(&[60., 60., 90.], 400.), vec![3]);
     }
 
     #[test]
-    fn the_trailing_groups_collapse_first() {
-        // 60 + 9 + 60 + 9 + 90 = 228 does not fit in 200; the "..." button
-        // (28) keeps its place, so two groups stay (28 + 60 + 9 + 60 = 157).
-        assert_eq!(collapsed_from(&[60., 60., 90.], 28., 200.), 2);
-        assert_eq!(collapsed_from(&[60., 60., 90.], 28., 120.), 1);
-        assert_eq!(collapsed_from(&[60., 60., 90.], 28., 40.), 0);
+    fn what_doesnt_fit_wraps_to_a_row_under_it_not_a_popover() {
+        // 60 + 9 + 60 + 9 + 90 = 228 does not fit in 200: the last group
+        // takes a second row; nothing is left out.
+        assert_eq!(rows_for(&[60., 60., 90.], 200.), vec![2, 1]);
+        assert_eq!(rows_for(&[60., 60., 90.], 120.), vec![1, 1, 1]);
+        // Narrower than a group: it still gets its row.
+        assert_eq!(rows_for(&[60., 60., 90.], 40.), vec![1, 1, 1]);
+        assert_eq!(rows_for(&[], 40.), Vec::<usize>::new());
     }
 }
