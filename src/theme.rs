@@ -669,6 +669,11 @@ fn exact(r: u8, g: u8, b: u8, a: f32) -> Hsla {
 // does not name: status, diffs, the code well, the hero highlight, and the
 // app's fixed sizes. Components read these, never literals.
 
+// Each coloured token below belongs to one hue family, and each family
+// means one thing (`palette_check::HUES`, checked by test): crimson KodAct
+// and its primary action, red a fault, amber work under way, gold memory,
+// green a change that landed, teal waiting on you, blue the model's own
+// work, violet skills and Auto mode. Anything else is ink.
 #[derive(Clone, Copy)]
 pub struct ExtraColors {
     pub inset: Hsla,   // a quiet well inside a card: code blocks, terminal output
@@ -977,7 +982,8 @@ impl ExtraColors {
                 white_hot: rgb(0xf08a1c).into(),
                 key_line: hsla(0., 0., 0., 0.12),
                 agent: None,
-                memory: rgb(0x75591a).into(),
+                // Day memory leans to olive-gold, clear of the warning amber.
+                memory: rgb(0x6f5b1c).into(),
                 memory_tint: rgb(0xf6ecd2).into(),
                 code_inline_fg: rgb(0x2a2a2c).into(),
                 code_inline_bg: exact(0, 0, 0, 0.045),
