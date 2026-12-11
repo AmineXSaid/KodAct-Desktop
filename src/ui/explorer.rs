@@ -360,15 +360,7 @@ fn section(
         .gap(px(2.))
         .cursor_pointer()
         .hover(|s| s.bg(t.colors.hover))
-        .child(icon(
-            if shut {
-                "icons/chevron-right.svg"
-            } else {
-                "icons/chevron-down.svg"
-            },
-            px(14.),
-            t.colors.text,
-        ))
+        .child(super::button::disclosure(!shut, px(14.), t.colors.text))
         .child(
             div()
                 .flex_1()
@@ -445,15 +437,7 @@ fn row(r: Row, state: &Entity<AppState>, t: &Theme) -> AnyElement {
                 .flex()
                 .justify_center()
                 .children(folder.map(|shown| {
-                    icon(
-                        if shown {
-                            "icons/chevron-down.svg"
-                        } else {
-                            "icons/chevron-right.svg"
-                        },
-                        px(14.),
-                        t.colors.text_muted,
-                    )
+                    super::button::disclosure(shown, px(14.), t.colors.text_muted)
                 })),
         )
         .child(gpui::img(glyph).flex_none().size(px(16.)).mr(px(6.)))

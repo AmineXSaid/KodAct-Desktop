@@ -746,15 +746,7 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                 .child(super::lead_icon("icons/check.svg", t.colors.text_subtle, t))
                 .child(div().font_weight(gpui::FontWeight::MEDIUM).child(label))
                 .child(div().flex_1())
-                .child(icon(
-                    if fold_open {
-                        "icons/chevron-down.svg"
-                    } else {
-                        "icons/chevron-right.svg"
-                    },
-                    t.size.icon_sm,
-                    t.colors.text_subtle,
-                )),
+                .child(super::button::disclosure(fold_open, t.size.icon_sm, t.colors.text_subtle)),
         )
         .w_full()
         .expanded(fold_open)
@@ -875,15 +867,7 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                             },
                         )
                         .when(adds + dels > 0, |d| d.child(message::diff_counts(adds, dels, t)))
-                        .child(icon(
-                            if sub_open {
-                                "icons/chevron-down.svg"
-                            } else {
-                                "icons/chevron-right.svg"
-                            },
-                            t.size.icon_sm,
-                            t.colors.text_subtle,
-                        )),
+                        .child(super::button::disclosure(sub_open, t.size.icon_sm, t.colors.text_subtle)),
                     )
                     // Closed, its pictures sit under the line, under its words.
                     .children(

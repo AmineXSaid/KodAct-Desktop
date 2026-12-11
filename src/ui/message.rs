@@ -1306,15 +1306,7 @@ fn toggle(
 }
 
 fn chevron(open: bool, t: &Theme) -> gpui::Svg {
-    icon(
-        if open {
-            "icons/chevron-down.svg"
-        } else {
-            "icons/chevron-right.svg"
-        },
-        t.size.icon_sm,
-        t.colors.text_subtle,
-    )
+    super::button::disclosure(open, t.size.icon_sm, t.colors.text_subtle)
 }
 
 /// The model's reasoning, folded to one quiet line: "Thinking" (a soft
@@ -1366,15 +1358,7 @@ fn thinking(
             .mr(px(2.)),
         )
         .child(label.clone())
-        .child(icon(
-            if open {
-                "icons/chevron-down.svg"
-            } else {
-                "icons/chevron-right.svg"
-            },
-            t.size.icon_xs,
-            t.colors.text_subtle,
-        ));
+        .child(super::button::disclosure(open, t.size.icon_xs, t.colors.text_subtle));
 
     div()
         .flex()
@@ -2007,15 +1991,7 @@ pub(super) fn show_more_toggle(
         .text_size(t.text.caption)
         .font_weight(FontWeight::MEDIUM)
         .text_color(accent)
-        .child(icon(
-            if expanded {
-                "icons/chevron-up.svg"
-            } else {
-                "icons/chevron-down.svg"
-            },
-            t.size.icon_xs,
-            accent,
-        ))
+        .child(super::button::disclosure(expanded, t.size.icon_xs, accent))
         .child(label.clone());
     super::button::KeyRow::new(
         SharedString::from(id),

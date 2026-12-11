@@ -12,7 +12,7 @@ use std::time::Instant;
 use gpui::{div, prelude::*, px, AnyElement, Entity, FontWeight, SharedString};
 
 use super::agent_roster::{self, Counts, Filter};
-use super::{icon, AGENT_JUMPER};
+use super::AGENT_JUMPER;
 use crate::state::{AgentRun, AppState};
 use crate::theme::Theme;
 
@@ -89,15 +89,7 @@ pub fn button(
                     .bg(t.extra.danger),
             )
         })
-        .child(icon(
-            if open {
-                "icons/chevron-up.svg"
-            } else {
-                "icons/chevron-down.svg"
-            },
-            t.size.icon_xs,
-            t.colors.text_subtle,
-        ))
+        .child(super::button::selector_mark(t.size.icon_xs, t.colors.text_subtle))
         .on_mouse_down(gpui::MouseButton::Left, |_, window, _| window.prevent_default())
         .on_click({
             let toggle = toggle.clone();

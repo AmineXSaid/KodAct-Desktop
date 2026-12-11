@@ -297,15 +297,7 @@ impl ProjectKnowledge {
                                 .w(t.size.icon_sm)
                                 .flex_none()
                                 .when(dir, |d| {
-                                    d.child(icon(
-                                        if open {
-                                            "icons/chevron-down.svg"
-                                        } else {
-                                            "icons/chevron-right.svg"
-                                        },
-                                        t.size.icon_xs,
-                                        t.colors.text_subtle,
-                                    ))
+                                    d.child(super::button::disclosure(open, t.size.icon_xs, t.colors.text_subtle))
                                     .on_click(cx.listener(
                                         move |this, _, _, cx| {
                                             cx.stop_propagation();

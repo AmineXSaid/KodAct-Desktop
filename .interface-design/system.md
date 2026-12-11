@@ -177,7 +177,7 @@ One family; every control takes keyboard focus (a `primary` edge shows for the k
 - Width: up to 640px, centred
 - One unit: a white box (radius 16px, 1px `border`, `border_strong` while focused, tinted by the mode when one is set) resting in a `sunk` tray
 - Text: 14px; the outlined + bottom left and Send bottom right, 10px from the box's edges
-- The tray: the project, the context ring, the model and the mode as quiet 28px selectors: a 14px icon, the label, a chevron that flips while open; washed on hover, raised onto `surface` with a hairline while open
+- The tray: the project, the context ring, the model and the mode as quiet 28px selectors: a 14px icon, the label, an up-down chevron (a selector's mark; a lone chevron is only ever an expander, turning from right to down); washed on hover, raised onto `surface` with a hairline while open
 
 ### Card Default
 - Border: 1px `border`

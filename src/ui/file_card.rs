@@ -622,15 +622,7 @@ fn inline_diagram(
                     .text_size(t.text.caption)
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.colors.text)
-                    .child(icon(
-                        if v.text_open {
-                            "icons/chevron-down.svg"
-                        } else {
-                            "icons/chevron-right.svg"
-                        },
-                        t.size.icon_sm,
-                        t.colors.text_muted,
-                    ))
+                    .child(super::button::disclosure(v.text_open, t.size.icon_sm, t.colors.text_muted))
                     .child("Read as text")
                     .on_click(move |_, _, cx| {
                         texter.update(cx, |s, cx| s.toggle_diagram_code(tkey.clone(), cx))

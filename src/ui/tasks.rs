@@ -231,15 +231,7 @@ pub fn render(
             icon("icons/list-todo.svg", t.size.icon_sm, t.colors.text_muted).into_any_element()
         })
         .child(summary)
-        .child(icon(
-            if open {
-                "icons/chevron-up.svg"
-            } else {
-                "icons/chevron-down.svg"
-            },
-            t.size.icon_xs,
-            t.colors.text_subtle,
-        ))
+        .child(super::button::selector_mark(t.size.icon_xs, t.colors.text_subtle))
         .on_click(move |ev, _, cx| {
             let at = super::click_down(ev);
             toggle.update(cx, |s, cx| s.toggle_tasks_at(Some(at), cx));

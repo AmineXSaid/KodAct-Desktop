@@ -583,15 +583,7 @@ impl Render for DesignHome {
             format!("{} · {}", crate::i18n::tr("Routines"), routines.len()),
         )
         .gap(t.space.xs)
-        .child(icon(
-            if self.routines_open {
-                "icons/chevron-up.svg"
-            } else {
-                "icons/chevron-down.svg"
-            },
-            t.size.icon_xs,
-            t.colors.text_muted,
-        ))
+        .child(super::button::disclosure(self.routines_open, t.size.icon_xs, t.colors.text_muted))
         .id("gallery-routines")
         .role(gpui::accesskit::Role::Button)
         .aria_label(format!("{} · {}", crate::i18n::tr("Routines"), routines.len()))

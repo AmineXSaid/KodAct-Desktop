@@ -822,18 +822,31 @@ pub fn selector(t: &Theme, id: impl Into<ElementId>, open: bool) -> gpui::Statef
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
-/// The chevron a selector ends with: down, or up while its menu (which
-/// opens above) is showing.
-pub fn chevron(t: &Theme, open: bool) -> gpui::Svg {
-    icon(
-        if open {
-            "icons/chevron-up.svg"
-        } else {
-            "icons/chevron-down.svg"
-        },
-        t.size.icon_xs,
-        t.colors.text_muted,
-    )
+/// The mark a selector ends with: an up-down chevron, open or not (the
+/// raised, edged button says it is open). Never a lone down chevron: that
+/// is a section shown open (`disclosure`), so the two never read alike.
+pub fn chevron(t: &Theme, _open: bool) -> gpui::Svg {
+    selector_mark(t.size.icon_xs, t.colors.text_muted)
+}
+
+/// A selector's up-down chevron at `size`, for a picker drawn by hand.
+pub fn selector_mark(size: gpui::Pixels, color: gpui::Hsla) -> gpui::Svg {
+    icon(SELECTOR, size, color)
+}
+
+/// A section's expander: one chevron, pointing right while folded and
+/// turned a quarter to point down while open.
+pub fn disclosure(open: bool, size: gpui::Pixels, color: gpui::Hsla) -> gpui::Svg {
+    icon(DISCLOSURE, size, color)
+        .with_transformation(gpui::Transformation::rotate(gpui::percentage(disclosure_turn(open))))
+}
+
+const SELECTOR: &str = "icons/chevrons-up-down.svg";
+const DISCLOSURE: &str = "icons/chevron-right.svg";
+
+/// How far the expander's chevron has turned: none folded, a quarter open.
+fn disclosure_turn(open: bool) -> f32 {
+    if open { 0.25 } else { 0. }
 }
 
 /// A keyboard-accessible clickable / expandable row usable from pure `AnyElement`
@@ -961,6 +974,17 @@ impl RenderOnce for KeyRow {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_selector_and_an_expander_never_share_a_chevron() {
+        assert_ne!(super::SELECTOR, super::DISCLOSURE);
+        assert_eq!(super::disclosure_turn(false), 0.);
+        assert_eq!(super::disclosure_turn(true), 0.25);
+        // No expander draws a down chevron of its own, nor a selector a
+        // lone one: the disclosure turns, the selector's mark points both ways.
+        assert!(!super::DISCLOSURE.ends_with("chevron-down.svg"));
+        assert!(super::SELECTOR.ends_with("chevrons-up-down.svg"));
+    }
     use super::*;
     use crate::palette_check::contrast;
 

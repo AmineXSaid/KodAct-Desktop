@@ -471,11 +471,7 @@ impl Render for Sidebar {
                             .when(!folded, |d| {
                                 d.invisible().group_hover("group-head", |st| st.visible())
                             })
-                            .child(icon(
-                                if folded { "icons/chevron-right.svg" } else { "icons/chevron-down.svg" },
-                                t.size.icon_xs,
-                                t.colors.text_subtle,
-                            )),
+                            .child(super::button::disclosure(!folded, t.size.icon_xs, t.colors.text_subtle)),
                     ),
             );
             if folded {
