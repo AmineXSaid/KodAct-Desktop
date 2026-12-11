@@ -424,9 +424,26 @@ fn strip_view(
 /// (`Some(None)`), or still being built (`None`, a placeholder holds its
 /// place).
 #[allow(clippy::too_many_arguments)]
+/// A card's "v2 · Updated" badge, for a file the chat made before: the
+/// card updates in place, so this is how you see it changed.
+pub fn version_badge(version: usize, t: &Theme) -> Option<AnyElement> {
+    (version > 1).then(|| {
+        div()
+            .flex_none()
+            .px(t.space.xs)
+            .rounded(t.radius.small)
+            .bg(t.colors.hover)
+            .text_size(t.text.caption)
+            .text_color(t.colors.text_muted)
+            .child(format!("v{version} · Updated"))
+            .into_any_element()
+    })
+}
+
 pub fn render(
     file: &FileRef,
     key: &str,
+    version: usize,
     state: Entity<AppState>,
     open: bool,
     writing: bool,
@@ -476,14 +493,23 @@ pub fn render(
                 .gap(px(2.))
                 .child(
                     div()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .font_family(t.font_display.clone())
-                        .text_size(t.text.subheading)
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.colors.text_strong)
-                        .child(file.title()),
+                        .flex()
+                        .items_center()
+                        .gap(t.space.sm)
+                        .min_w_0()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .font_family(t.font_display.clone())
+                                .text_size(t.text.subheading)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(t.colors.text_strong)
+                                .child(file.title()),
+                        )
+                        .children(version_badge(version, t)),
                 )
                 .child(
                     div()
@@ -551,7 +577,31 @@ pub fn render(
                 }))
                 .into_any_element(),
         ),
-        Some(None) => None,
+        // Drawn and nothing came, or it took too long: say so, with Retry,
+        // rather than leave an empty card or a placeholder that never ends.
+        Some(None) => Some({
+            let (st, f) = (state.clone(), file.clone());
+            div()
+                .flex()
+                .items_center()
+                .gap(t.space.sm)
+                .text_size(t.text.caption)
+                .text_color(t.colors.text_muted)
+                .child(icon("icons/image.svg", t.size.icon_sm, t.colors.text_subtle))
+                .child(div().flex_1().min_w_0().child("Couldn't draw a preview of this file."))
+                .child(
+                    super::button::Button::ghost(
+                        SharedString::from(format!("file-retry-{key}")),
+                        "Retry",
+                    )
+                    .compact()
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        st.update(cx, |s, cx| s.retry_card_preview(f.clone(), cx));
+                    }),
+                )
+                .into_any_element()
+        }),
         Some(Some(s)) => Some(strip_view(file, &s, key, state.clone(), t)),
     };
     let opener = state;

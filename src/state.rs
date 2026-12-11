@@ -1454,18 +1454,32 @@ impl Chat {
     /// Brings `file`'s card in the reply being written up to date; the file
     /// back when it needs a card of its own (`AppState::place_card`).
     fn update_card(&mut self, file: FileRef, edit: bool) -> Option<FileRef> {
-        if let Some(Message::Assistant { blocks }) = self.messages.last_mut() {
-            let shown = blocks.iter_mut().find_map(|b| match b {
+        // The turn's card for this file, wherever in the turn it is: a notice
+        // or a second stretch of the reply between two writes must not give
+        // the file a second card.
+        let turn = self
+            .messages
+            .iter()
+            .rposition(|m| matches!(m, Message::User { .. }))
+            .map_or(0, |i| i + 1);
+        let shown = self.messages[turn..]
+            .iter_mut()
+            .rev()
+            .filter_map(|m| match m {
+                Message::Assistant { blocks } => Some(blocks),
+                _ => None,
+            })
+            .flat_map(|blocks| blocks.iter_mut())
+            .find_map(|b| match b {
                 Block::File(f) if crate::doc_versions::same_file(f, &file) => Some(f),
                 _ => None,
             });
-            if let Some(f) = shown {
-                if *f != file {
-                    *f = file;
-                    self.version += 1;
-                }
-                return None;
+        if let Some(f) = shown {
+            if *f != file {
+                *f = file;
+                self.version += 1;
             }
+            return None;
         }
         (!edit || file.is_diagram() || crate::diagram::has_svg(&file.name, &file.content))
             .then_some(file)
@@ -15756,6 +15770,10 @@ impl AppState {
     }
 }
 
+/// How long a card's preview may take before the card stops waiting for
+/// it: past Office's and LibreOffice's own limit (`office_render`, 90 s).
+const CARD_DRAW_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// Which version of a file a card holds: its name and a key of its content.
 pub fn doc_version_key(f: &FileRef) -> SharedString {
     let key = match &f.bytes {
@@ -16226,6 +16244,7 @@ impl AppState {
                 continue;
             }
             std::sync::Arc::make_mut(&mut self.card_strips).insert(key, None);
+            self.give_up_drawing_after(key, cx);
             let task = cx.background_spawn(async move { crate::strip::build(&file) });
             cx.spawn(async move |this, cx| {
                 let strip = task.await.map(std::sync::Arc::new);
@@ -16237,6 +16256,44 @@ impl AppState {
             })
             .detach();
         }
+    }
+
+    /// A card's preview that hasn't come back within `CARD_DRAW_LIMIT` is
+    /// given up on: the card says it couldn't be drawn and offers Retry,
+    /// instead of a placeholder that waits for ever. (A drawing that comes
+    /// back later still shows.)
+    fn give_up_drawing_after(&mut self, key: u64, cx: &mut Context<Self>) {
+        let timer = cx.background_executor().timer(CARD_DRAW_LIMIT);
+        cx.spawn(async move |this, cx| {
+            timer.await;
+            let _ = this.update(cx, |s, cx| {
+                if !s.card_drawn.contains(&key) {
+                    eprintln!("card preview {key:x} not drawn after {CARD_DRAW_LIMIT:?}; giving up");
+                    std::sync::Arc::make_mut(&mut s.card_drawn).insert(key);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Draw a card's preview again (its Retry): forget the failed attempt and
+    /// ask for it afresh.
+    pub fn retry_card_preview(&mut self, file: FileRef, cx: &mut Context<Self>) {
+        let keys = [
+            crate::strip::key(&file),
+            file.bytes.as_ref().map_or(0, |b| crate::office_render::key(b)),
+        ];
+        for k in keys {
+            std::sync::Arc::make_mut(&mut self.card_strips).remove(&k);
+            std::sync::Arc::make_mut(&mut self.card_thumbs).remove(&k);
+            std::sync::Arc::make_mut(&mut self.card_drawn).remove(&k);
+        }
+        if crate::strip::applies(&file) {
+            self.want_strips(vec![file.clone()], cx);
+        }
+        self.want_thumbs(vec![file], cx);
+        cx.notify();
     }
 
     /// Open a file beside the chat at one of its parts, a strip's frame: a
@@ -16284,6 +16341,7 @@ impl AppState {
                 continue;
             }
             std::sync::Arc::make_mut(&mut self.card_thumbs).insert(key, None);
+            self.give_up_drawing_after(key, cx);
             let name = file.name.to_string();
             cx.spawn(async move |this, cx| {
                 let (thumb, pages) = cx
@@ -19195,6 +19253,35 @@ mod tests {
         let readme = card("README.md", "# KodAct");
         assert_eq!(chat.update_card(readme.clone(), true), None);
         assert_eq!(chat.update_card(readme.clone(), false), Some(readme));
+    }
+
+    #[test]
+    fn a_deck_written_twice_in_a_turn_keeps_one_card() {
+        use super::{Block, Chat, FileRef, Message};
+        let deck = |path: &str, bytes: &[u8]| FileRef {
+            name: "kids_cancer.pptx".into(),
+            path: Some(path.to_string().into()),
+            content: "".into(),
+            bytes: Some(std::sync::Arc::from(bytes.to_vec().into_boxed_slice())),
+        };
+        let mut chat = Chat::new(1, 1, "t".into());
+        let v1 = deck("/p/out/kids_cancer.pptx", b"one");
+        chat.messages = vec![
+            Message::user("make the deck".into(), std::time::SystemTime::now()),
+            Message::Assistant { blocks: vec![Block::File(v1)] },
+            // A notice in the middle of the turn starts a new stretch of reply.
+            Message::Notice { text: "Reconnected".into(), error: false },
+            Message::Assistant { blocks: vec![] },
+        ];
+        // Written again, its path spelled another way: the first card updates.
+        let v2 = deck("/p/./out/kids_cancer.pptx", b"two");
+        assert_eq!(chat.update_card(v2.clone(), false), None);
+        let Message::Assistant { blocks } = &chat.messages[1] else { panic!() };
+        assert!(matches!(&blocks[..], [Block::File(f)] if f == &v2));
+        // The next turn's write is a new version with its own card.
+        chat.messages.push(Message::user("again".into(), std::time::SystemTime::now()));
+        let v3 = deck("/p/out/kids_cancer.pptx", b"three");
+        assert_eq!(chat.update_card(v3.clone(), false), Some(v3));
     }
 
     #[test]

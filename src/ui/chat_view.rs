@@ -792,7 +792,24 @@ impl Render for ChatView {
                         && s.panel == Some(crate::state::PanelTab::Agents))
                     .then(|| s.selected_agent_id().map(str::to_string))
                     .flatten();
+                    // The files earlier messages made: a card for a file
+                    // made before says which version it is.
+                    let earlier_files: std::rc::Rc<Vec<crate::state::FileRef>> = std::rc::Rc::new(
+                        chat.messages[..ix]
+                            .iter()
+                            .filter_map(|m| match m {
+                                Message::Assistant { blocks } => Some(blocks.as_slice()),
+                                _ => None,
+                            })
+                            .flatten()
+                            .filter_map(|b| match b {
+                                Block::File(f) => Some(f.clone()),
+                                _ => None,
+                            })
+                            .collect(),
+                    );
                     let ctx = ItemContext {
+                        earlier_files,
                         state: state.clone(),
                         marks: match m {
                             Message::User { text, .. } => super::autocomplete::marks(text, s, true),

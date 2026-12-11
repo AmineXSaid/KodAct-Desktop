@@ -65,6 +65,25 @@ pub fn file_key(f: &FileRef) -> String {
     }
 }
 
+/// Which version of its file `file` is, given the cards made before it
+/// (oldest first): 1 for a file new here, 2 once it was written before with
+/// other content, and so on. A card showing the same content again is the
+/// same version.
+pub fn version_number(earlier: &[FileRef], file: &FileRef) -> usize {
+    let mut n = 0;
+    let mut last: Option<&FileRef> = None;
+    for f in earlier.iter().filter(|f| same_file(f, file)) {
+        if last.is_none_or(|l| !same_content(l, f)) {
+            n += 1;
+        }
+        last = Some(f);
+    }
+    match last {
+        Some(l) if same_content(l, file) => n.max(1),
+        _ => n + 1,
+    }
+}
+
 /// `file`'s versions in `chat`, oldest first (a card shown twice with the
 /// same content is one version).
 pub fn versions(chat: &Chat, file: &FileRef) -> Vec<FileRef> {
@@ -393,6 +412,18 @@ mod tests {
             content: content.into(),
             bytes: None,
         }
+    }
+
+    #[test]
+    fn a_card_knows_which_version_it_is() {
+        let v = |c: &str| md("a.md", "/p/a.md", c);
+        assert_eq!(version_number(&[], &v("1")), 1);
+        assert_eq!(version_number(&[v("1")], &v("2")), 2);
+        assert_eq!(version_number(&[v("1"), v("2"), v("2")], &v("3")), 3);
+        // Shown again unchanged: still the version it was.
+        assert_eq!(version_number(&[v("1"), v("2")], &v("2")), 2);
+        // Another file doesn't count.
+        assert_eq!(version_number(&[md("b.md", "/p/b.md", "1")], &v("1")), 1);
     }
 
     #[test]

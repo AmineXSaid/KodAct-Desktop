@@ -24,6 +24,9 @@ use crate::theme::{self, Theme};
 
 pub struct ItemContext {
     pub state: Entity<AppState>,
+    /// The file cards of the chat's earlier messages, oldest first: a card
+    /// for a file made before says "v2 · Updated".
+    pub earlier_files: std::rc::Rc<Vec<crate::state::FileRef>>,
     /// Your message's mentions (`/skill`, `/command`, `@path`), shown bold as
     /// in the box: a skill in its colour, the others in the accent.
     pub marks: Vec<(std::ops::Range<usize>, super::autocomplete::Mark)>,
@@ -1250,11 +1253,13 @@ pub(super) fn block(blocks: &[Block], b: usize, cx: &ItemContext, t: &Theme) -> 
                     .unwrap_or(1.),
                 text_open: cx.sources.contains(&super::file_card::text_key(&key)),
             };
+            let version = crate::doc_versions::version_number(&cx.earlier_files, file);
             if crate::strip::applies(file) {
                 let k = crate::strip::key(file);
                 return super::file_strip::render(
                     file,
                     &key,
+                    version,
                     cx.state.clone(),
                     cx.open_doc.as_ref() == Some(file),
                     file.path
@@ -1273,6 +1278,7 @@ pub(super) fn block(blocks: &[Block], b: usize, cx: &ItemContext, t: &Theme) -> 
             super::file_card::render(
                 file,
                 &key,
+                version,
                 cx.state.clone(),
                 cx.open_doc.as_ref() == Some(file),
                 file.path

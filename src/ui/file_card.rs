@@ -380,6 +380,7 @@ pub fn text_key(key: &str) -> SharedString {
 pub fn render(
     file: &FileRef,
     key: &str,
+    version: usize,
     state: Entity<AppState>,
     open: bool,
     writing: bool,
@@ -441,6 +442,7 @@ pub fn render(
             .flex_1()
             .min_w_0(),
         )
+        .children(super::file_strip::version_badge(version, t))
         .on_click(move |_, _, cx| opener.update(cx, |s, cx| s.open_doc(to_open.clone(), cx)))
         .into_any_element()
 }
