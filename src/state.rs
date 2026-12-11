@@ -2845,6 +2845,9 @@ pub struct AppState {
     /// The task panel and the approvals list are open.
     pub tasks_open: bool,
     pub approvals_open: bool,
+    /// The floating layers in the order they opened (`overlay.rs`): one
+    /// shows at a time, and Esc closes the newest.
+    pub overlays: crate::overlay::Stack,
     pub tasks_dismissed_at: Option<gpui::Point<gpui::Pixels>>,
     pub approvals_dismissed_at: Option<gpui::Point<gpui::Pixels>>,
     /// Asks just answered from the inbox, sliding out: where each stood in
@@ -3223,6 +3226,7 @@ impl AppState {
             thought: Default::default(),
             tasks_open: false,
             approvals_open: false,
+            overlays: Default::default(),
             tasks_dismissed_at: None,
             approvals_dismissed_at: None,
             inbox_leaving: vec![],
@@ -10007,8 +10011,25 @@ fix everything under 8, render it again to check, then tell me the scores before
     }
 
     pub fn toggle_tasks(&mut self, cx: &mut Context<Self>) {
+        if !self.tasks_open {
+            self.open_overlay(crate::overlay::Overlay::Tasks);
+        }
         self.tasks_open = !self.tasks_open;
         cx.notify();
+    }
+
+    /// `o` is opening: the other floating layers close (`overlay.rs`).
+    pub fn open_overlay(&mut self, o: crate::overlay::Overlay) {
+        crate::overlay::Layers::opening(self, o);
+    }
+
+    /// Esc: close the newest floating layer only; which one it was.
+    pub fn close_top_overlay(&mut self, cx: &mut Context<Self>) -> Option<crate::overlay::Overlay> {
+        let closed = crate::overlay::Layers::close_top(self);
+        if closed.is_some() {
+            cx.notify();
+        }
+        closed
     }
 
     pub fn dismiss_approvals(&mut self, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
@@ -10163,7 +10184,11 @@ fix everything under 8, render it again to check, then tell me the scores before
     }
 
     pub fn toggle_approvals(&mut self, cx: &mut Context<Self>) {
-        self.approvals_open = !self.approvals_open && !self.waiting_asks().is_empty();
+        let open = !self.approvals_open && !self.waiting_asks().is_empty();
+        if open {
+            self.open_overlay(crate::overlay::Overlay::Approvals);
+        }
+        self.approvals_open = open;
         cx.notify();
     }
 
@@ -10332,7 +10357,11 @@ fix everything under 8, render it again to check, then tell me the scores before
     }
 
     pub fn toggle_context(&mut self, cx: &mut Context<Self>) {
-        self.context_open = !self.context_open && self.chat().is_some();
+        let open = !self.context_open && self.chat().is_some();
+        if open {
+            self.open_overlay(crate::overlay::Overlay::Context);
+        }
+        self.context_open = open;
         self.picker_open = false;
         self.modes_open = false;
         self.project_menu = false;
@@ -11143,6 +11172,9 @@ fix everything under 8, render it again to check, then tell me the scores before
     // ------------------------------------------------------------ chats: rename, duplicate, export, delete
 
     pub fn open_chat_menu(&mut self, id: Option<usize>, cx: &mut Context<Self>) {
+        if id.is_some() {
+            self.open_overlay(crate::overlay::Overlay::ChatMenu);
+        }
         self.chat_menu = id;
         self.chat_sub = None;
         cx.notify();
@@ -11366,6 +11398,7 @@ fix everything under 8, render it again to check, then tell me the scores before
         self.title_menu = match self.title_menu {
             Some((open, _)) if open == which => None,
             _ => {
+                self.open_overlay(crate::overlay::Overlay::TitleMenu);
                 self.picker_open = false;
                 self.modes_open = false;
                 self.bypass_warning = false;
@@ -13185,6 +13218,9 @@ fix everything under 8, render it again to check, then tell me the scores before
             "about" => self.open_settings(SettingsTab::About, cx),
             "model" => {
                 if args.is_empty() {
+                    if !self.picker_open {
+                        self.open_overlay(crate::overlay::Overlay::Models);
+                    }
                     self.picker_open = !self.picker_open;
                     self.modes_open = false;
                     self.context_open = false;
@@ -13380,6 +13416,9 @@ fix everything under 8, render it again to check, then tell me the scores before
                 );
             }
             "shortcuts" => {
+                if !self.shortcuts_open {
+                    self.open_overlay(crate::overlay::Overlay::Shortcuts);
+                }
                 self.shortcuts_open = !self.shortcuts_open;
                 cx.notify();
             }
@@ -19096,6 +19135,46 @@ mod chat_folder_tests {
         // Already written by KodAct CLI in the shared place: it stays there.
         assert_eq!(chat_folder(root, "old-chat-xyz", true), Path::new("/ws"));
         assert_eq!(chat_folder(root, "", false), Path::new("/ws"));
+    }
+}
+
+
+impl crate::overlay::Layers for AppState {
+    fn is_open(&self, o: crate::overlay::Overlay) -> bool {
+        use crate::overlay::Overlay::*;
+        match o {
+            Palette => self.palette_open,
+            Approvals => self.approvals_open,
+            Tasks => self.tasks_open,
+            Switcher => self.switcher_open,
+            Shortcuts => self.shortcuts_open,
+            Context => self.context_open,
+            ChatMenu => self.chat_menu.is_some(),
+            TitleMenu => self.title_menu.is_some(),
+            Models => self.picker_open,
+        }
+    }
+
+    fn shut(&mut self, o: crate::overlay::Overlay) {
+        use crate::overlay::Overlay::*;
+        match o {
+            Palette => self.palette_open = false,
+            Approvals => self.approvals_open = false,
+            Tasks => self.tasks_open = false,
+            Switcher => self.switcher_open = false,
+            Shortcuts => self.shortcuts_open = false,
+            Context => self.context_open = false,
+            ChatMenu => {
+                self.chat_menu = None;
+                self.chat_sub = None;
+            }
+            TitleMenu => self.title_menu = None,
+            Models => self.picker_open = false,
+        }
+    }
+
+    fn stack(&mut self) -> &mut crate::overlay::Stack {
+        &mut self.overlays
     }
 }
 

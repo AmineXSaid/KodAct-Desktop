@@ -155,6 +155,10 @@ pub struct CommandPalette {
     reveal: bool,
     /// Newest first.
     recent: Vec<Recent>,
+    /// What had the keyboard when the palette opened: it gets it back when
+    /// the palette is dismissed (Esc, a click outside), not when a command
+    /// runs and sends it somewhere itself.
+    return_to: Option<gpui::FocusHandle>,
     _subs: Vec<Subscription>,
 }
 
@@ -247,11 +251,13 @@ impl CommandPalette {
             scroll: ScrollHandle::new(),
             reveal: false,
             recent: vec![],
+            return_to: None,
             _subs: subs,
         }
     }
 
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.return_to = window.focused(cx);
         self.selected = 0;
         self.reveal = true;
         // The files `@` completes from are the ones the palette finds.
@@ -1391,10 +1397,7 @@ impl CommandPalette {
                 };
                 self.set_scope(Scope::TABS[to], window, cx);
             }
-            "escape" => {
-                self.close(cx);
-                window.dispatch_action(Box::new(FocusComposer), cx);
-            }
+            "escape" => self.dismiss(window, cx),
             "enter" => self.run(window, cx),
             _ => return false,
         }
@@ -1408,6 +1411,21 @@ impl CommandPalette {
             s.palette_open = false;
             cx.notify();
         });
+    }
+
+    /// Whether the search box has the keyboard.
+    pub fn has_focus(&self, window: &Window, cx: &gpui::App) -> bool {
+        gpui::Focusable::focus_handle(self.query.read(cx), cx).is_focused(window)
+    }
+
+    /// Close without running anything, and give the keyboard back to what
+    /// had it when the palette opened (the composer when that was nothing).
+    pub fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close(cx);
+        match self.return_to.take() {
+            Some(h) => window.focus(&h, cx),
+            None => window.dispatch_action(Box::new(FocusComposer), cx),
+        }
     }
 
     fn run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1631,29 +1649,44 @@ impl CommandPalette {
     /// opens on a click; open, you type in it and the results drop below.
     fn field(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme().clone();
+        // The search line, then the results under a rule: one surface with
+        // one border, so nothing can slip between the two.
         let field = div()
             .id("palette-field")
-            .occlude()
-            .relative()
             .flex()
+            .flex_none()
             .items_center()
             .gap(t.space.sm)
             .h(t.size.control)
             .px(t.space.md)
-            .min_w(px(240.))
-            .rounded(t.radius.field)
-            .border_1()
             .text_size(t.text.body)
+            .border_b_1()
+            .border_color(t.colors.border)
             .child(icon(
                 "icons/search.svg",
                 t.size.icon_sm,
                 t.colors.text_muted,
-            ));
-        let dropdown = self.dropdown(window, cx);
-        field
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(&self.query).appearance(false).small()),
+            );
+        let results = self.dropdown(window, cx);
+        let leaving = !self.state.read(cx).palette_open;
+        let surface = theme::popover(&t)
+            .id("palette")
+            .occlude()
+            .p_0()
             .w(t.size.palette)
-            .bg(t.colors.surface)
+            .min_w(px(240.))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
             .border_color(t.colors.primary)
+            .cursor(CursorStyle::Arrow)
+            .on_click(|_, _, cx| cx.stop_propagation())
             .key_context("CommandPalette")
             // The text box binds these keys to its own actions, which run
             // before any key listener: here they move through the results.
@@ -1671,14 +1704,11 @@ impl CommandPalette {
                     cx.stop_propagation();
                 }
             }))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(Input::new(&self.query).appearance(false).small()),
-            )
-            // Above the scrim and the page under the title bar.
-            .child(gpui::deferred(dropdown).with_priority(2))
+            .child(field)
+            .child(results);
+        // Above the scrim, the title bar and any menu hung from it.
+        gpui::deferred(super::motion::spotlight(surface, "palette", leaving, &t))
+            .with_priority(crate::overlay::PALETTE_LAYER)
             .into_any_element()
     }
 
@@ -1924,31 +1954,15 @@ impl CommandPalette {
             });
 
         div()
-            .absolute()
-            .top(t.size.control + t.space.xs)
-            .left_0()
-            .right_0()
-            .child(super::motion::spotlight(
-                theme::popover(&t)
-                    .id("palette")
-                    .occlude()
-                    .p_0()
-                    .flex()
-                    .flex_col()
-                    .overflow_hidden()
-                    .cursor(CursorStyle::Arrow)
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    // Scopes once there is something to narrow: you typed, or
-                    // picked one (Tab, or a prefix).
-                    .when(found.typed || found.scope != Scope::All, |d| d.child(tabs))
-                    .child(list)
-                    .child(footer)
-                    .relative(),
-                "palette",
-                // Closed this frame: drawn once more while it lifts away.
-                !self.state.read(cx).palette_open,
-                &t,
-            ))
+            .id("palette-results")
+            .flex()
+            .flex_col()
+            .relative()
+            // Scopes once there is something to narrow: you typed, or
+            // picked one (Tab, or a prefix).
+            .when(found.typed || found.scope != Scope::All, |d| d.child(tabs))
+            .child(list)
+            .child(footer)
             .into_any_element()
     }
 }
@@ -2005,10 +2019,7 @@ impl Render for CommandPalette {
                     .right_0()
                     .bottom_0()
                     .bg(t.extra.scrim)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.close(cx);
-                        window.dispatch_action(Box::new(FocusComposer), cx);
-                    })),
+                    .on_click(cx.listener(|this, _, window, cx| this.dismiss(window, cx))),
                 "palette-scrim",
                 t.extra.scrim,
                 leaving,
