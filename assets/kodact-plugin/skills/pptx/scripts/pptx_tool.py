@@ -1,7 +1,7 @@
 """PowerPoint decks: read, create from an outline, replace text, set one
 shape's text, write speaker notes, reorder, delete and duplicate slides.
 
-    python pptx_tool.py init OUT.pptx [--audience WORDS | --theme NAME] [--title T] [--subtitle S] [--tag T]
+    python pptx_tool.py init OUT.pptx [--audience WORDS | --theme NAME | --design DIR] [--title T] [--subtitle S] [--tag T]
     python pptx_tool.py add FILE --json SLIDE      (SLIDE: JSON text, or @file.json; appends, saves in place)
     python pptx_tool.py read FILE [--shapes] [--slides 1-5,9]   (a long deck: 30 slides, then titles)
     python pptx_tool.py create OUT.pptx --outline FILE.md
@@ -109,18 +109,62 @@ def _finish(prs, title=None, new=False):
 
 
 THEME_MARK = "kodact-theme:"
+# A deck themed from a design system keeps the whole theme in its mark, so
+# slides added later (in another run, with no design system at hand) match:
+# `design:NAME|bg,ink,soft,card|accents|radius|head|body` (the core
+# properties allow 255 characters).
+DESIGN_MARK = THEME_MARK + "design:"
+
+
+def _design_mark(t):
+    clip = lambda v, n: str(v).replace("|", " ")[:n]
+    return DESIGN_MARK + "|".join([
+        clip(t["design"], 40), ",".join([t["bg"], t["ink"], t["soft"], t["card"]]),
+        ",".join(t["accents"][:6]), str(t["radius"]), clip(t["head"], 40), clip(t["body"], 40)])
+
+
+def _design_of_mark(mark):
+    parts = mark.split("|")
+    if len(parts) != 6:
+        return None
+    base, accents = parts[1].split(","), [a for a in parts[2].split(",") if re.fullmatch(r"[0-9A-Fa-f]{6}", a)]
+    if len(base) != 4 or not all(re.fullmatch(r"[0-9A-Fa-f]{6}", c) for c in base) or not accents:
+        return None
+    try:
+        radius = float(parts[3])
+    except ValueError:
+        radius = 0.12
+    return {"bg": base[0], "ink": base[1], "soft": base[2], "card": base[3], "accents": accents,
+            "head": parts[4], "body": parts[5], "radius": radius, "decor": False, "title_pt": 32,
+            "design": parts[0]}
+
+
+def _theme_name(theme):
+    return theme["design"] if isinstance(theme, dict) else theme
+
+
+def design_theme(folder):
+    """The theme of the design system in `folder`, or exit saying why not."""
+    t = deck_design.from_tokens(folder)
+    if t is None:
+        sys.exit(f"no usable tokens.css in {folder}: it needs --bg, --fg and --accent as colours")
+    return t
 
 
 def init(out, theme="kids", title=None, subtitle=None, tag=None, style=None):
-    """A new 16:9 deck holding its designed title slide, saved at once."""
+    """A new 16:9 deck holding its designed title slide, saved at once. `theme`
+    is a theme's name or a design system's theme (`design_theme`)."""
     t = deck_design.theme(theme)
     prs = Presentation()
     _widen(prs)
     deck_design.add_slide(prs, t, {"layout": "title", "title": title or "Untitled deck",
                                    "subtitle": subtitle, "tag": tag, "style": style}, 1)
     _finish(prs, title, new=True)
-    prs.core_properties.category = THEME_MARK + theme
-    _write_theme(prs, t, theme)
+    if isinstance(theme, dict):
+        prs.core_properties.category = _design_mark(theme)
+    else:
+        prs.core_properties.category = THEME_MARK + theme
+    _write_theme(prs, t, _theme_name(theme))
     _save(prs, out)
     return 1
 
@@ -225,6 +269,8 @@ def _theme_of(prs, override=None):
     if override:
         return override
     cat = prs.core_properties.category or ""
+    if cat.startswith(DESIGN_MARK):
+        return _design_of_mark(cat[len(DESIGN_MARK):]) or "clean"
     return cat[len(THEME_MARK):] if cat.startswith(THEME_MARK) else "clean"
 
 
@@ -503,6 +549,8 @@ def main(argv=None):
     i = sub.add_parser("init"); i.add_argument("out")
     i.add_argument("--theme", choices=sorted(deck_design.THEMES))
     i.add_argument("--audience", help="who it is for, in words; picks the theme when --theme is not given")
+    i.add_argument("--design", help="a design system's folder (its tokens.css): the deck takes its colours and fonts. "
+                   "Defaults to KODACT_DESIGN_SYSTEM, which KodAct sets in a design chat with a design system")
     i.add_argument("--title"); i.add_argument("--subtitle"); i.add_argument("--tag")
     i.add_argument("--style", choices=["light", "dark"], help="dark: a deep cover with the title large")
     a = sub.add_parser("add"); a.add_argument("file"); a.add_argument("--json", required=True)
@@ -520,9 +568,12 @@ def main(argv=None):
     d = sub.add_parser("duplicate"); d.add_argument("file"); d.add_argument("out"); d.add_argument("--slide", type=int, required=True)
     args = ap.parse_args(argv)
     if args.cmd == "init":
-        theme = args.theme or deck_design.for_audience(args.audience)
+        # A named theme wins; else the design system the user chose; else
+        # the audience's theme.
+        folder = args.design or os.environ.get("KODACT_DESIGN_SYSTEM", "").strip()
+        theme = args.theme or (design_theme(folder) if folder else deck_design.for_audience(args.audience))
         init(args.out, theme, args.title, args.subtitle, args.tag, args.style)
-        print(f"wrote {args.out}: its {theme} title slide; add slides with `add`")
+        print(f"wrote {args.out}: its {_theme_name(theme)} title slide; add slides with `add`")
     elif args.cmd == "add":
         spec = _spec(args.json)
         specs = spec if isinstance(spec, list) else [spec]

@@ -96,6 +96,53 @@ def test_a_designed_deck_in_every_theme_passes_the_check_without_warnings(tmp_pa
     assert "PASSED (0 warning(s))" in out, out
 
 
+DESIGN_SYSTEMS = ROOT / "design-library" / "design-systems"
+needs_design_library = pytest.mark.skipif(not DESIGN_SYSTEMS.is_dir(), reason="the design library is not here")
+
+
+def _deck_look(path):
+    """A deck's theme mark and its master theme's accent1 and heading font."""
+    from pptx import Presentation
+    prs = Presentation(str(path))
+    part = next(r.target_part for r in prs.slide_master.part.rels.values() if r.reltype.endswith("/theme"))
+    xml = part.blob.decode("utf-8")
+    accent = re.search(r"<a:accent1><a:srgbClr val=\"([0-9A-F]{6})\"", xml).group(1)
+    head = re.search(r'<a:majorFont><a:latin typeface="([^"]*)"', xml).group(1)
+    return prs.core_properties.category, accent, head
+
+
+@needs_design_library
+def test_a_deck_takes_the_chosen_design_systems_tokens_not_a_built_in_theme(tmp_path):
+    # Choosing a design system changed nothing in a deck: the deck tool only
+    # knew its six built-in themes, picked from the audience (2026-12-11).
+    looks = {}
+    for system in ("airbnb", "spotify"):
+        run("pptx", "pptx_tool.py", "init", f"{system}.pptx", "--design", DESIGN_SYSTEMS / system,
+            "--audience", "kids aged 8", "--title", "One look", cwd=tmp_path)
+        (tmp_path / "s.json").write_text(json.dumps(ALL_LAYOUTS[:6]))
+        run("pptx", "pptx_tool.py", "add", f"{system}.pptx", "--json", "@s.json", cwd=tmp_path)
+        looks[system] = _deck_look(tmp_path / f"{system}.pptx")
+        css = (DESIGN_SYSTEMS / system / "tokens.css").read_text(encoding="utf-8")
+        accent = re.search(r"--accent:\s*#([0-9a-fA-F]{6})", css).group(1).upper()
+        mark, got, _ = looks[system]
+        assert mark.startswith(f"kodact-theme:design:{system}|") and got == accent, looks[system]
+    assert looks["airbnb"][1:] != looks["spotify"][1:]
+    kids = run("pptx", "pptx_tool.py", "init", "k.pptx", "--audience", "kids aged 8", cwd=tmp_path)
+    assert "kids" in kids[1] and _deck_look(tmp_path / "k.pptx")[1] not in (looks["airbnb"][1], looks["spotify"][1])
+
+
+@needs_design_library
+def test_a_design_chats_system_is_the_default_and_a_named_theme_still_wins(tmp_path, monkeypatch):
+    monkeypatch.setenv("KODACT_DESIGN_SYSTEM", str(DESIGN_SYSTEMS / "spotify"))
+    _, out = run("pptx", "pptx_tool.py", "init", "d.pptx", "--audience", "a board", cwd=tmp_path)
+    assert "spotify" in out and _deck_look(tmp_path / "d.pptx")[0].startswith("kodact-theme:design:spotify|")
+    _, out = run("pptx", "pptx_tool.py", "init", "t.pptx", "--theme", "corporate", cwd=tmp_path)
+    assert _deck_look(tmp_path / "t.pptx")[0] == "kodact-theme:corporate"
+    monkeypatch.setenv("KODACT_DESIGN_SYSTEM", str(tmp_path))
+    _, out = run("pptx", "pptx_tool.py", "init", "x.pptx", cwd=tmp_path, ok=False)
+    assert "tokens.css" in out
+
+
 def test_faces_without_lines_and_an_image_without_points_do_not_crash(tmp_path):
     # _rows(0) divided by zero (2026-11-26).
     from PIL import Image

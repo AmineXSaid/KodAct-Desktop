@@ -8,26 +8,58 @@ use gpui::{div, prelude::*, px, AnyElement, Entity, FontWeight, SharedString};
 use crate::state::{AppState, Block, FileRef, Message};
 use crate::theme::Theme;
 
-/// Each file once (its newest version), with the chat that made it.
-pub fn all(s: &AppState) -> Vec<(FileRef, usize, SharedString)> {
+/// A file in the list: its newest version, the chat that made it, and how
+/// many versions that chat holds of it.
+pub struct Doc {
+    pub file: FileRef,
+    pub chat: usize,
+    pub chat_title: SharedString,
+    pub versions: usize,
+}
+
+/// Each file once per chat (its newest version, keyed by where it is, so a
+/// file written again, or named two ways, is one row), chats newest first.
+pub fn all(s: &AppState) -> Vec<Doc> {
     let mut chats: Vec<_> = s.chats.iter().filter(|c| !c.archived).collect();
     chats.sort_by(|a, b| b.updated.cmp(&a.updated));
-    let mut out: Vec<(FileRef, usize, SharedString)> = vec![];
+    let mut out: Vec<Doc> = vec![];
     for c in chats {
-        for m in c.messages.iter().rev() {
-            let Message::Assistant { blocks } = m else {
-                continue;
-            };
-            for b in blocks.iter().rev() {
-                if let Block::File(f) = b {
-                    if !out
-                        .iter()
-                        .any(|(o, _, _)| o.name == f.name && o.path == f.path)
-                    {
-                        out.push((f.clone(), c.id, c.title.clone()));
+        out.extend(of_chat(&c.messages, c.id, &c.title));
+    }
+    out
+}
+
+/// One chat's files, newest first, each once with its version count.
+fn of_chat(messages: &[Message], chat: usize, title: &SharedString) -> Vec<Doc> {
+    let mut out: Vec<Doc> = vec![];
+    // Each file's key, and the contents seen of it (newest first), to count
+    // versions the way the side panel steps them.
+    let mut seen: Vec<(String, FileRef)> = vec![];
+    for m in messages.iter().rev() {
+        let Message::Assistant { blocks } = m else {
+            continue;
+        };
+        for b in blocks.iter().rev() {
+            let Block::File(f) = b else { continue };
+            let key = crate::doc_versions::file_key(f);
+            match out
+                .iter_mut()
+                .find(|d| crate::doc_versions::same_file(&d.file, f))
+            {
+                Some(d) => {
+                    let last = seen.iter().rev().find(|(k, _)| *k == key).map(|(_, f)| f);
+                    if last.is_none_or(|l| l.content != f.content || l.bytes.as_deref() != f.bytes.as_deref()) {
+                        d.versions += 1;
                     }
                 }
+                None => out.push(Doc {
+                    file: f.clone(),
+                    chat,
+                    chat_title: title.clone(),
+                    versions: 1,
+                }),
             }
+            seen.push((key, f.clone()));
         }
     }
     out
@@ -38,7 +70,8 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, scale: f32) -> 
     let open = s.doc.as_ref().map(|d| (d.name.clone(), d.path.clone()));
     let count = files.len();
     let hover = t.colors.hover;
-    let list = files.into_iter().enumerate().map(|(i, (f, chat, title))| {
+    let list = files.into_iter().enumerate().map(|(i, doc)| {
+        let Doc { file: f, chat, chat_title: title, versions } = doc;
         let is_open = open
             .as_ref()
             .is_some_and(|(n, p)| *n == f.name && *p == f.path);
@@ -105,6 +138,15 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, scale: f32) -> 
                             .text_size(t.text.caption)
                             .text_color(t.colors.text_subtle)
                             .child(div().flex_none().child(f.kind()))
+                            // A file written more than once: one row, and how
+                            // many versions it has (the panel steps them).
+                            .when(versions > 1, |d| {
+                                d.child("·").child(
+                                    div()
+                                        .flex_none()
+                                        .child(format!("{versions} versions")),
+                                )
+                            })
                             .child("·")
                             .child(
                                 div()
@@ -241,4 +283,34 @@ fn empty(t: &Theme, scale: f32) -> AnyElement {
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(super::NewChat), cx)),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn card(path: &str, content: &str) -> Block {
+        Block::File(FileRef {
+            name: path.rsplit('/').next().unwrap().into(),
+            path: Some(path.into()),
+            content: content.into(),
+            bytes: None,
+        })
+    }
+
+    #[test]
+    fn a_file_written_again_is_one_row_with_its_versions() {
+        let messages = vec![
+            Message::Assistant { blocks: vec![card("/p/v.html", "<h1>A</h1>"), card("/p/can.html", "x")] },
+            Message::Assistant { blocks: vec![card("/p/./v.html", "<h1>B</h1>")] },
+            // The same content shown again is not a new version.
+            Message::Assistant { blocks: vec![card("/p/v.html", "<h1>B</h1>")] },
+        ];
+        let docs = of_chat(&messages, 7, &"Chat".into());
+        assert_eq!(docs.len(), 2);
+        assert_eq!(docs[0].file.content.as_ref(), "<h1>B</h1>");
+        assert_eq!(docs[0].versions, 2);
+        assert_eq!(docs[1].versions, 1);
+        assert!(docs.iter().all(|d| d.chat == 7));
+    }
 }

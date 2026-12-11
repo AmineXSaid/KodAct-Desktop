@@ -1167,8 +1167,8 @@ pub struct Sizes {
     pub session_panel: Pixels, // 372: the side panel's width on its Session tab
     pub card_head: Pixels,     // 38: a Session card's header row
     pub quiet_line: Pixels,    // 26: a quiet line in a reply: a call, a thought, a run of work
-    pub thumb_w: Pixels,       // 34: a picture a call returned, at the end of its line
-    pub thumb_h: Pixels,       // 22: the same, short enough for the quiet line
+    pub thumb_w: Pixels,       // 96: a picture a call returned, under its step's line
+    pub thumb_h: Pixels,       // 64: the same, cropped to fill
     pub tool_image: Pixels,    // 360: that picture's widest, in the call's opened body
     pub control: Pixels,       // 26: pills, small buttons
     // Icons: one scale, 12 / 14 / 16 / 20, and Lucide's own 2px stroke.
@@ -1316,8 +1316,8 @@ impl Default for Sizes {
             session_panel: px(372.),
             card_head: px(38.),
             quiet_line: px(26.),
-            thumb_w: px(34.),
-            thumb_h: px(22.),
+            thumb_w: px(96.),
+            thumb_h: px(64.),
             tool_image: px(360.),
             control: px(26.),
             icon_xs: px(12.),

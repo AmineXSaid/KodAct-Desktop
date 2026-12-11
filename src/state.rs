@@ -115,7 +115,7 @@ pub struct DiffLine {
 }
 
 /// A picture a call returned (an image it read, a screenshot a tool took),
-/// shown as a thumbnail at the end of its line.
+/// shown as a thumbnail under its step's line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolImage {
     /// The file it came from, or what the tool called it.
@@ -123,6 +123,22 @@ pub struct ToolImage {
     /// Where the file is, so a saved chat finds the picture again.
     pub path: Option<SharedString>,
     pub image: std::sync::Arc<gpui::Image>,
+}
+
+/// A picture a step returned, as a file the side panel opens.
+pub fn picture_file(p: &ToolImage) -> FileRef {
+    let name = if crate::ui::image_view::format_of(&p.name).is_some() {
+        p.name.to_string()
+    } else {
+        let base = if p.name.trim().is_empty() { "picture" } else { p.name.as_ref() };
+        format!("{base}.{}", p.image.format.extension())
+    };
+    FileRef {
+        name: name.into(),
+        path: p.path.clone(),
+        content: SharedString::default(),
+        bytes: Some(std::sync::Arc::from(p.image.bytes.as_slice())),
+    }
 }
 
 impl ToolImage {
@@ -1067,6 +1083,12 @@ impl FileRef {
                 return h.trim().to_string().into();
             }
         }
+        // A page: its own title (or first heading), as a browser tab names it.
+        if self.is_html() {
+            if let Some(t) = crate::ui::file_card::page_words(&self.content).0 {
+                return t.into();
+            }
+        }
         self.name
             .rsplit_once('.')
             .map_or(self.name.to_string(), |(stem, _)| stem.to_string())
@@ -1233,7 +1255,6 @@ impl Device {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DocMenu {
     Zoom,
-    More,
     /// A Markdown file's title: Rename, Versions.
     Title,
     /// Its headings, to jump to.
@@ -1449,20 +1470,35 @@ impl Chat {
     /// Brings `file`'s card in the reply being written up to date; the file
     /// back when it needs a card of its own (`AppState::place_card`).
     fn update_card(&mut self, file: FileRef, edit: bool) -> Option<FileRef> {
-        if let Some(Message::Assistant { blocks }) = self.messages.last_mut() {
-            let shown = blocks.iter_mut().find_map(|b| match b {
+        // The turn's card for this file, wherever in the turn it is: a notice
+        // or a second stretch of the reply between two writes must not give
+        // the file a second card.
+        let turn = self
+            .messages
+            .iter()
+            .rposition(|m| matches!(m, Message::User { .. }))
+            .map_or(0, |i| i + 1);
+        let shown = self.messages[turn..]
+            .iter_mut()
+            .rev()
+            .filter_map(|m| match m {
+                Message::Assistant { blocks } => Some(blocks),
+                _ => None,
+            })
+            .flat_map(|blocks| blocks.iter_mut())
+            .find_map(|b| match b {
                 Block::File(f) if crate::doc_versions::same_file(f, &file) => Some(f),
                 _ => None,
             });
-            if let Some(f) = shown {
-                if *f != file {
-                    *f = file;
-                    self.version += 1;
-                }
-                return None;
+        if let Some(f) = shown {
+            if *f != file {
+                *f = file;
+                self.version += 1;
             }
+            return None;
         }
-        (!edit || file.is_diagram()).then_some(file)
+        (!edit || file.is_diagram() || crate::diagram::has_svg(&file.name, &file.content))
+            .then_some(file)
     }
 
     /// A new, empty chat with a fresh conversation id.
@@ -2825,6 +2861,9 @@ pub struct AppState {
     /// The task panel and the approvals list are open.
     pub tasks_open: bool,
     pub approvals_open: bool,
+    /// The floating layers in the order they opened (`overlay.rs`): one
+    /// shows at a time, and Esc closes the newest.
+    pub overlays: crate::overlay::Stack,
     pub tasks_dismissed_at: Option<gpui::Point<gpui::Pixels>>,
     pub approvals_dismissed_at: Option<gpui::Point<gpui::Pixels>>,
     /// Asks just answered from the inbox, sliding out: where each stood in
@@ -3203,6 +3242,7 @@ impl AppState {
             thought: Default::default(),
             tasks_open: false,
             approvals_open: false,
+            overlays: Default::default(),
             tasks_dismissed_at: None,
             approvals_dismissed_at: None,
             inbox_leaving: vec![],
@@ -3570,6 +3610,7 @@ impl AppState {
 
     /// Pick a profile (the model window's row); kept for next time.
     pub fn select_profile(&mut self, name: &str, cx: &mut Context<Self>) {
+        let was = self.active_profile().map(|p| p.name.clone());
         let Some(e) = self.endpoints.as_mut() else {
             return;
         };
@@ -3577,6 +3618,15 @@ impl AppState {
             return;
         }
         e.selected = Some(name.to_string());
+        // Picked during a reply: that reply keeps its model; say when the
+        // new one starts, since nothing on screen changes until then.
+        if self.busy() && was.as_deref() != Some(name) {
+            let shown = self
+                .active_profile()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| name.to_string());
+            self.show_toast(format!("{shown} is used from your next message."), cx);
+        }
         self.picker_open = false;
         // An effort the new model doesn't take is dropped.
         let levels = self
@@ -9977,8 +10027,25 @@ fix everything under 8, render it again to check, then tell me the scores before
     }
 
     pub fn toggle_tasks(&mut self, cx: &mut Context<Self>) {
+        if !self.tasks_open {
+            self.open_overlay(crate::overlay::Overlay::Tasks);
+        }
         self.tasks_open = !self.tasks_open;
         cx.notify();
+    }
+
+    /// `o` is opening: the other floating layers close (`overlay.rs`).
+    pub fn open_overlay(&mut self, o: crate::overlay::Overlay) {
+        crate::overlay::Layers::opening(self, o);
+    }
+
+    /// Esc: close the newest floating layer only; which one it was.
+    pub fn close_top_overlay(&mut self, cx: &mut Context<Self>) -> Option<crate::overlay::Overlay> {
+        let closed = crate::overlay::Layers::close_top(self);
+        if closed.is_some() {
+            cx.notify();
+        }
+        closed
     }
 
     pub fn dismiss_approvals(&mut self, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
@@ -10133,7 +10200,11 @@ fix everything under 8, render it again to check, then tell me the scores before
     }
 
     pub fn toggle_approvals(&mut self, cx: &mut Context<Self>) {
-        self.approvals_open = !self.approvals_open && !self.waiting_asks().is_empty();
+        let open = !self.approvals_open && !self.waiting_asks().is_empty();
+        if open {
+            self.open_overlay(crate::overlay::Overlay::Approvals);
+        }
+        self.approvals_open = open;
         cx.notify();
     }
 
@@ -10302,7 +10373,11 @@ fix everything under 8, render it again to check, then tell me the scores before
     }
 
     pub fn toggle_context(&mut self, cx: &mut Context<Self>) {
-        self.context_open = !self.context_open && self.chat().is_some();
+        let open = !self.context_open && self.chat().is_some();
+        if open {
+            self.open_overlay(crate::overlay::Overlay::Context);
+        }
+        self.context_open = open;
         self.picker_open = false;
         self.modes_open = false;
         self.project_menu = false;
@@ -10791,6 +10866,59 @@ fix everything under 8, render it again to check, then tell me the scores before
     // ------------------------------------------------------------ keep / revert a turn's changes
 
     /// Keep a file change: its Keep / Revert buttons go.
+    /// Open a picture a step returned whole in the side panel, where it
+    /// zooms and pans. A name without a picture's extension gets one from
+    /// the picture's own format, so the panel knows to show it.
+    pub fn open_picture(&mut self, picture: ToolImage, cx: &mut Context<Self>) {
+        self.open_doc(picture_file(&picture), cx);
+    }
+
+    /// Open a reply's change to one file in the side panel, as a diff to
+    /// read whole: the step at `only`, or every finished edit of `path` in
+    /// that reply. Opening the same change again closes it, as a file does.
+    pub fn open_change(
+        &mut self,
+        chat: usize,
+        msg: usize,
+        path: &str,
+        only: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(c) = self.chats.iter().find(|c| c.id == chat) else {
+            return;
+        };
+        let Some(Message::Assistant { blocks }) = c.messages.get(msg) else {
+            return;
+        };
+        let edits: Vec<&[DiffLine]> = blocks
+            .iter()
+            .enumerate()
+            .filter(|(b, _)| only.is_none_or(|o| o == *b))
+            .filter_map(|(_, blk)| match blk {
+                Block::Tool(t)
+                    if matches!(t.kind, ToolKind::Edit | ToolKind::Write)
+                        && t.status == ToolStatus::Done
+                        && t.target.as_ref() == path
+                        && !t.diff.is_empty() =>
+                {
+                    Some(t.diff.as_slice())
+                }
+                _ => None,
+            })
+            .collect();
+        if edits.is_empty() {
+            return;
+        }
+        let name = crate::ui::changed_files::file_name(path);
+        let file = FileRef {
+            name: format!("{name}.diff").into(),
+            path: None,
+            content: crate::ui::changed_files::unified_diff(path, &edits).into(),
+            bytes: None,
+        };
+        self.open_doc(file, cx);
+    }
+
     pub fn keep_change(&mut self, chat: usize, msg: usize, block: usize, cx: &mut Context<Self>) {
         self.update_tool(chat, msg, block, |t| t.review = Review::Kept);
         self.mark_dirty(chat, cx);
@@ -11113,6 +11241,9 @@ fix everything under 8, render it again to check, then tell me the scores before
     // ------------------------------------------------------------ chats: rename, duplicate, export, delete
 
     pub fn open_chat_menu(&mut self, id: Option<usize>, cx: &mut Context<Self>) {
+        if id.is_some() {
+            self.open_overlay(crate::overlay::Overlay::ChatMenu);
+        }
         self.chat_menu = id;
         self.chat_sub = None;
         cx.notify();
@@ -11336,6 +11467,7 @@ fix everything under 8, render it again to check, then tell me the scores before
         self.title_menu = match self.title_menu {
             Some((open, _)) if open == which => None,
             _ => {
+                self.open_overlay(crate::overlay::Overlay::TitleMenu);
                 self.picker_open = false;
                 self.modes_open = false;
                 self.bypass_warning = false;
@@ -13155,6 +13287,9 @@ fix everything under 8, render it again to check, then tell me the scores before
             "about" => self.open_settings(SettingsTab::About, cx),
             "model" => {
                 if args.is_empty() {
+                    if !self.picker_open {
+                        self.open_overlay(crate::overlay::Overlay::Models);
+                    }
                     self.picker_open = !self.picker_open;
                     self.modes_open = false;
                     self.context_open = false;
@@ -13350,6 +13485,9 @@ fix everything under 8, render it again to check, then tell me the scores before
                 );
             }
             "shortcuts" => {
+                if !self.shortcuts_open {
+                    self.open_overlay(crate::overlay::Overlay::Shortcuts);
+                }
                 self.shortcuts_open = !self.shortcuts_open;
                 cx.notify();
             }
@@ -13689,14 +13827,16 @@ fix everything under 8, render it again to check, then tell me the scores before
         }
         // A design chat's setup is part of the process's system prompt
         // (changed, perhaps, while a reply ran): a change restarts the
-        // chat's KodAct CLI, resuming the conversation.
-        let resumable = self.chats.iter().any(|c| c.id == id && c.resumable);
+        // chat's KodAct CLI, resuming the conversation, or, when there is
+        // no session file to resume yet, seeding it with the messages above
+        // (`take_outgoing_history`). Keeping the old process kept the old
+        // design system for the rest of the chat.
         let design = self
             .chats
             .iter()
             .find(|c| c.id == id)
             .and_then(|c| c.design.clone());
-        if resumable && self.sessions.get(&id).is_some_and(|l| l.design != design) {
+        if self.sessions.get(&id).is_some_and(|l| l.design != design) {
             self.sessions.remove(&id);
         }
         // A remote project's first message connects (and installs KodAct CLI
@@ -13909,6 +14049,20 @@ fix everything under 8, render it again to check, then tell me the scores before
                 .clone()
                 .unwrap_or_else(|| std::sync::Arc::new(crate::design::library::Index::load(&root)));
             let text = crate::design::prompt::compose(&ix, &setup);
+            // Which look the chat starts with, in the log: a system the
+            // library doesn't have would otherwise be dropped silently.
+            let system_dir = crate::design::prompt::system_dir(&ix, &setup);
+            match (&setup.system, &system_dir) {
+                (Some(name), Some(dir)) => eprintln!(
+                    "design chat {session_id}: design system {name} ({})",
+                    crate::design::prompt::token_fingerprint(dir)
+                        .unwrap_or_else(|| "no tokens.css".into())
+                ),
+                (Some(name), None) => eprintln!(
+                    "design chat {session_id}: design system {name} isn't in the design library; it starts with none"
+                ),
+                _ => {}
+            }
             self.design_index = Some(ix);
             let cdp = self.ensure_web(cx).unwrap_or_default();
             match &remote {
@@ -13926,6 +14080,14 @@ fix everything under 8, render it again to check, then tell me the scores before
                             "--append-system-prompt-file".to_string(),
                             file.to_string_lossy().into_owned(),
                         ]);
+                    }
+                    // The deck tool (`pptx_tool.py init`) themes a deck from
+                    // this folder's tokens.css unless a theme is named.
+                    if let Some(dir) = &system_dir {
+                        launch.env.push((
+                            "KODACT_DESIGN_SYSTEM".into(),
+                            dir.to_string_lossy().into_owned(),
+                        ));
                     }
                     if let Ok(exe) = std::env::current_exe() {
                         launch.args.extend([
@@ -15750,6 +15912,10 @@ impl AppState {
     }
 }
 
+/// How long a card's preview may take before the card stops waiting for
+/// it: past Office's and LibreOffice's own limit (`office_render`, 90 s).
+const CARD_DRAW_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// Which version of a file a card holds: its name and a key of its content.
 pub fn doc_version_key(f: &FileRef) -> SharedString {
     let key = match &f.bytes {
@@ -15762,10 +15928,10 @@ pub fn doc_version_key(f: &FileRef) -> SharedString {
 /// A written document's card: Markdown, a diagram, an Office file or a PDF.
 fn file_card(name: String, ext: String, full: String, bytes: Vec<u8>) -> Option<FileRef> {
     {
-        // An HTML page gets a card only when it is a diagram (Diagram
-        // Design's pages are); other pages stay a tool row.
+        // An HTML page gets a card only when it holds a drawing (Diagram
+        // Design's pages do); other pages stay a tool row.
         if matches!(ext.as_str(), "html" | "htm")
-            && !crate::diagram::is_diagram(&name, &String::from_utf8_lossy(&bytes))
+            && !crate::diagram::has_svg(&name, &String::from_utf8_lossy(&bytes))
         {
             return None;
         }
@@ -16220,6 +16386,7 @@ impl AppState {
                 continue;
             }
             std::sync::Arc::make_mut(&mut self.card_strips).insert(key, None);
+            self.give_up_drawing_after(key, cx);
             let task = cx.background_spawn(async move { crate::strip::build(&file) });
             cx.spawn(async move |this, cx| {
                 let strip = task.await.map(std::sync::Arc::new);
@@ -16231,6 +16398,44 @@ impl AppState {
             })
             .detach();
         }
+    }
+
+    /// A card's preview that hasn't come back within `CARD_DRAW_LIMIT` is
+    /// given up on: the card says it couldn't be drawn and offers Retry,
+    /// instead of a placeholder that waits for ever. (A drawing that comes
+    /// back later still shows.)
+    fn give_up_drawing_after(&mut self, key: u64, cx: &mut Context<Self>) {
+        let timer = cx.background_executor().timer(CARD_DRAW_LIMIT);
+        cx.spawn(async move |this, cx| {
+            timer.await;
+            let _ = this.update(cx, |s, cx| {
+                if !s.card_drawn.contains(&key) {
+                    eprintln!("card preview {key:x} not drawn after {CARD_DRAW_LIMIT:?}; giving up");
+                    std::sync::Arc::make_mut(&mut s.card_drawn).insert(key);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Draw a card's preview again (its Retry): forget the failed attempt and
+    /// ask for it afresh.
+    pub fn retry_card_preview(&mut self, file: FileRef, cx: &mut Context<Self>) {
+        let keys = [
+            crate::strip::key(&file),
+            file.bytes.as_ref().map_or(0, |b| crate::office_render::key(b)),
+        ];
+        for k in keys {
+            std::sync::Arc::make_mut(&mut self.card_strips).remove(&k);
+            std::sync::Arc::make_mut(&mut self.card_thumbs).remove(&k);
+            std::sync::Arc::make_mut(&mut self.card_drawn).remove(&k);
+        }
+        if crate::strip::applies(&file) {
+            self.want_strips(vec![file.clone()], cx);
+        }
+        self.want_thumbs(vec![file], cx);
+        cx.notify();
     }
 
     /// Open a file beside the chat at one of its parts, a strip's frame: a
@@ -16278,6 +16483,7 @@ impl AppState {
                 continue;
             }
             std::sync::Arc::make_mut(&mut self.card_thumbs).insert(key, None);
+            self.give_up_drawing_after(key, cx);
             let name = file.name.to_string();
             cx.spawn(async move |this, cx| {
                 let (thumb, pages) = cx
@@ -19001,6 +19207,46 @@ mod chat_folder_tests {
     }
 }
 
+
+impl crate::overlay::Layers for AppState {
+    fn is_open(&self, o: crate::overlay::Overlay) -> bool {
+        use crate::overlay::Overlay::*;
+        match o {
+            Palette => self.palette_open,
+            Approvals => self.approvals_open,
+            Tasks => self.tasks_open,
+            Switcher => self.switcher_open,
+            Shortcuts => self.shortcuts_open,
+            Context => self.context_open,
+            ChatMenu => self.chat_menu.is_some(),
+            TitleMenu => self.title_menu.is_some(),
+            Models => self.picker_open,
+        }
+    }
+
+    fn shut(&mut self, o: crate::overlay::Overlay) {
+        use crate::overlay::Overlay::*;
+        match o {
+            Palette => self.palette_open = false,
+            Approvals => self.approvals_open = false,
+            Tasks => self.tasks_open = false,
+            Switcher => self.switcher_open = false,
+            Shortcuts => self.shortcuts_open = false,
+            Context => self.context_open = false,
+            ChatMenu => {
+                self.chat_menu = None;
+                self.chat_sub = None;
+            }
+            TitleMenu => self.title_menu = None,
+            Models => self.picker_open = false,
+        }
+    }
+
+    fn stack(&mut self) -> &mut crate::overlay::Stack {
+        &mut self.overlays
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -19189,6 +19435,35 @@ mod tests {
         let readme = card("README.md", "# KodAct");
         assert_eq!(chat.update_card(readme.clone(), true), None);
         assert_eq!(chat.update_card(readme.clone(), false), Some(readme));
+    }
+
+    #[test]
+    fn a_deck_written_twice_in_a_turn_keeps_one_card() {
+        use super::{Block, Chat, FileRef, Message};
+        let deck = |path: &str, bytes: &[u8]| FileRef {
+            name: "kids_cancer.pptx".into(),
+            path: Some(path.to_string().into()),
+            content: "".into(),
+            bytes: Some(std::sync::Arc::from(bytes.to_vec().into_boxed_slice())),
+        };
+        let mut chat = Chat::new(1, 1, "t".into());
+        let v1 = deck("/p/out/kids_cancer.pptx", b"one");
+        chat.messages = vec![
+            Message::user("make the deck".into(), std::time::SystemTime::now()),
+            Message::Assistant { blocks: vec![Block::File(v1)] },
+            // A notice in the middle of the turn starts a new stretch of reply.
+            Message::Notice { text: "Reconnected".into(), error: false },
+            Message::Assistant { blocks: vec![] },
+        ];
+        // Written again, its path spelled another way: the first card updates.
+        let v2 = deck("/p/./out/kids_cancer.pptx", b"two");
+        assert_eq!(chat.update_card(v2.clone(), false), None);
+        let Message::Assistant { blocks } = &chat.messages[1] else { panic!() };
+        assert!(matches!(&blocks[..], [Block::File(f)] if f == &v2));
+        // The next turn's write is a new version with its own card.
+        chat.messages.push(Message::user("again".into(), std::time::SystemTime::now()));
+        let v3 = deck("/p/out/kids_cancer.pptx", b"three");
+        assert_eq!(chat.update_card(v3.clone(), false), Some(v3));
     }
 
     #[test]
@@ -19847,7 +20122,14 @@ mod device_tests {
             bytes: None,
         };
         assert!(page("a.html", "<p>hi</p>").is_html());
-        assert!(!page("a.html", "<svg></svg>").is_html());
+        // A page that only holds an empty or icon-sized SVG is still a page;
+        // a real drawing is drawn as a diagram instead.
+        assert!(page("a.html", "<svg></svg>").is_html());
+        assert!(!page(
+            "a.html",
+            r#"<svg viewBox="0 0 400 300"><rect width="400" height="300"/></svg>"#
+        )
+        .is_html());
         assert!(!page("a.md", "# hi").is_html());
     }
 

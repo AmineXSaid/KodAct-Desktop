@@ -13,9 +13,36 @@ pub fn is_diagram(name: &str, content: &str) -> bool {
         .unwrap_or_default();
     match ext.as_str() {
         "svg" => content.contains("<svg"),
-        "html" | "htm" => extract_svg(content).is_some(),
+        "html" | "htm" => extract_svg(content).is_some_and(is_drawing),
         _ => false,
     }
+}
+
+/// Whether a page holds an SVG at all: such a page gets a card in the reply
+/// (Diagram Design's pages do), drawn natively when it `is_diagram`, else
+/// previewed as a page.
+pub fn has_svg(name: &str, content: &str) -> bool {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    matches!(ext.as_str(), "html" | "htm") && extract_svg(content).is_some()
+}
+
+/// The smallest side, in its own units, an SVG needs to be a drawing and not
+/// an icon (a 24×24 glyph, a 16×16 logo) on a page of text.
+const DRAWING_MIN: f32 = 120.;
+
+/// Whether a page's first SVG can be drawn natively as the page's drawing:
+/// it says its size (a viewBox, else a width and height in px: an SVG sized
+/// `100%` or filled in by a script has none, and drawing it gave an empty
+/// box), it is bigger than an icon, and it holds something to draw.
+fn is_drawing(svg: &str) -> bool {
+    let Some((w, h)) = view_size(svg) else {
+        return false;
+    };
+    let body = root_tag(svg).map_or("", |tag| &svg[tag.len()..]);
+    w >= DRAWING_MIN && h >= DRAWING_MIN && body.trim_start().starts_with('<') && !body.trim_start().starts_with("</svg")
 }
 
 /// `svg` with every font it names set in Anthropic Sans Text: each
@@ -340,10 +367,31 @@ fn root_tag(svg: &str) -> Option<&str> {
     svg.find('>').map(|end| &svg[..=end])
 }
 
+/// Where attribute `name` sits in `tag`: the whole `name="value"` span and
+/// (with the whitespace before it) and the value's. Either quote, after any whitespace (a tag split over lines
+/// puts a newline before it).
+fn attr_span(tag: &str, name: &str) -> Option<(std::ops::Range<usize>, std::ops::Range<usize>)> {
+    let key = format!("{name}=");
+    let mut from = 0;
+    while let Some(i) = tag[from..].find(&key) {
+        let at = from + i;
+        from = at + key.len();
+        if !tag[..at].ends_with(|c: char| c.is_whitespace()) {
+            continue;
+        }
+        let quote = tag[from..].chars().next().filter(|q| *q == '"' || *q == '\'')?;
+        let start = from + 1;
+        let end = start + tag[start..].find(quote)?;
+        // The whole span takes the whitespace before it, so removing it
+        // leaves the tag as it would be written without it.
+        let lead = tag[..at].trim_end().len();
+        return Some((lead..end + 1, start..end));
+    }
+    None
+}
+
 fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
-    let key = format!(" {name}=\"");
-    let at = tag.find(&key)? + key.len();
-    tag[at..].find('"').map(|end| &tag[at..at + end])
+    attr_span(tag, name).map(|(_, v)| &tag[v])
 }
 
 /// The drawing's own size, from its viewBox (else its width and height).
@@ -374,9 +422,8 @@ pub fn sized(svg: &str, width: u32) -> Option<String> {
     let tag = root_tag(svg)?;
     let mut new_tag = tag.to_string();
     for name in ["width", "height"] {
-        if let Some(v) = attr(&new_tag, name) {
-            let old = format!(" {name}=\"{v}\"");
-            new_tag = new_tag.replacen(&old, "", 1);
+        if let Some((whole, _)) = attr_span(&new_tag, name) {
+            new_tag.replace_range(whole, "");
         }
     }
     let height = (width as f32 * h / w).round().max(1.) as u32;
@@ -507,6 +554,38 @@ mod tests {
             "<html><body>no drawing</body></html>"
         ));
         assert!(extract_svg("<svg viewBox='0 0 1 1'>unclosed").is_none());
+    }
+
+    #[test]
+    fn only_a_drawing_draws_natively_not_any_page_with_an_svg() {
+        // An article with an icon in its header: a page, not a diagram (drawing
+        // that icon alone was the empty box in the side panel).
+        let icon = r#"<html><body><h1>Build down the V, verify up the V</h1><svg viewBox="0 0 24 24"><path d="M0 0h24"/></svg><p>Long text…</p></body></html>"#;
+        assert!(!is_diagram("v-model.html", icon));
+        assert!(has_svg("v-model.html", icon));
+        // A chart a script fills in, or one sized 100%: no size to draw at.
+        let scripted = r#"<html><body><svg id="chart" width="100%"></svg><script>draw()</script></body></html>"#;
+        assert!(!is_diagram("can.html", scripted));
+        let empty = r#"<html><body><svg viewBox="0 0 800 400"></svg></body></html>"#;
+        assert!(!is_diagram("can.html", empty));
+        // Single quotes and an attribute on its own line still say the size.
+        let quoted = "<html><body><svg\n  viewBox='0 0 800 400'><rect width='9' height='9'/></svg></body></html>";
+        assert!(is_diagram("can.html", quoted));
+        assert_eq!(view_size(extract_svg(quoted).unwrap()), Some((800., 400.)));
+        let out = sized(extract_svg(r#"<svg width='800' height='400'><rect/></svg>"#).unwrap(), 400).unwrap();
+        assert!(out.starts_with(r#"<svg width="400" height="200"><rect/>"#), "{out}");
+        // A page that is not HTML has no say.
+        assert!(!has_svg("a.md", icon));
+    }
+
+    #[test]
+    fn the_bundled_diagram_templates_are_still_drawings() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("assets/kodact-plugin/skills/diagram-design/assets");
+        for name in ["template.html", "template-dark.html"] {
+            let page = std::fs::read_to_string(dir.join(name)).unwrap();
+            assert!(is_diagram(name, &page), "{name}");
+        }
     }
 
     #[test]

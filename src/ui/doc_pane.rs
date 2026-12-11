@@ -653,7 +653,9 @@ pub fn render(
         });
     }
     // Zoom: out, the scale (a menu of steps and fits), in.
-    let zoom_group_at = groups.iter().map(|g| g.width + 9.).sum::<f32>();
+    // Which group the zoom is: its menu hangs under it, on whichever row
+    // of the tool bar it lands.
+    let zoom_group = groups.len();
     if zoomable {
         let (zout, zin, zmenu) = (state.clone(), state.clone(), state.clone());
         let zoom_text_btn = match (fit.zoom, sheets_read.is_some()) {
@@ -791,25 +793,24 @@ pub fn render(
         );
         groups.push(super::panel_chrome::Group::of(t, g));
     }
-    let more_state = state.clone();
     // The file's place (project › folders › file) shares the tools' row, at
     // its right end: one row less above the page. The tools keep the room
     // the path leaves them.
     let crumbs = breadcrumbs(&fit.crumbs, file, t);
     let crumbs_w = crumbs_width(&fit.crumbs).min(fit.width * 0.5);
+    let (zoom_row, zoom_group_at) = super::panel_chrome::group_place(
+        t,
+        fit.width,
+        &groups.iter().map(|g| g.width).collect::<Vec<_>>(),
+        if crumbs.is_some() { crumbs_w } else { 0. },
+        zoom_group,
+    );
     let row2 = super::panel_chrome::toolbar(
         t,
-        fit.width - if crumbs.is_some() { crumbs_w } else { 0. },
+        fit.width,
         groups,
-        fit.menu == Some(crate::state::DocMenu::More),
-        move |_, _, cx| {
-            more_state.update(cx, |s, cx| s.toggle_doc_menu(crate::state::DocMenu::More, cx))
-        },
-    )
-    .when_some(crumbs, |d, c| {
-        d.child(div().flex_1().min_w(t.space.md))
-            .child(div().flex_shrink(1.).min_w_0().max_w(px(crumbs_w)).child(c))
-    });
+        crumbs.map(|c| (div().max_w(px(crumbs_w)).child(c).into_any_element(), crumbs_w)),
+    );
     // The zoom menu hangs under the scale button.
     let zoom_menu = (zoomable && fit.menu == Some(crate::state::DocMenu::Zoom)).then(|| {
         let item = |id: SharedString, label: String, on: bool, z: crate::doc_zoom::Zoom| {
@@ -831,7 +832,7 @@ pub fn render(
         };
         let mut menu = div()
             .absolute()
-            .top(t.size.panel_header + t.size.panel_toolbar)
+            .top(t.size.panel_header + t.size.panel_toolbar * (zoom_row as f32 + 1.))
             .left(t.space.md + px(zoom_group_at + 4.))
             .w(px(140.))
             .flex()

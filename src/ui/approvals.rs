@@ -193,7 +193,7 @@ pub fn render(
                 )
                 .into_any_element()
         };
-        gpui::deferred(anim).with_priority(2)
+        gpui::deferred(anim).with_priority(crate::overlay::MENU_LAYER)
     });
     // The badge's own height even once it has gone, so the inbox under it
     // stays put while it says "Nothing needs you" and closes.

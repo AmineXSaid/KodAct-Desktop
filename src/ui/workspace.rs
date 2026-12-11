@@ -32,6 +32,9 @@ pub struct Workspace {
     /// drawn, so a slow start never eats its beginning.
     intro: Option<std::time::Instant>,
     intro_armed: bool,
+    /// Whether the palette showed last frame: closed from outside (another
+    /// layer opened over it), it still gives the keyboard back.
+    palette_was_open: bool,
     /// The asks already told to the system (`notify.rs`).
     asks: crate::notify::Watch,
     state: Entity<AppState>,
@@ -200,6 +203,7 @@ impl Workspace {
             // Not over the first run's own welcome, which has its landing.
             intro: None,
             intro_armed: !first_run && super::intro::enabled(),
+            palette_was_open: false,
             asks: Default::default(),
         };
         ws.watch_outside(window, cx);
@@ -690,6 +694,11 @@ impl Workspace {
                                             ))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.state.update(cx, |s, cx| {
+                                                    if !s.switcher_open {
+                                                        s.open_overlay(
+                                                            crate::overlay::Overlay::Switcher,
+                                                        );
+                                                    }
                                                     s.switcher_open = !s.switcher_open;
                                                     cx.notify();
                                                 })
@@ -764,7 +773,7 @@ impl Workspace {
             crate::ui::documents::all(s)
                 .into_iter()
                 .take(3)
-                .map(|(f, ..)| f)
+                .map(|d| d.file)
                 .filter(|f| {
                     f.bytes
                         .as_ref()
@@ -794,7 +803,7 @@ impl Workspace {
             let cards: Vec<gpui::AnyElement> = recent
                 .into_iter()
                 .enumerate()
-                .map(|(i, (f, chat, _chat_title))| {
+                .map(|(i, crate::ui::documents::Doc { file: f, chat, .. })| {
                     let thumb = f
                         .bytes
                         .as_ref()
@@ -1027,6 +1036,17 @@ impl Render for Workspace {
         };
         let p = &mut self.presence;
         let palette_f = p.palette.frame(palette_now, t.size.menu_out_ms, window);
+        // Another layer opening closed the palette (`overlay.rs`): its box
+        // still has the keyboard, so hand it back as Esc would.
+        if self.palette_was_open
+            && palette_now.is_none()
+            && self.palette.read(cx).has_focus(window, cx)
+        {
+            cx.on_next_frame(window, |this, window, cx| {
+                this.palette.update(cx, |p, cx| p.dismiss(window, cx));
+            });
+        }
+        self.palette_was_open = palette_now.is_some();
         let shortcuts_f = p
             .shortcuts
             .frame(shortcuts_now, t.size.window_out_ms, window);
@@ -2085,15 +2105,16 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &ToggleCommandPalette, window, cx| {
                 let open = !this.state.read(cx).palette_open;
-                this.state.update(cx, |s, cx| {
-                    s.palette_open = open;
-                    s.picker_open = false;
-                    cx.notify();
-                });
                 if open {
+                    // The inbox, a menu, Tasks: whatever floats closes first.
+                    this.state.update(cx, |s, cx| {
+                        s.open_overlay(crate::overlay::Overlay::Palette);
+                        s.palette_open = true;
+                        cx.notify();
+                    });
                     this.palette.update(cx, |p, cx| p.open(window, cx));
                 } else {
-                    this.focus_composer(window, cx);
+                    this.palette.update(cx, |p, cx| p.dismiss(window, cx));
                 }
             }))
             .on_action(cx.listener(|this, _: &ToggleBrowser, _, cx| {
@@ -2163,6 +2184,9 @@ impl Render for Workspace {
             )
             .on_action(cx.listener(|this, _: &ToggleModelPicker, _, cx| {
                 this.state.update(cx, |s, cx| {
+                    if !s.picker_open {
+                        s.open_overlay(crate::overlay::Overlay::Models);
+                    }
                     s.picker_open = !s.picker_open;
                     s.reasoning_open = false;
                     s.modes_open = false;
@@ -2245,30 +2269,13 @@ impl Render for Workspace {
                     } else if s.command_modal.is_some() {
                         s.command_modal = None;
                         cx.notify();
-                    } else if s.shortcuts_open
-                        || s.chat_menu.is_some()
-                        || s.title_menu.is_some()
-                        || s.approvals_open
-                        || s.context_open
-                        || s.tasks_open
-                        || s.versions_open.is_some()
-                    {
-                        s.shortcuts_open = false;
-                        s.chat_menu = None;
-                        s.title_menu = None;
-                        s.approvals_open = false;
-                        s.context_open = false;
-                        s.tasks_open = false;
-                        if let Some((chat, msg)) = s.versions_open {
-                            s.toggle_versions(chat, msg, cx);
-                        }
-                        cx.notify();
+                    } else if s.close_top_overlay(cx).is_some() {
+                        // The newest floating layer only (`overlay.rs`): the
+                        // palette, the inbox, Tasks, a menu, the model menu.
+                    } else if let Some((chat, msg)) = s.versions_open {
+                        s.toggle_versions(chat, msg, cx);
                     } else if s.find.is_some() && !s.busy() {
                         s.close_find(cx);
-                    } else if palette || picker {
-                        s.palette_open = false;
-                        s.picker_open = false;
-                        cx.notify();
                     } else if s.doc_finding {
                         // The find bar first, then the file.
                         s.toggle_doc_find(cx);
@@ -2286,7 +2293,10 @@ impl Render for Workspace {
                         s.stop(cx);
                     }
                 });
-                if palette {
+                // The palette closed: the keyboard goes back where it was.
+                if palette && !this.state.read(cx).palette_open {
+                    this.palette.update(cx, |p, cx| p.dismiss(window, cx));
+                } else if picker && !this.state.read(cx).picker_open {
                     this.focus_composer(window, cx);
                 }
             }))
@@ -2506,8 +2516,10 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &ShowShortcuts, _, cx| {
                 this.state.update(cx, |s, cx| {
+                    if !s.shortcuts_open {
+                        s.open_overlay(crate::overlay::Overlay::Shortcuts);
+                    }
                     s.shortcuts_open = !s.shortcuts_open;
-                    s.palette_open = false;
                     cx.notify();
                 })
             }))

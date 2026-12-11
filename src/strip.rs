@@ -88,6 +88,51 @@ pub fn key(file: &FileRef) -> u64 {
     }
 }
 
+/// The design system a deck was themed from: the folder name the deck tool
+/// writes into its core properties (`kodact-theme:design:<name>|…`, see
+/// `pptx_tool.py`). None for any other file or theme. Remembered per deck
+/// (by `key`), since a card is drawn every frame.
+pub fn deck_design(file: &FileRef) -> Option<String> {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    thread_local! {
+        static MEMO: RefCell<HashMap<u64, Option<String>>> = RefCell::new(HashMap::new());
+    }
+    let bytes = file.bytes.as_ref()?;
+    if !file.name.to_lowercase().ends_with(".pptx") {
+        return None;
+    }
+    let k = key(file);
+    if let Some(hit) = MEMO.with(|m| m.borrow().get(&k).cloned()) {
+        return hit;
+    }
+    let found = deck_design_of(bytes);
+    MEMO.with(|m| m.borrow_mut().insert(k, found.clone()));
+    found
+}
+
+fn deck_design_of(bytes: &[u8]) -> Option<String> {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
+    let mut core = String::new();
+    zip.by_name("docProps/core.xml")
+        .ok()?
+        .take(64 * 1024)
+        .read_to_string(&mut core)
+        .ok()?;
+    let open = core.find("<cp:category>")? + "<cp:category>".len();
+    let close = core[open..].find("</cp:category>")? + open;
+    let name = core[open..close]
+        .strip_prefix("kodact-theme:design:")?
+        .split('|')
+        .next()?
+        .replace("&amp;", "&");
+    let name = name.trim();
+    let mut c = name.chars();
+    let first = c.next()?;
+    Some(first.to_uppercase().chain(c).collect())
+}
+
 /// Whether a file gets a strip card: everything but a diagram (drawn where it
 /// is) and an HTML page (previewed as a page).
 pub fn applies(file: &FileRef) -> bool {
@@ -506,6 +551,35 @@ fn picture(name: &str, bytes: &Arc<[u8]>) -> Option<Strip> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn deck_with_category(category: &str) -> Vec<u8> {
+        use std::io::Write;
+        let mut out = std::io::Cursor::new(Vec::new());
+        let mut zip = zip::ZipWriter::new(&mut out);
+        zip.start_file("docProps/core.xml", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        write!(
+            zip,
+            "<?xml version=\"1.0\"?><cp:coreProperties xmlns:cp=\"x\"><cp:category>{category}</cp:category></cp:coreProperties>"
+        )
+        .unwrap();
+        zip.finish().unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn a_deck_says_which_design_system_themed_it() {
+        let deck = |name: &str, category: &str| FileRef {
+            name: name.to_string().into(),
+            path: None,
+            content: "".into(),
+            bytes: Some(Arc::from(deck_with_category(category).into_boxed_slice())),
+        };
+        let airbnb = "kodact-theme:design:airbnb|FFFFFF,222222,6A6A6A,F7F7F7|FF385C|0.2|Cereal|Cereal";
+        assert_eq!(deck_design(&deck("a.pptx", airbnb)).as_deref(), Some("Airbnb"));
+        assert_eq!(deck_design(&deck("k.pptx", "kodact-theme:kids")), None);
+        assert_eq!(deck_design(&deck("a.docx", airbnb)), None);
+    }
 
     #[test]
     fn markdown_splits_at_its_sections_under_its_title() {

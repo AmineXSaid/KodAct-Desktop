@@ -50,6 +50,7 @@ mod md_blocks;
 mod modes;
 mod names;
 mod notify;
+mod overlay;
 mod update;
 mod report;
 mod office;
