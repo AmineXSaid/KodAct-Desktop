@@ -75,6 +75,7 @@ icons!(
     "chevron-left",
     "chevron-right",
     "chevrons-up-down",
+    "reply",
     "chevron-up",
     "circle-check",
     "circle-pause",
