@@ -307,9 +307,7 @@ impl Render for ProjectGithub {
                             .text_ellipsis()
                             .child(repo.branch.clone()),
                     )
-                    .child(icon(
-                        "icons/chevron-down.svg",
-                        t.size.icon_xs,
+                    .child(super::button::selector_mark(t.size.icon_xs,
                         t.colors.text_subtle,
                     ))
                     .on_click(

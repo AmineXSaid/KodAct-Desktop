@@ -721,7 +721,7 @@ impl TerminalDock {
                 .on_click(cx.listener(|this, _, window, cx| this.open(None, window, cx))),
         )
         .child(
-            button("terminal-shells", "icons/chevron-down.svg")
+            button("terminal-shells", "icons/chevrons-up-down.svg")
                 .tooltip(|window, cx| {
                     gpui::component::tooltip::Tooltip::new("Choose a shell").build(window, cx)
                 })

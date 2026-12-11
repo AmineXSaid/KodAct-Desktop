@@ -469,7 +469,7 @@ impl OfficeEditor {
                     .hover(|s| s.bg(t.colors.hover))
                     .when(self.size_menu, |d| d.bg(t.colors.hover))
                     .child(size_label)
-                    .child(super::icon("icons/chevron-down.svg", px(12.), t.colors.text_muted))
+                    .child(super::button::selector_mark(px(12.), t.colors.text_muted))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.size_menu = !this.size_menu;
                         cx.notify();

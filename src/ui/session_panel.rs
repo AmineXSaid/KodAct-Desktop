@@ -162,26 +162,17 @@ fn used(messages: &[Message]) -> Used {
 
 /// The colour a part of the context takes in the bar and its legend.
 fn part_colour(name: &str, t: &Theme) -> Hsla {
-    // As the mock's bar: system quiet, tools blue, memory violet, the
-    // conversation in body ink.
+    // The conversation in body ink, the system prompt quiet, tools blue
+    // (MCP's the deeper), and skills and memory in the hues that mean them
+    // everywhere else. The bar and the legend take the same colour.
     match name {
         "Messages" => t.colors.text,
         n if n.starts_with("System") => t.colors.text_subtle,
+        n if n.starts_with("MCP") => t.extra.ctx_mcp,
         n if n.contains("tools") || n.starts_with("Tools") => t.extra.ctx_tools,
-        n if n.starts_with("Memory") => t.extra.ctx_memory,
+        n if n.starts_with("Memory") => t.extra.memory,
         "Skills" => t.extra.skill,
         _ => t.colors.text_muted,
-    }
-}
-
-/// Tokens as the card reads them: "8.1k", "122k".
-fn kilo(n: u64) -> String {
-    if n >= 100_000 {
-        format!("{}k", (n + 500) / 1000)
-    } else if n >= 1_000 {
-        format!("{:.1}k", n as f64 / 1e3)
-    } else {
-        n.to_string()
     }
 }
 
@@ -238,9 +229,9 @@ fn card(
                 // Folded, the card still says its gist at the end; open,
                 // its body says it.
                 .child(div().flex_1())
-                // (The Environment card says where it runs open or folded.)
-                .children(trail)
-                .children(gist.filter(|_| folded || matches!(name, "Environment" | "Context" | "Used in this chat")).map(|g| {
+                // (Open, the Environment card's Runs on row says where it
+                // runs, so its gist shows only folded.)
+                .children(gist.filter(|_| gist_shows(name, folded)).map(|g| {
                     div()
                         .min_w_0()
                         .overflow_hidden()
@@ -251,15 +242,8 @@ fn card(
                         .text_color(t.colors.text_subtle)
                         .child(g)
                 }))
-                .child(icon(
-                    if folded {
-                        "icons/chevron-right.svg"
-                    } else {
-                        "icons/chevron-down.svg"
-                    },
-                    t.size.icon_xs,
-                    t.colors.text_subtle,
-                ))
+                .children(trail)
+                .child(super::button::disclosure(!folded, t.size.icon_xs, t.colors.text_subtle))
                 .on_click(move |_, _, cx| {
                     st.update(cx, |s, cx| s.set_session_card_folded(name, !folded, cx))
                 }),
@@ -269,6 +253,15 @@ fn card(
         })
         .into_any_element()
 }
+
+/// Whether a card's header says its gist: folded always (the summary of
+/// what it hides); open only where the body has no row that says the same.
+fn gist_shows(name: &str, folded: bool) -> bool {
+    folded || matches!(name, "Context" | "Used in this chat")
+}
+
+/// The Folder row of a chat with no folder.
+const NO_FOLDER: &str = "None (plain chat)";
 
 /// The Environment card's body, as a key-value grid: where the agent runs,
 /// its folder and its branch. The first two open what they name (the remote
@@ -365,13 +358,16 @@ fn environment(
                 .id("session-move")
                 .min_w_0()
                 .cursor_pointer()
-                .font_family(t.font_mono.clone())
-                .text_size(t.text.caption)
+                // One face per kind of value: a path in mono, words in the
+                // body's sans.
+                .when(folder.is_some(), |d| {
+                    d.font_family(t.font_mono.clone()).text_size(t.text.caption)
+                })
                 .hover(move |d| d.text_color(hover))
                 .tooltip(move |w, cx| {
                     gpui::component::tooltip::Tooltip::new(folder_tip.clone()).build(w, cx)
                 })
-                .child(text(folder.map_or("No folder: a plain chat".to_string(), |p| {
+                .child(text(folder.map_or(NO_FOLDER.to_string(), |p| {
                     // A remote folder reads as its own path there.
                     crate::remote::Remote::parse(&p.path)
                         .map_or_else(|| home_short(&p.path), |r| r.path)
@@ -660,17 +656,13 @@ fn used_card(
 
 fn context(t: &Theme, u: &ContextUsage) -> AnyElement {
     let window = u.window.max(1);
-    // The bar: each part in its colour, the compaction buffer quieter, the
-    // free space the track itself.
-    let mut parts: Vec<(Hsla, u64)> = u
-        .categories
-        .iter()
-        .filter(|(_, n)| *n > 0)
-        .map(|(name, n)| (part_colour(name, t), *n))
-        .collect();
-    if u.buffer() > 0 {
-        parts.push((t.colors.text_subtle.opacity(0.45), u.buffer()));
-    }
+    let share = |n: u64| relative((n as f32 / window as f32).clamp(0.004, 1.));
+    // The reserved headroom: drawn hollow, never filled like a part, because
+    // it is room kept free, not room used.
+    let reserved = t.colors.text_subtle;
+    let hollow = |d: gpui::Div| d.border_1().border_color(reserved).bg(t.colors.surface);
+    // The bar: each part in its colour from the left, the free space the
+    // track, and the compaction buffer hollow at the window's far end.
     let bar = div()
         .flex()
         .w_full()
@@ -679,13 +671,19 @@ fn context(t: &Theme, u: &ContextUsage) -> AnyElement {
         .rounded(t.radius.pill)
         .overflow_hidden()
         .bg(t.colors.border)
-        .children(parts.iter().map(|(c, n)| {
-            div()
-                .h_full()
-                .w(relative((*n as f32 / window as f32).clamp(0.004, 1.)))
-                .bg(*c)
-        }));
-    let legend = |swatch: Hsla, name: String, n: u64, quiet: bool| {
+        .children(
+            u.categories
+                .iter()
+                .filter(|(_, n)| *n > 0)
+                .map(|(name, n)| div().h_full().w(share(*n)).bg(part_colour(name, t))),
+        )
+        .when(u.buffer() > 0, |d| {
+            d.child(div().flex_1())
+                .child(hollow(div().h_full().w(share(u.buffer())).rounded_r(t.radius.pill)))
+        });
+    // A row: the swatch, the name, the tokens (the value that matters) and
+    // their share, dimmer.
+    let row = |swatch: gpui::Div, name: String, n: u64, quiet: bool| {
         div()
             .flex()
             .items_center()
@@ -697,7 +695,7 @@ fn context(t: &Theme, u: &ContextUsage) -> AnyElement {
             } else {
                 t.colors.text
             })
-            .child(div().flex_none().size(px(8.)).rounded(px(2.)).bg(swatch))
+            .child(swatch.flex_none().size(px(8.)).rounded(px(2.)))
             .child(
                 div()
                     .flex_1()
@@ -713,24 +711,23 @@ fn context(t: &Theme, u: &ContextUsage) -> AnyElement {
                     .w(px(48.))
                     .flex()
                     .justify_end()
-                    .text_size(t.text.caption)
-                    .text_color(t.colors.text_muted)
-                    .child(kilo(n)),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(44.))
-                    .flex()
-                    .justify_end()
-                    .text_size(t.text.caption)
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if quiet {
                         t.colors.text_muted
                     } else {
-                        t.colors.text
+                        t.colors.text_strong
                     })
-                    .child(format!("{:.0}%", n as f64 * 100. / window as f64)),
+                    .child(crate::context::short(n)),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(36.))
+                    .flex()
+                    .justify_end()
+                    .text_size(t.text.caption)
+                    .text_color(t.colors.text_subtle)
+                    .child(crate::context::percent(n, window)),
             )
     };
     div()
@@ -738,24 +735,26 @@ fn context(t: &Theme, u: &ContextUsage) -> AnyElement {
         .flex_col()
         .gap(t.space.sm)
         .child(bar)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .children(
-                    u.categories
-                        .iter()
-                        .map(|(name, n)| legend(part_colour(name, t), name.clone(), *n, false)),
-                )
-                .when(u.buffer() > 0, |d| {
-                    d.child(legend(
-                        t.colors.text_subtle.opacity(0.45),
-                        "Autocompact buffer".into(),
+        .child(div().flex().flex_col().children(
+            u.categories
+                .iter()
+                .map(|(name, n)| row(div().bg(part_colour(name, t)), name.clone(), *n, false)),
+        ))
+        // Kept apart from what is used: a hairline, then the buffer, hollow.
+        .when(u.buffer() > 0, |d| {
+            d.child(
+                div()
+                    .pt(t.space.xs)
+                    .border_t_1()
+                    .border_color(t.colors.border)
+                    .child(row(
+                        hollow(div()),
+                        "Reserved for autocompact".into(),
                         u.buffer(),
                         true,
-                    ))
-                })
-        )
+                    )),
+            )
+        })
         .into_any_element()
 }
 
@@ -890,10 +889,10 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
         .child(card(
             t,
             state,
-            ("icons/gauge.svg", "Context"),
+            ("icons/context-ring.svg", "Context"),
             none_yet(
                 context_empty,
-                usage.map(|u| format!("{} / {}", kilo(u.used()), kilo(u.window))),
+                usage.map(|u| format!("{} / {}", crate::context::short(u.used()), crate::context::short(u.window))),
             ),
             folded("Context", context_empty),
             None,
@@ -919,7 +918,11 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
             t,
             state,
             ("icons/file-pen.svg", "Changes"),
-            None,
+            // As the sidebar's row says it: "2 files", then +N −N.
+            none_yet(
+                changes_empty,
+                Some(format!("{} file{}", files.len(), if files.len() == 1 { "" } else { "s" })),
+            ),
             folded("Changes", changes_empty),
             (!files.is_empty()).then(|| {
                 let (adds, dels) = files
@@ -946,15 +949,54 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
         .into_any_element()
 }
 
-/// The context's share of the window as the Lens shows it ("61%"), when
-/// KodAct CLI has counted it for the chat.
-pub fn context_readout(s: &AppState, chat: usize) -> Option<String> {
+/// The context's share of the window as the Lens shows it, the composer's
+/// ring and its percent ("61%"), when KodAct CLI has counted it for the chat.
+pub fn context_readout(s: &AppState, chat: usize) -> Option<(f32, String)> {
     let u = s.context_usage.get(&chat)?;
-    Some(format!("{:.0}%", u.used() as f64 * 100. / u.window.max(1) as f64))
+    Some((
+        u.used() as f32 / u.window.max(1) as f32,
+        crate::context::percent(u.used(), u.window),
+    ))
 }
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn where_a_chat_runs_is_said_once() {
+        // Open, the Runs on row says it; the header would say it again.
+        assert!(!super::gist_shows("Environment", false));
+        assert!(super::gist_shows("Environment", true));
+        // Every folded card keeps a summary.
+        for name in ["Context", "Used in this chat", "Changes"] {
+            assert!(super::gist_shows(name, true), "{name}");
+        }
+        assert_eq!(super::NO_FOLDER, "None (plain chat)");
+    }
+
+    #[test]
+    fn every_part_of_the_context_has_its_own_swatch() {
+        for dark in [false, true] {
+            let t = crate::theme::Theme::of(crate::theme::Look::Calm, dark);
+            let parts = [
+                "System prompt",
+                "Built-in tools",
+                "MCP tools",
+                "Skills",
+                "Memory files",
+                "Messages",
+            ];
+            let mut seen: Vec<gpui::Hsla> = Vec::new();
+            for p in parts {
+                let c = super::part_colour(p, &t);
+                assert!(!seen.contains(&c), "{p} shares a swatch (dark {dark})");
+                seen.push(c);
+            }
+            // Skills and memory keep the hues that mean them elsewhere.
+            assert_eq!(super::part_colour("Skills", &t), t.extra.skill);
+            assert_eq!(super::part_colour("Memory · KODACT.md", &t), t.extra.memory);
+        }
+    }
 
     #[test]
     fn a_folder_under_home_reads_from_the_tilde() {

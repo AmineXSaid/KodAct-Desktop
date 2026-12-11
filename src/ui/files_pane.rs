@@ -196,11 +196,7 @@ impl FilesPane {
             .map(|(i, r)| {
                 let picked = open == Some(r.path.as_str());
                 let glyph = super::file_icon::asset(&r.name, r.dir, &r.path);
-                let chevron = if r.open {
-                    "icons/chevron-down.svg"
-                } else {
-                    "icons/chevron-right.svg"
-                };
+                let chevron_open = r.open;
                 let (path, dir) = (r.path.clone(), r.dir);
                 let row = div()
                     .id(("files-row", i))
@@ -216,7 +212,7 @@ impl FilesPane {
                     .text_size(t.text.body_sm)
                     .text_color(t.colors.text)
                     .child(div().flex_none().w(t.size.icon_sm).when(r.dir, |d| {
-                        d.child(icon(chevron, t.size.icon_xs, t.colors.text_subtle))
+                        d.child(super::button::disclosure(chevron_open, t.size.icon_xs, t.colors.text_subtle))
                     }))
                     .child(gpui::img(glyph).flex_none().size(t.size.icon))
                     .child(

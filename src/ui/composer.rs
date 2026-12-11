@@ -42,6 +42,9 @@ type AcShown = (
     bool,
 );
 
+/// The widest the model's name runs in a narrow composer before it is cut.
+const MODEL_NAME_NARROW: f32 = 96.;
+
 pub struct Composer {
     state: Entity<AppState>,
     input: Entity<EditorState>,
@@ -784,7 +787,7 @@ impl Render for Composer {
             });
         // How much the model thinks: its chip beside the model's, its menu
         // above it (`reasoning_menu`).
-        let reasoning_trigger = super::reasoning_menu::trigger(&t, &state, cx, skip_reasoning);
+        let reasoning_trigger = super::reasoning_menu::trigger(&t, &state, self.narrow, cx, skip_reasoning);
         let reasoning_now = self.state.read(cx).reasoning_open.then_some(());
         let reasoning_menu = self
             .reasoning_presence
@@ -851,11 +854,10 @@ impl Render for Composer {
         let model_name: SharedString = match (&s.endpoints, s.active_profile()) {
             (None, _) => "Model".into(),
             // No endpoint yet: an invitation, not an alarm; the menu sets one up.
+            (Some(_), None) if self.narrow => "Model".into(),
             (Some(_), None) => "Choose a model".into(),
             (Some(_), Some(p)) => p.display().to_string().into(),
         };
-        // Where the endpoint runs, quietly after the name: "· local".
-        let model_where: Option<&'static str> = s.active_profile().map(|p| p.locality());
         // A chat under way: its folder is the title bar's chip, and the
         // design chip only shows for a design chat.
         let started = s.chat().is_some_and(|c| !c.messages.is_empty());
@@ -1010,30 +1012,24 @@ impl Render for Composer {
 
         // In the tray: quiet selectors, washed while open or hovered.
         let quiet = |id: &'static str, open: bool| super::button::selector(&t, id, open);
-        // Narrow (a panel open beside the chat), the names give way first.
-        // Otherwise the model keeps its name whole: the folder gives way.
+        // Narrow (a panel open beside the chat), the names give way first:
+        // the model's is cut short, never dropped, so the button never shows
+        // a bare selector mark. Otherwise it keeps its name whole and the
+        // folder gives way.
         let model_button = quiet("model", picker_open)
             .min_w_0()
             .flex_shrink(if self.narrow { 1. } else { 0. })
             .aria_label(SharedString::from(format!("Model: {model_name}")))
-            .when(!self.narrow, |d| {
-                d.child(
-                    div()
-                        .min_w_0()
-                        .max_w(px(220.))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .text_color(t.colors.text)
-                        .child(model_name.clone()),
-                )
-                .children(model_where.map(|w| {
-                    div()
-                        .flex_none()
-                        .text_color(t.colors.text_subtle)
-                        .child(format!("· {w}"))
-                }))
-            })
+            .child(
+                div()
+                    .min_w_0()
+                    .max_w(px(if self.narrow { MODEL_NAME_NARROW } else { 220. }))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_color(t.colors.text)
+                    .child(model_name.clone()),
+            )
             .when(self.narrow && !picker_open, |d| {
                 let tip = model_name.clone();
                 d.tooltip(move |window, cx| {
@@ -1186,7 +1182,7 @@ impl Render for Composer {
                         .ml(t.space.xs)
                         .font_family(t.font_mono.clone())
                         .text_size(t.text.caption)
-                        .child(format!("{}%", (f * 100.).round() as u32)),
+                        .child(crate::context::percent(m.used, m.window)),
                 )
                 .rounded(t.radius.compact)
                 .cursor_pointer()
@@ -1547,4 +1543,19 @@ enum Menu {
     Project,
     Add,
     Context,
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_narrow_composer_still_names_the_model() {
+        // Room for a short name like "Sonnet 4" before the cut, and less
+        // than the full width the wide composer gives it.
+        assert!((80.0..220.0).contains(&super::MODEL_NAME_NARROW));
+        let src = include_str!("composer.rs");
+        let model = &src[src.find("let model_button").unwrap()..];
+        let model = &model[..model.find(".on_click").unwrap()];
+        assert!(model.contains(".child(model_name.clone())"));
+        assert!(!model.contains(concat!(".when(!self", ".narrow")));
+    }
 }

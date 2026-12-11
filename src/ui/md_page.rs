@@ -1038,7 +1038,7 @@ fn toolbar(
                     .hover(|s| s.bg(t.colors.hover))
                     .when(menu == Some(DocMenu::TextStyle), |d| d.bg(t.colors.hover))
                     .child(style_label)
-                    .child(icon("icons/chevron-down.svg", px(12.), t.colors.text_muted))
+                    .child(super::button::selector_mark(px(12.), t.colors.text_muted))
                     .on_click(move |_, _, cx| open_menu(&p_style, DocMenu::TextStyle, cx)),
             )
             .child(sep())

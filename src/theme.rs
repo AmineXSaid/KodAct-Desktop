@@ -154,20 +154,23 @@ impl Look {
         // `#edeae6` at night), as are all other buttons and work in progress.
         if dark {
             t(
-                // Orca's night, measured from the owner's recording: the
-                // sidebar #292929, the chat #141414, cards and the composer
-                // #1e1e1e, the title bar and the side panel #171717.
-                0x292929, 0x141414, 0x1e1e1e, 0x0d0d0d, 0xe0889f, 0xffffff, 0x3a1a24, 0xedeae6,
+                // Black night: a near-black chat with the faintest warmth
+                // of the burgundy, the sidebar a clear step above it. The
+                // sidebar #221a1d, the chat #0d090a, cards and the composer
+                // #181214, the title bar and the side panel #120d0e.
+                0x221a1d, 0x0d090a, 0x181214, 0x070506, 0xe0889f, 0xffffff, 0x3a1a24, 0xedeae6,
                 0xffffff, 0xe0889f,
             )
-            .with_chrome(0x171717)
-            .with_panel(0x171717)
+            .with_chrome(0x120d0e)
+            .with_panel(0x120d0e)
         } else {
             t(
-                0xf0f0ef, 0xf8f8f7, 0xffffff, 0xf1f1f0, 0x7a1f3d, 0xffffff, 0xf3dde3, 0x1a1816,
+                // Blush paper: the same ladder as the greys, warmed with a
+                // trace of the burgundy. Cards stay white.
+                0xf9ecf0, 0xfef6f8, 0xffffff, 0xf8eef1, 0x7a1f3d, 0xffffff, 0xf3dde3, 0x1a1816,
                 0x4a4541, 0x7a1f3d,
             )
-            .with_chrome(0xe9e9e8)
+            .with_chrome(0xf3e5e9)
         }
     }
 }
@@ -316,7 +319,7 @@ impl Theme {
         (self.extra.chrome, self.extra.pane, self.colors.sidebar) =
             (c(k.chrome), c(k.canvas), c(k.canvas));
         (self.extra.stage, self.colors.canvas) = (c(k.stage), c(k.stage));
-        self.extra.selected = c(if self.is_dark { 0x404040 } else { 0xffffff });
+        self.extra.selected = c(if self.is_dark { 0x362a2e } else { 0xffffff });
         self.colors.surface = c(k.card);
         // The side panel: its own ground at night (a quiet step above the
         // chat), the sidebar's by day.
@@ -364,9 +367,9 @@ impl Theme {
             Colors {
                 // Neutral greys by day (after Postman's): the sidebar a step
                 // under the session, white cards on it.
-                canvas: rgb(0xf8f8f7).into(),
+                canvas: rgb(0xfef6f8).into(),
                 surface: rgb(0xffffff).into(),
-                sidebar: rgb(0xf0f0ef).into(),
+                sidebar: rgb(0xf9ecf0).into(),
                 // One charcoal ink carries the type; plain greys for what is
                 // secondary.
                 // Four inks (Signal): names, body, secondary, quiet.
@@ -397,9 +400,9 @@ impl Theme {
         Self::base(
             true,
             Colors {
-                canvas: rgb(0x141414).into(),
-                surface: rgb(0x1e1e1e).into(),
-                sidebar: rgb(0x292929).into(),
+                canvas: rgb(0x0d090a).into(),
+                surface: rgb(0x181214).into(),
+                sidebar: rgb(0x221a1d).into(),
                 // Orca's inks: a cool white, a cool grey, a quiet one.
                 text: rgb(0xe4e7ee).into(),
                 text_strong: rgb(0xe9edf8).into(),
@@ -666,6 +669,11 @@ fn exact(r: u8, g: u8, b: u8, a: f32) -> Hsla {
 // does not name: status, diffs, the code well, the hero highlight, and the
 // app's fixed sizes. Components read these, never literals.
 
+// Each coloured token below belongs to one hue family, and each family
+// means one thing (`palette_check::HUES`, checked by test): crimson KodAct
+// and its primary action, red a fault, amber work under way, gold memory,
+// green a change that landed, teal waiting on you, blue the model's own
+// work, violet skills and Auto mode. Anything else is ink.
 #[derive(Clone, Copy)]
 pub struct ExtraColors {
     pub inset: Hsla,   // a quiet well inside a card: code blocks, terminal output
@@ -736,11 +744,12 @@ pub struct ExtraColors {
     // Memory and rules: the reference's ochre.
     pub memory: Hsla,
     pub memory_tint: Hsla,
-    // Inline code in prose (a file, a command): a deep sky ink on a wash of
-    // its own hue, a soft rounded pill (`ui/markdown.rs`): a name reads as a
-    // thing at a glance.
+    // Inline code in prose (a file, a command): the body's own ink on a
+    // neutral pill with a hairline edge (`ui/markdown.rs`). No hue: blue is
+    // for links, and a name is set apart by its face and its pill alone.
     pub code_inline_fg: Hsla,
     pub code_inline_bg: Hsla,
+    pub code_inline_edge: Hsla,
     // How strong a coloured wash is (a callout's ground, a nudge's ring): a
     // colour at this opacity. Light enough at night that only the callout's
     // bar carries its hue, and Important and Note sit at one weight.
@@ -773,10 +782,12 @@ pub struct ExtraColors {
     pub mode_bypass: Hsla, // Bypass permissions
     // A skill named in the composer (`/code-review`): bold, in its own colour.
     pub skill: Hsla,
-    /// The Context card's swatches for tools and memory (the mock's soft
-    /// blue and violet); system takes the quiet ink, messages the body ink.
+    /// The Context card's swatches for built-in tools and MCP tools: one
+    /// blue, two weights, so both read as tools and apart. Messages take the
+    /// body ink, the system prompt the quiet ink, skills `skill` and memory
+    /// `memory`, each the hue that means it elsewhere.
     pub ctx_tools: Hsla,
-    pub ctx_memory: Hsla,
+    pub ctx_mcp: Hsla,
     /// Signal spec additions (section 1), both themes.
     #[allow(dead_code)] // spec token, taken up by the component steps
     pub press: Hsla,            // a pressed row or the palette's selected item
@@ -829,15 +840,14 @@ impl ExtraColors {
                 diff_add: exact(159, 211, 154, 0.09),
                 diff_del: exact(240, 146, 138, 0.09),
                 scrim: ink(0.60),
-                selected: rgb(0x202024).into(),
-                // Graphite night (Signal), the reading ground the darkest:
-                // the title bar #09090a, the sidebar and side panel #0e0e0f,
-                // the session #0b0b0c, cards #131315 and raised ground #19191c
-                // above both, as the mock sets them.
-                chrome: rgb(0x171717).into(),
-                pane: rgb(0x292929).into(),
-                stage: rgb(0x141414).into(),
-                panel: rgb(0x171717).into(),
+                selected: rgb(0x181214).into(),
+                // Black night, the reading ground the darkest: the title bar
+                // and side panel #120d0e, the sidebar #221a1d, the chat
+                // #0d090a (`Look::tint` sets them; these are its night).
+                chrome: rgb(0x120d0e).into(),
+                pane: rgb(0x221a1d).into(),
+                stage: rgb(0x0d090a).into(),
+                panel: rgb(0x120d0e).into(),
                 // The filled action is paper on ink, as ink on paper in light.
                 // The filled action is the burgundy, lifted for the night,
                 // under a dark label.
@@ -857,8 +867,8 @@ impl ExtraColors {
                 mark_heat: rgb(0xe0889f).into(),
                 mark_heat_ember: rgb(0x7a1f3d).into(),
                 mark_heat_iron: rgb(0x2a0d17).into(),
-                border_strong: rgb(0x4d4d4d).into(),
-                sunk: rgb(0x0d0d0d).into(),
+                border_strong: rgb(0x4b3b40).into(),
+                sunk: rgb(0x070506).into(),
                 toggle_on: rgb(0xedeae6).into(),
                 live: rgb(0xb0b0b0).into(),
                 ember: rgb(0xe9a35c).into(),
@@ -868,16 +878,17 @@ impl ExtraColors {
                 agent: None,
                 memory: rgb(0xe5c77a).into(),
                 memory_tint: rgb(0x332b19).into(),
-                code_inline_fg: rgb(0x9fd0f7).into(),
-                // Solid at night, a cool grey-blue: the same pill on the
-                // session, a card or a callout, never mixed with its ground.
-                code_inline_bg: rgb(0x26303a).into(),
+                code_inline_fg: rgb(0xc8c8c8).into(),
+                // A white lift, so the pill rises off the session, a card
+                // or a callout alike and takes none of their colour.
+                code_inline_bg: exact(255, 255, 255, 0.06),
+                code_inline_edge: exact(255, 255, 255, 0.10),
                 wash: 0.09,
-                table_head: rgb(0x252525).into(),
-                composer_bg: rgb(0x1e1e1e).into(),
-                composer_edge: rgb(0x303036).into(),
+                table_head: rgb(0x1e1618).into(),
+                composer_bg: rgb(0x181214).into(),
+                composer_edge: rgb(0x2d2225).into(),
                 reply_link: rgb(0xeb9cb0).into(),
-                user_bubble: rgb(0x252525).into(),
+                user_bubble: rgb(0x1e1618).into(),
                 thought: rgb(0x7cc0f5).into(),
                 nudge: rgb(0xffc85a).into(),
                 waits: rgb(0x5cd0c0).into(),
@@ -888,10 +899,10 @@ impl ExtraColors {
                 mode_bypass: rgb(0xec5941).into(),
                 skill: rgb(0xb4a2ff).into(),
                 ctx_tools: rgb(0x8ab0d6).into(),
-                ctx_memory: rgb(0xb8a3d6).into(),
+                ctx_mcp: rgb(0x5f7fa3).into(),
                 press: exact(255, 255, 255, 0.06),
                 line3: exact(255, 255, 255, 0.18),
-                perm_bar: rgb(0x171717).into(),
+                perm_bar: rgb(0x120d0e).into(),
                 ping_start: exact(224, 136, 159, 0.55),
                 composer_running: exact(237, 179, 120, 0.421),
                 on_fill: rgb(0xffffff).into(),
@@ -939,10 +950,10 @@ impl ExtraColors {
                 selected: rgb(0xffffff).into(),
                 // Paper (Signal): the title bar the deepest grey, the sidebar
                 // and side panel a step up, the session lighter, white cards.
-                chrome: rgb(0xe9e9e8).into(),
-                pane: rgb(0xf0f0ef).into(),
-                stage: rgb(0xf8f8f7).into(),
-                panel: rgb(0xf0f0ef).into(),
+                chrome: rgb(0xf3e5e9).into(),
+                pane: rgb(0xf9ecf0).into(),
+                stage: rgb(0xfef6f8).into(),
+                panel: rgb(0xf9ecf0).into(),
                 // The filled action is the burgundy pill.
                 fill: rgb(0x7a1f3d).into(),
                 fill_hover: rgb(0x641830).into(),
@@ -960,8 +971,8 @@ impl ExtraColors {
                 mark_heat: rgb(0xe0889f).into(),
                 mark_heat_ember: rgb(0x7a1f3d).into(),
                 mark_heat_iron: rgb(0x2a0d17).into(),
-                border_strong: rgb(0xd4d4d4).into(),
-                sunk: rgb(0xf1f1f0).into(),
+                border_strong: rgb(0xe0cfd4).into(),
+                sunk: rgb(0xf8eef1).into(),
                 toggle_on: rgb(0x1a1816).into(),
                 live: rgb(0x616161).into(),
                 ember: rgb(0xa85a12).into(),
@@ -971,10 +982,12 @@ impl ExtraColors {
                 white_hot: rgb(0xf08a1c).into(),
                 key_line: hsla(0., 0., 0., 0.12),
                 agent: None,
-                memory: rgb(0x75591a).into(),
+                // Day memory leans to olive-gold, clear of the warning amber.
+                memory: rgb(0x6f5b1c).into(),
                 memory_tint: rgb(0xf6ecd2).into(),
-                code_inline_fg: rgb(0x1b5a8f).into(),
-                code_inline_bg: Hsla::from(rgb(0x2a7fc9)).opacity(0.10),
+                code_inline_fg: rgb(0x2a2a2c).into(),
+                code_inline_bg: exact(0, 0, 0, 0.045),
+                code_inline_edge: exact(0, 0, 0, 0.08),
                 wash: 0.09,
                 table_head: Hsla::from(rgb(0x2a7fc9)).opacity(0.10),
                 composer_bg: rgb(0xffffff).into(),
@@ -991,10 +1004,10 @@ impl ExtraColors {
                 mode_bypass: rgb(0xa32c12).into(),
                 skill: rgb(0x5a44c0).into(),
                 ctx_tools: rgb(0x8ab0d6).into(),
-                ctx_memory: rgb(0xb8a3d6).into(),
+                ctx_mcp: rgb(0x4f6f94).into(),
                 press: exact(0, 0, 0, 0.06),
                 line3: exact(0, 0, 0, 0.20),
-                perm_bar: rgb(0xf9f9f9).into(),
+                perm_bar: rgb(0xfef7f9).into(),
                 ping_start: exact(122, 31, 61, 0.55),
                 composer_running: exact(137, 74, 15, 0.428),
                 on_fill: rgb(0xffffff).into(),
@@ -1700,8 +1713,8 @@ mod signal_spec {
     #[test]
     fn surfaces_inks_and_signal_are_the_specs() {
         for (dark, want) in [
-            (true, [0x171717, 0x292929, 0x141414, 0x1e1e1e, 0x404040, 0x0d0d0d, 0xe9edf8, 0xe4e7ee, 0xa0a8b7, 0x8f9195, 0xe0889f, 0xa8324f, 0xfff7ef, 0x9fd39a, 0xff8a7a]),
-            (false, [0xe9e9e8, 0xf0f0ef, 0xf8f8f7, 0xffffff, 0xffffff, 0xf1f1f0, 0x121213, 0x2a2a2c, 0x5e5e64, 0x8a8a90, 0x7a1f3d, 0x7a1f3d, 0xf08a1c, 0x2f6b2b, 0xb82a1a]),
+            (true, [0x120d0e, 0x221a1d, 0x0d090a, 0x181214, 0x362a2e, 0x070506, 0xe9edf8, 0xe4e7ee, 0xa0a8b7, 0x8f9195, 0xe0889f, 0xa8324f, 0xfff7ef, 0x9fd39a, 0xff8a7a]),
+            (false, [0xf3e5e9, 0xf9ecf0, 0xfef6f8, 0xffffff, 0xffffff, 0xf8eef1, 0x121213, 0x2a2a2c, 0x5e5e64, 0x8a8a90, 0x7a1f3d, 0x7a1f3d, 0xf08a1c, 0x2f6b2b, 0xb82a1a]),
         ] {
             let t = Theme::of(Look::Calm, dark);
             let (c, e) = (&t.colors, &t.extra);
@@ -1726,10 +1739,15 @@ mod signal_spec {
             assert_eq!(rgba8(e.ember_wash), if dark { (233, 163, 92, 100) } else { (168, 90, 18, 90) });
             assert_eq!(rgba8(e.diff_add), if dark { (159, 211, 154, 90) } else { (47, 107, 43, 90) });
             assert_eq!(rgba8(e.diff_del), if dark { (240, 146, 138, 90) } else { (168, 50, 42, 90) });
-            assert_eq!(solid(e.perm_bar), if dark { 0x171717 } else { 0xf9f9f9 });
+            assert_eq!(e.code_inline_fg, t.colors.text_body, "inline code takes the body's ink");
+            assert_eq!(e.code_inline_bg.s, 0., "inline code's pill is neutral");
+            assert_eq!(solid(e.perm_bar), if dark { 0x120d0e } else { 0xfef7f9 });
             assert_eq!(rgba8(t.waiting_edge()), if dark { (224, 136, 159, 450) } else { (122, 31, 61, 450) });
             assert_eq!(rgba8(e.composer_running), if dark { (237, 179, 120, 421) } else { (137, 74, 15, 428) });
-            assert_eq!((solid(e.ctx_tools), solid(e.ctx_memory)), (0x8ab0d6, 0xb8a3d6));
+            assert_eq!(
+                (solid(e.ctx_tools), solid(e.ctx_mcp)),
+                (0x8ab0d6, if dark { 0x5f7fa3 } else { 0x4f6f94 })
+            );
             assert_eq!((solid(e.badge_source), solid(e.badge_tests), solid(e.badge_markdown)), (0xb7410e, 0x4a6b8a, 0x6b6b72));
             assert_eq!((solid(e.close_hover), solid(e.on_fill)), (0xc42b1c, 0xffffff));
         }

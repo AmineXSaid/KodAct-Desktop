@@ -1424,10 +1424,8 @@ impl Version {
     /// The first words of its reply, for the versions list.
     pub fn preview(&self) -> String {
         let text = turn_text(&self.tail, self.tail.len().saturating_sub(1));
-        let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        if flat.chars().count() > 280 {
-            format!("{}…", flat.chars().take(279).collect::<String>())
-        } else if flat.is_empty() {
+        let flat = crate::preview_text::clip(&crate::preview_text::plain(&text), 280);
+        if flat.is_empty() {
             "(no reply text)".into()
         } else {
             flat
@@ -1437,13 +1435,9 @@ impl Version {
     /// What you asked in it.
     pub fn asked(&self) -> String {
         match self.tail.first() {
-            Some(Message::User { text, .. }) => text
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .chars()
-                .take(80)
-                .collect(),
+            Some(Message::User { text, .. }) => {
+                crate::preview_text::first_line(text, 80).unwrap_or_default()
+            }
             _ => String::new(),
         }
     }

@@ -252,7 +252,13 @@ fn render_shown(m: &Message, cx: &ItemContext, t: &Theme) -> AnyElement {
     }
 }
 
-/// A small icon button under a message.
+/// Under a message, the action that quotes it into your next one: the
+/// reply arrow, named for what it does.
+const QUOTE_ICON: &str = "icons/reply.svg";
+const QUOTE_TIP: &str = "Quote in your next message";
+
+/// A small icon button under a message: a full-size icon in muted ink, so
+/// the row reads at a glance, each named in its tooltip.
 fn action_button(
     id: SharedString,
     path: &'static str,
@@ -273,7 +279,7 @@ fn action_button(
         .rounded(t.radius.button)
         .cursor_pointer()
         .hover(move |s| s.bg(hover))
-        .child(icon(path, t.size.icon_sm, color))
+        .child(icon(path, t.size.icon, color))
         .tooltip(move |window, cx| gpui::component::tooltip::Tooltip::new(tip).build(window, cx))
 }
 
@@ -326,9 +332,9 @@ fn turn_footer(
             let s_attach = cx.state.clone();
             action_button(
                 format!("attach-turn-{key}").into(),
-                "icons/text-quote.svg",
+                QUOTE_ICON,
                 t.colors.text_muted,
-                "Attach to your next message",
+                QUOTE_TIP,
                 t,
             )
             .on_click(move |_, window, app| {
@@ -826,9 +832,9 @@ fn user(
             Play::Hold { on: hovered(&id) }
         };
         let glyph = if anim.ends_with(".svg") {
-            icon(anim, t.size.icon_sm, tip_color).into_any_element()
+            icon(anim, t.size.icon, tip_color).into_any_element()
         } else {
-            anim_icon(anim, id.clone(), t.size.icon_sm, tip_color, play)
+            anim_icon(anim, id.clone(), t.size.icon, tip_color, play)
         };
         div()
             .id(SharedString::from(id.clone()))
@@ -863,10 +869,13 @@ fn user(
         )
         .child(
             action("retry", "retry", true, t.colors.text_muted)
+                .tooltip(|w, cx| gpui::component::tooltip::Tooltip::new("Send again").build(w, cx))
                 .on_click(move |_, _, app| state.update(app, |s, cx| s.retry(chat, msg, cx))),
         )
         .child(
-            action("edit", "edit", false, t.colors.text_muted).on_click(
+            action("edit", "edit", false, t.colors.text_muted)
+                .tooltip(|w, cx| gpui::component::tooltip::Tooltip::new("Edit").build(w, cx))
+                .on_click(
                 move |_, window, app| {
                     state_edit.update(app, |s, cx| s.edit(chat, msg, cx));
                     window.dispatch_action(Box::new(super::FocusComposer), app);
@@ -885,6 +894,9 @@ fn user(
                     t.colors.text_muted
                 },
             )
+            .tooltip(move |w, cx| {
+                gpui::component::tooltip::Tooltip::new(if copied { "Copied" } else { "Copy" }).build(w, cx)
+            })
             .on_click(move |_, _, app| {
                 app.write_to_clipboard(ClipboardItem::new_string(to_copy.clone()));
                 let key = copy_key.clone();
@@ -892,8 +904,8 @@ fn user(
             }),
         )
         .child(
-            action("attach", "icons/text-quote.svg", false, t.colors.text_muted)
-                .tooltip(|w, cx| gpui::component::tooltip::Tooltip::new("Attach to your next message").build(w, cx))
+            action("attach", QUOTE_ICON, false, t.colors.text_muted)
+                .tooltip(|w, cx| gpui::component::tooltip::Tooltip::new(QUOTE_TIP).build(w, cx))
                 .on_click(move |_, window, app| {
                     let text = to_attach.clone();
                     state_attach.update(app, |s, cx| s.attach_text("Your message".into(), text, cx));
@@ -1306,15 +1318,7 @@ fn toggle(
 }
 
 fn chevron(open: bool, t: &Theme) -> gpui::Svg {
-    icon(
-        if open {
-            "icons/chevron-down.svg"
-        } else {
-            "icons/chevron-right.svg"
-        },
-        t.size.icon_sm,
-        t.colors.text_subtle,
-    )
+    super::button::disclosure(open, t.size.icon_sm, t.colors.text_subtle)
 }
 
 /// The model's reasoning, folded to one quiet line: "Thinking" (a soft
@@ -1366,15 +1370,7 @@ fn thinking(
             .mr(px(2.)),
         )
         .child(label.clone())
-        .child(icon(
-            if open {
-                "icons/chevron-down.svg"
-            } else {
-                "icons/chevron-right.svg"
-            },
-            t.size.icon_xs,
-            t.colors.text_subtle,
-        ));
+        .child(super::button::disclosure(open, t.size.icon_xs, t.colors.text_subtle));
 
     div()
         .flex()
@@ -2007,15 +2003,7 @@ pub(super) fn show_more_toggle(
         .text_size(t.text.caption)
         .font_weight(FontWeight::MEDIUM)
         .text_color(accent)
-        .child(icon(
-            if expanded {
-                "icons/chevron-up.svg"
-            } else {
-                "icons/chevron-down.svg"
-            },
-            t.size.icon_xs,
-            accent,
-        ))
+        .child(super::button::disclosure(expanded, t.size.icon_xs, accent))
         .child(label.clone());
     super::button::KeyRow::new(
         SharedString::from(id),
@@ -4060,6 +4048,17 @@ fn test_passed(out: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_quote_action_says_what_it_does() {
+        // A quote mark alone read as "format as a quote"; the reply arrow and
+        // its tip say the message goes into your next one.
+        assert_eq!(super::QUOTE_ICON, "icons/reply.svg");
+        assert!(super::QUOTE_TIP.starts_with("Quote"));
+        let used = include_str!("message.rs").matches("QUOTE_ICON").count();
+        assert!(used >= 3, "both quote buttons share one icon");
+        assert!(!include_str!("message.rs").contains(concat!("text-", "quote.svg")));
+    }
+
     #[test]
     fn a_screen_reader_hears_plain_words() {
         assert_eq!(

@@ -61,6 +61,7 @@ mod pptx_shapes;
 #[cfg(test)]
 mod palette_check;
 mod plugin;
+mod preview_text;
 mod profile;
 mod project_ctx;
 mod project_memory;

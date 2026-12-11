@@ -287,12 +287,12 @@ impl Render for Sidebar {
         let hover = t.colors.hover;
         let projects_open = matches!(s.screen, Screen::Projects | Screen::Project(_));
         let loading = s.loading;
-        // Under your name: "local · 3 endpoints", or the remote the chat
-        // runs on.
+        // Under your name: how many endpoints there are ("3 endpoints").
+        // Whether the one in use is local or remote is the status bar's to
+        // say, beside its round trip: one place for each fact.
         let runs_on: SharedString = {
             let n = s.endpoints.as_ref().map_or(0, |e| e.profiles.len());
-            let place = s.active_profile().map_or("local", |p| p.locality());
-            format!("{place} · {n} endpoint{}", if n == 1 { "" } else { "s" }).into()
+            format!("{n} endpoint{}", if n == 1 { "" } else { "s" }).into()
         };
 
         let mut list = div()
@@ -364,8 +364,12 @@ impl Render for Sidebar {
         if !plain.is_empty() {
             groups.push(("plain".into(), None, plain));
         }
-        for (gkey, project, mut rows) in groups {
+        let captions = part_captions(groups.iter().map(|g| g.1.is_some()));
+        for ((gkey, project, mut rows), caption) in groups.into_iter().zip(captions) {
             let in_pinned = gkey == "pinned";
+            if let Some(label) = caption {
+                list = list.child(section_caption(&t, label, !any));
+            }
             if in_pinned {
                 rows.sort_by_key(live_rank);
             } else {
@@ -405,7 +409,7 @@ impl Render for Sidebar {
                     .items_center()
                     .gap(t.space.sm)
                     .h(t.size.row)
-                    .mt(if first { t.space.sm } else { t.space.md })
+                    .mt(if first || caption.is_some() { t.space.xs } else { t.space.md })
                     .px(t.space.sm)
                     .rounded(t.radius.button)
                     .cursor_pointer()
@@ -471,11 +475,7 @@ impl Render for Sidebar {
                             .when(!folded, |d| {
                                 d.invisible().group_hover("group-head", |st| st.visible())
                             })
-                            .child(icon(
-                                if folded { "icons/chevron-right.svg" } else { "icons/chevron-down.svg" },
-                                t.size.icon_xs,
-                                t.colors.text_subtle,
-                            )),
+                            .child(super::button::disclosure(!folded, t.size.icon_xs, t.colors.text_subtle)),
                     ),
             );
             if folded {
@@ -1220,8 +1220,7 @@ impl Render for Sidebar {
                                             .text_color(t.colors.text_body)
                                             .child(name),
                                     )
-                                    // Where its chats run, and how many
-                                    // endpoints there are to run them on.
+                                    // How many endpoints there are.
                                     .child(
                                         div()
                                             .overflow_hidden()
@@ -1448,13 +1447,10 @@ fn second_line(
             })?;
             let files = super::changed_files::changed(blocks);
             if files.is_empty() {
-                // No files: how the last reply began, in a line.
+                // No files: how the last reply began, in a plain line (no
+                // backticks or `**`), cut at a word.
                 let said = blocks.iter().find_map(|b| match b {
-                    Block::Text(text) => text
-                        .lines()
-                        .map(|l| l.trim().trim_start_matches(['#', '*', '-', '>', ' ']))
-                        .find(|l| !l.is_empty())
-                        .map(str::to_string),
+                    Block::Text(text) => crate::preview_text::first_line(text, 120),
                     _ => None,
                 })?;
                 return Some(line(t.colors.text_subtle).child(said).into_any_element());
@@ -1493,6 +1489,32 @@ fn ticking(t: &crate::theme::Theme, since: std::time::Instant, id: usize) -> gpu
             move |d, _| d.child(say(since)),
         )
         .into_any_element()
+}
+
+/// Where a caption goes above the list's parts: "Projects" over the first
+/// project part, so the projects read as one section beside Pinned and
+/// Chats, which name themselves.
+fn part_captions(is_project: impl Iterator<Item = bool>) -> Vec<Option<&'static str>> {
+    let mut seen = false;
+    is_project
+        .map(|p| {
+            let first = p && !seen;
+            seen |= p;
+            first.then_some("Projects")
+        })
+        .collect()
+}
+
+/// A quiet section caption over a run of parts in the chat list.
+fn section_caption(t: &crate::theme::Theme, label: &'static str, top: bool) -> gpui::Div {
+    div()
+        .px(t.space.sm)
+        .pt(if top { t.space.sm } else { t.space.lg })
+        .pb(t.space.xs)
+        .text_size(t.text.caption)
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(t.colors.text_muted)
+        .child(label)
 }
 
 /// A part's lead in the list: a project's initials on a small tile, the
@@ -1648,4 +1670,15 @@ fn minutes_since(t: std::time::SystemTime) -> u32 {
         .duration_since(t)
         .map(|d| (d.as_secs() / 60).min(u32::MAX as u64) as u32)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_projects_have_a_header_like_chats() {
+        // Pinned, two projects, then plain chats.
+        let got = super::part_captions([false, true, true, false].into_iter());
+        assert_eq!(got, vec![None, Some("Projects"), None, None]);
+        assert_eq!(super::part_captions([false, false].into_iter()), vec![None, None]);
+    }
 }

@@ -774,15 +774,7 @@ pub fn render(
                     )
                 })
                 .when(prompt_open, |d| d.child(div().flex_1()))
-                .child(icon(
-                    if prompt_open {
-                        "icons/chevron-down.svg"
-                    } else {
-                        "icons/chevron-right.svg"
-                    },
-                    t.size.icon_xs,
-                    t.colors.text_subtle,
-                )),
+                .child(super::button::disclosure(prompt_open, t.size.icon_xs, t.colors.text_subtle)),
         )
         .w_full()
         .expanded(prompt_open)
@@ -887,15 +879,7 @@ pub fn render(
                                 .text_color(t.colors.text_muted)
                                 .child(label),
                         )
-                        .child(icon(
-                            if notes_open {
-                                "icons/chevron-down.svg"
-                            } else {
-                                "icons/chevron-right.svg"
-                            },
-                            t.size.icon_xs,
-                            t.colors.text_subtle,
-                        )),
+                        .child(super::button::disclosure(notes_open, t.size.icon_xs, t.colors.text_subtle)),
                 )
                 .w_full()
                 .expanded(notes_open)
@@ -1009,15 +993,7 @@ pub fn render(
                                     .child(elapsed(Duration::from_secs(total_secs))),
                             )
                         })
-                        .child(icon(
-                            if grp_open {
-                                "icons/chevron-down.svg"
-                            } else {
-                                "icons/chevron-right.svg"
-                            },
-                            t.size.icon_sm,
-                            t.colors.text_subtle,
-                        )),
+                        .child(super::button::disclosure(grp_open, t.size.icon_sm, t.colors.text_subtle)),
                 )
                 .w_full()
                 .expanded(grp_open)
@@ -1442,15 +1418,7 @@ fn render_step(
             )
         })
         .when(has_detail, |d| {
-            d.child(icon(
-                if shown_open {
-                    "icons/chevron-down.svg"
-                } else {
-                    "icons/chevron-right.svg"
-                },
-                t.size.icon_sm,
-                t.colors.text_subtle,
-            ))
+            d.child(super::button::disclosure(shown_open, t.size.icon_sm, t.colors.text_subtle))
         });
 
     let aria = format!(

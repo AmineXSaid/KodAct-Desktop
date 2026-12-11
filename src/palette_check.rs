@@ -104,6 +104,25 @@ fn grounds(t: &Theme) -> Vec<(String, Hsla)> {
     out
 }
 
+/// A colour's OKLab hue in degrees.
+fn ground_hue(c: Hsla) -> f32 {
+    let c = rgba(c);
+    let lin = |v: f32| {
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let (r, g, b) = (lin(c.r), lin(c.g), lin(c.b));
+    let l = (0.412_221_4 * r + 0.536_332_5 * g + 0.051_445_99 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_397 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_8 * g + 0.629_978_7 * b).cbrt();
+    let a = 1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s;
+    let bb = 0.025_904_04 * l + 0.782_771_8 * m - 0.808_675_8 * s;
+    bb.atan2(a).to_degrees()
+}
+
 #[test]
 fn surfaces_stack_like_paper_on_paper() {
     for (mode, t) in both() {
@@ -151,13 +170,26 @@ fn surfaces_stack_like_paper_on_paper() {
                 );
             }
         }
-        let ladder = [t.extra.pane, t.extra.stage, t.colors.surface].map(|c| oklab(rgba(c)));
-        // Neutral, never coloured: paper and ink.
-        for (i, (_, chroma)) in ladder.iter().enumerate() {
+        // The grounds carry at most a trace of the burgundy (near-black by
+        // night, blush by day): a premium warmth, never a colour that
+        // competes with the accent, and always the accent's hue.
+        let cap = 0.02;
+        for (name, c) in [
+            ("chrome", t.extra.chrome),
+            ("pane", t.extra.pane),
+            ("stage", t.extra.stage),
+            ("panel", t.extra.panel),
+            ("surface", t.colors.surface),
+        ] {
+            let chroma = oklab(rgba(c)).1;
             assert!(
-                *chroma <= 0.03,
-                "{mode}: surface {i} has chroma {chroma:.4}; paper, not colour"
+                chroma <= cap,
+                "{mode}: {name} has chroma {chroma:.4}; a trace, not a colour"
             );
+            if chroma > 0.005 {
+                let d = (ground_hue(c) - ground_hue(t.extra.accent) + 540.) % 360. - 180.;
+                assert!(d.abs() <= 25., "{mode}: {name} is {d:.0}° off the burgundy");
+            }
         }
         // The selected row lifts off the sidebar in both modes.
         let (pane, sel, stage) = (
@@ -539,6 +571,84 @@ fn the_mark_reads_on_every_surface() {
         ] {
             let r = contrast(c, dark);
             assert!(r >= AA_UI, "{mode}: the mark's {name} is {r:.2}:1");
+        }
+    }
+}
+
+/// What each hue means, as the tokens hold it: every coloured token of the
+/// app belongs to one family, and each family means one thing. Teal is
+/// only ever "waits on you"; crimson only KodAct and its primary action.
+/// (OKLab hue, degrees: the family's band, both ends included.)
+pub const HUES: [(&str, &str, (f32, f32)); 8] = [
+    ("crimson", "KodAct itself and the one primary action: the mark, New chat, Send, a link in a reply", (345., 15.)),
+    ("red", "a fault or a destructive choice: an error, a removed line, Bypass permissions", (20., 45.)),
+    ("amber", "work under way and what stops it: running, stopped, a nudge", (50., 85.)),
+    ("gold", "memory: what KodAct keeps between chats", (86., 100.)),
+    ("green", "a change that landed: success, an added line, Edit automatically", (125., 165.)),
+    ("teal", "a chat waits on you: a question, a permission", (170., 200.)),
+    ("blue", "the model's own work: its reasoning, its tools, Plan mode", (230., 262.)),
+    ("violet", "what you add or let run on its own: skills, Auto mode", (275., 305.)),
+];
+
+fn hue_of(c: Hsla) -> f32 {
+    ground_hue(c).rem_euclid(360.)
+}
+
+fn in_band(h: f32, (from, to): (f32, f32)) -> bool {
+    if from <= to {
+        (from..=to).contains(&h)
+    } else {
+        h >= from || h <= to
+    }
+}
+
+#[test]
+fn every_hue_means_one_thing() {
+    let band = |name: &str| HUES.iter().find(|(n, _, _)| *n == name).unwrap().2;
+    // No two families share a hue.
+    for (i, (a, _, (af, at))) in HUES.iter().enumerate() {
+        for (b, _, bb) in &HUES[i + 1..] {
+            assert!(!in_band(*af, *bb) && !in_band(*at, *bb), "{a} and {b} overlap");
+        }
+    }
+    for dark in [false, true] {
+        let t = Theme::of(crate::theme::Look::Calm, dark);
+        let x = &t.extra;
+        let solid = |c: Hsla| Hsla { a: 1., ..c };
+        let tokens: Vec<(&str, &str, Hsla)> = vec![
+            ("crimson", "accent", x.accent),
+            ("crimson", "fill", x.fill),
+            ("crimson", "reply_link", x.reply_link),
+            ("red", "danger", x.danger),
+            ("red", "diff_del", solid(x.diff_del)),
+            ("red", "mode_bypass", x.mode_bypass),
+            ("amber", "ember", x.ember),
+            ("amber", "warning", x.warning),
+            ("amber", "nudge", x.nudge),
+            ("gold", "memory", x.memory),
+            ("green", "success", x.success),
+            ("green", "diff_add", solid(x.diff_add)),
+            ("green", "mode_edit", x.mode_edit),
+            ("teal", "waits", x.waits),
+            ("blue", "thought", x.thought),
+            ("blue", "ctx_tools", x.ctx_tools),
+            ("blue", "ctx_mcp", x.ctx_mcp),
+            ("blue", "mode_plan", x.mode_plan),
+            ("violet", "skill", x.skill),
+            ("violet", "mode_auto", x.mode_auto),
+        ];
+        for (family, name, c) in &tokens {
+            let h = hue_of(*c);
+            assert!(
+                in_band(h, band(family)),
+                "{name} (dark {dark}) has hue {h:.0}°, outside {family}'s band"
+            );
+        }
+        // Teal is the waiting hue alone.
+        for (family, name, c) in &tokens {
+            if *family != "teal" {
+                assert!(!in_band(hue_of(*c), band("teal")), "{name} borrows waiting's teal");
+            }
         }
     }
 }

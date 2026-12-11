@@ -458,9 +458,7 @@ impl Workspace {
                     .text_ellipsis()
                     .child(c.title.clone()),
             )
-            .child(icon(
-                "icons/chevron-down.svg",
-                t.size.icon_sm,
+            .child(super::button::selector_mark(t.size.icon_sm,
                 t.colors.text_muted,
             ))
             .on_click(move |ev, _, cx| {
@@ -683,15 +681,7 @@ impl Workspace {
                                                     .text_color(t.colors.text_strong)
                                                     .child(s.project.clone()),
                                             )
-                                            .child(icon(
-                                                if s.switcher_open {
-                                                    "icons/chevron-up.svg"
-                                                } else {
-                                                    "icons/chevron-down.svg"
-                                                },
-                                                t.size.icon_xs,
-                                                t.colors.text_subtle,
-                                            ))
+                                            .child(super::button::selector_mark(t.size.icon_xs, t.colors.text_subtle))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.state.update(cx, |s, cx| {
                                                     if !s.switcher_open {

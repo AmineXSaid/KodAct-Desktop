@@ -364,7 +364,7 @@ pub fn render(
             .hover(|s| s.bg(t.colors.hover))
             .when(fit.menu == Some(crate::state::DocMenu::Title), |d| d.bg(t.colors.hover))
             .child(title_text)
-            .child(icon("icons/chevron-down.svg", t.size.icon_xs, t.colors.text_muted))
+            .child(super::button::selector_mark(t.size.icon_xs, t.colors.text_muted))
             .on_click(move |_, _, cx| {
                 st.update(cx, |s, cx| s.toggle_doc_menu(crate::state::DocMenu::Title, cx))
             })
@@ -505,7 +505,7 @@ pub fn render(
                 .hover(|s| s.bg(t.colors.hover))
                 .when(fit.menu == Some(crate::state::DocMenu::MdMode), |d| d.bg(t.colors.hover))
                 .child(label)
-                .child(icon("icons/chevron-down.svg", t.size.icon_xs, t.colors.text_muted))
+                .child(super::button::selector_mark(t.size.icon_xs, t.colors.text_muted))
                 .on_click(move |_, _, cx| {
                     mode.update(cx, |s, cx| s.toggle_doc_menu(crate::state::DocMenu::MdMode, cx))
                 })
@@ -1956,7 +1956,7 @@ fn shape_bar(deck: &DeckView, state: &Entity<AppState>, t: &Theme) -> AnyElement
                             .bg(swatch),
                     )
                     .child("Fill")
-                    .child(icon("icons/chevron-down.svg", px(12.), t.colors.text_muted))
+                    .child(super::button::selector_mark(px(12.), t.colors.text_muted))
                     .on_click(move |_, _, cx| {
                         menu_st.update(cx, |s, cx| {
                             s.deck_fill_menu = !s.deck_fill_menu;
