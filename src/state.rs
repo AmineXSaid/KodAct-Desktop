@@ -20122,7 +20122,14 @@ mod device_tests {
             bytes: None,
         };
         assert!(page("a.html", "<p>hi</p>").is_html());
-        assert!(!page("a.html", "<svg></svg>").is_html());
+        // A page that only holds an empty or icon-sized SVG is still a page;
+        // a real drawing is drawn as a diagram instead.
+        assert!(page("a.html", "<svg></svg>").is_html());
+        assert!(!page(
+            "a.html",
+            r#"<svg viewBox="0 0 400 300"><rect width="400" height="300"/></svg>"#
+        )
+        .is_html());
         assert!(!page("a.md", "# hi").is_html());
     }
 
