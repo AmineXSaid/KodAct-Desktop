@@ -3590,6 +3590,7 @@ impl AppState {
 
     /// Pick a profile (the model window's row); kept for next time.
     pub fn select_profile(&mut self, name: &str, cx: &mut Context<Self>) {
+        let was = self.active_profile().map(|p| p.name.clone());
         let Some(e) = self.endpoints.as_mut() else {
             return;
         };
@@ -3597,6 +3598,15 @@ impl AppState {
             return;
         }
         e.selected = Some(name.to_string());
+        // Picked during a reply: that reply keeps its model; say when the
+        // new one starts, since nothing on screen changes until then.
+        if self.busy() && was.as_deref() != Some(name) {
+            let shown = self
+                .active_profile()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| name.to_string());
+            self.show_toast(format!("{shown} is used from your next message."), cx);
+        }
         self.picker_open = false;
         // An effort the new model doesn't take is dropped.
         let levels = self

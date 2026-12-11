@@ -563,6 +563,19 @@ pub fn render(
                 )
         });
 
+    // During a reply the choice is for the next message: the reply keeps
+    // the model it started with (`send_to_forge` switches on the next send).
+    let next_only = s.busy().then(|| {
+        div()
+            .id("models-next-message")
+            .px(px(12.))
+            .pt(px(8.))
+            .pb(px(4.))
+            .text_size(t.text.caption)
+            .text_color(t.colors.text_muted)
+            .child(next_message_note(s.active_profile().map(|p| p.display().to_string())))
+    });
+
     let menu = div()
         .id("models-menu")
         .when(!leaving, |d| {
@@ -583,6 +596,7 @@ pub fn render(
         .occlude()
         .overflow_hidden()
         .text_size(t.text.body_sm)
+        .children(next_only)
         .child(if total >= FILTER_THRESHOLD {
             search
         } else {
@@ -603,6 +617,14 @@ pub fn render(
         .children(effort)
         .child(setup_links(t));
     super::motion::composer_menu(menu, "models", 8., leaving, t)
+}
+
+/// What the menu says during a reply: a pick applies from the next message.
+pub fn next_message_note(running: Option<String>) -> String {
+    match running {
+        Some(m) => format!("A reply is running on {m}. The model you pick here is used from your next message."),
+        None => "A reply is running. The model you pick here is used from your next message.".into(),
+    }
 }
 
 /// Under the list: the setup guide and the file, one click each.
@@ -724,5 +746,12 @@ mod tests {
         );
         assert_eq!(next_effort(&levels, Some(Effort::High)), None);
         assert_eq!(next_effort(&levels, Some(Effort::Max)), Some(Effort::Low));
+    }
+
+    #[test]
+    fn during_a_reply_the_menu_says_a_pick_is_for_the_next_message() {
+        let note = next_message_note(Some("Claude Sonnet".into()));
+        assert!(note.contains("Claude Sonnet") && note.contains("next message"));
+        assert!(next_message_note(None).contains("next message"));
     }
 }

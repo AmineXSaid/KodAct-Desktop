@@ -1356,7 +1356,10 @@ impl Render for Composer {
                 }
                 this.menu_key(ev, window, cx)
             }))
-            .children(model_menu)
+            // Painted over everything else (the chat, a running reply's
+            // rows, the agents list), as the mode and reasoning menus are:
+            // in the tree it came before them and they covered it.
+            .children(model_menu.map(|m| gpui::deferred(m).with_priority(2)))
             // Painted last, over the cards under the box on the new-chat screen.
             .children(completion.map(|c| gpui::deferred(c).with_priority(2)))
             // One surface: what you write, then one row with everything
