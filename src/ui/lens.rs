@@ -30,6 +30,9 @@ pub struct Item {
     pub icon: &'static str,
     /// Its one figure ("2/4", "3"), shown while it is open.
     pub readout: Option<String>,
+    /// A share of a whole (the context used), drawn as the composer's ring
+    /// before the readout, so the fill reads the same everywhere.
+    pub meter: Option<f32>,
     /// Work going on in it now (agents running): a live dot.
     pub live: bool,
     /// The digit of its shortcut (Ctrl+1 for the Plan); empty for a view
@@ -160,6 +163,15 @@ impl RenderOnce for Lens {
                                         .text_size(t.text.caption)
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(t.colors.text_muted)
+                                        .children(item.meter.map(|f| {
+                                            super::context_ring::ring(
+                                                px(12.),
+                                                px(2.),
+                                                f,
+                                                t.colors.border,
+                                                t.colors.primary,
+                                            )
+                                        }))
                                         .children(item.readout.clone())
                                         .when(item.live, |d| d.child(dot(t.extra.live, &t))),
                                 )

@@ -206,8 +206,24 @@ pub fn render(
                     .flex()
                     .flex_col()
                     .gap(px(6.))
-                    .child(div().flex().items_baseline().gap(t.space.sm).child(div().text_size(t.text.subheading).text_color(fraction.map(tone).unwrap_or(t.colors.text_strong)).child(fraction.map(|f| format!("{:.0}%", (f * 100.).round())).unwrap_or_else(|| "—".into()))).child(div().text_size(t.text.caption).text_color(t.colors.text_muted).child(headline)))
-                    .children(fraction.map(|f| bar(f, tone(f))))
+                    // The composer's ring, larger, then the tokens and their
+                    // share: one way to say how full the context is.
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(t.space.sm)
+                            .children(fraction.map(|f| {
+                                super::context_ring::ring(px(18.), px(2.5), f, t.colors.border, tone(f))
+                            }))
+                            .child(div().text_color(t.colors.text_strong).child(headline))
+                            .children(used.zip(window).map(|(u, w)| {
+                                div()
+                                    .text_size(t.text.caption)
+                                    .text_color(fraction.map(tone).unwrap_or(t.colors.text_muted))
+                                    .child(context::percent(u, w))
+                            })),
+                    )
                     .when(usage.is_some_and(|u| u.estimated), |d| d.child(div().text_size(t.text.caption).text_color(t.colors.text_subtle).child("Counted from the text: this reply's model reported no usage."))),
             )
             .when(split.total() > 0, |d| d.child(section("What fills it (approximate)")).child(kinds))

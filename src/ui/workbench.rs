@@ -211,7 +211,7 @@ pub struct View<'a> {
     /// The Session tab's cards, built while it shows, and its Lens readout
     /// (the context's share, once counted).
     pub session: Option<AnyElement>,
-    pub session_readout: Option<String>,
+    pub session_readout: Option<(f32, String)>,
 }
 
 /// The bar over a plan, as over a document in Claude's panel: what it is,
@@ -415,19 +415,23 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                 label,
                 icon,
                 readout,
+                meter: None,
                 live,
                 key,
             };
             super::lens::Lens::new(
                 vec![
-                    item(
-                        PanelTab::Session,
-                        "Session",
-                        "icons/rows-3.svg",
-                        v.session_readout.clone(),
-                        false,
-                        "",
-                    ),
+                    super::lens::Item {
+                        meter: v.session_readout.as_ref().map(|(f, _)| *f),
+                        ..item(
+                            PanelTab::Session,
+                            "Session",
+                            "icons/rows-3.svg",
+                            v.session_readout.as_ref().map(|(_, p)| p.clone()),
+                            false,
+                            "",
+                        )
+                    },
                     item(
                         PanelTab::Plan,
                         "Plan",

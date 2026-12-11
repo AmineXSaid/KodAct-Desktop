@@ -1186,7 +1186,7 @@ impl Render for Composer {
                         .ml(t.space.xs)
                         .font_family(t.font_mono.clone())
                         .text_size(t.text.caption)
-                        .child(format!("{}%", (f * 100.).round() as u32)),
+                        .child(crate::context::percent(m.used, m.window)),
                 )
                 .rounded(t.radius.compact)
                 .cursor_pointer()

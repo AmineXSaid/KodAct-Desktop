@@ -174,17 +174,6 @@ fn part_colour(name: &str, t: &Theme) -> Hsla {
     }
 }
 
-/// Tokens as the card reads them: "8.1k", "122k".
-fn kilo(n: u64) -> String {
-    if n >= 100_000 {
-        format!("{}k", (n + 500) / 1000)
-    } else if n >= 1_000 {
-        format!("{:.1}k", n as f64 / 1e3)
-    } else {
-        n.to_string()
-    }
-}
-
 /// A card: its name and a chevron (a click folds it), then its body.
 fn card(
     t: &Theme,
@@ -715,7 +704,7 @@ fn context(t: &Theme, u: &ContextUsage) -> AnyElement {
                     .justify_end()
                     .text_size(t.text.caption)
                     .text_color(t.colors.text_muted)
-                    .child(kilo(n)),
+                    .child(crate::context::short(n)),
             )
             .child(
                 div()
@@ -893,7 +882,7 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
             ("icons/context-ring.svg", "Context"),
             none_yet(
                 context_empty,
-                usage.map(|u| format!("{} / {}", kilo(u.used()), kilo(u.window))),
+                usage.map(|u| format!("{} / {}", crate::context::short(u.used()), crate::context::short(u.window))),
             ),
             folded("Context", context_empty),
             None,
@@ -946,11 +935,14 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
         .into_any_element()
 }
 
-/// The context's share of the window as the Lens shows it ("61%"), when
-/// KodAct CLI has counted it for the chat.
-pub fn context_readout(s: &AppState, chat: usize) -> Option<String> {
+/// The context's share of the window as the Lens shows it, the composer's
+/// ring and its percent ("61%"), when KodAct CLI has counted it for the chat.
+pub fn context_readout(s: &AppState, chat: usize) -> Option<(f32, String)> {
     let u = s.context_usage.get(&chat)?;
-    Some(format!("{:.0}%", u.used() as f64 * 100. / u.window.max(1) as f64))
+    Some((
+        u.used() as f32 / u.window.max(1) as f32,
+        crate::context::percent(u.used(), u.window),
+    ))
 }
 
 #[cfg(test)]

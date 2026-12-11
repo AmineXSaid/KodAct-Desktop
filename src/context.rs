@@ -382,12 +382,26 @@ impl ContextUsage {
     }
 }
 
-/// 950, 12.3K, 1.2M.
+/// Tokens as every context readout says them: 950, 12.3K, 524K, 1.2M.
 pub fn short(n: u64) -> String {
     match n {
         1_000_000.. => format!("{:.1}M", n as f64 / 1e6),
+        100_000.. => format!("{}K", (n + 500) / 1000),
         1_000.. => format!("{:.1}K", n as f64 / 1e3),
         _ => n.to_string(),
+    }
+}
+
+/// `used` as a share of `window`, as every context readout says it: "0%"
+/// only for nothing, "<1%" for a little, else the whole percent.
+pub fn percent(used: u64, window: u64) -> String {
+    let p = used as f64 * 100. / window.max(1) as f64;
+    if used == 0 {
+        "0%".into()
+    } else if p < 0.5 {
+        "<1%".into()
+    } else {
+        format!("{:.0}%", p.round())
     }
 }
 
@@ -493,6 +507,17 @@ mod tests {
         assert_eq!(short(950), "950");
         assert_eq!(short(12_340), "12.3K");
         assert_eq!(short(1_200_000), "1.2M");
+        assert_eq!(short(524_288), "524K");
+    }
+
+    #[test]
+    fn a_little_context_reads_as_under_one_percent() {
+        assert_eq!(percent(0, 200_000), "0%");
+        assert_eq!(percent(500, 200_000), "<1%");
+        assert_eq!(percent(999, 200_000), "<1%");
+        assert_eq!(percent(1_100, 200_000), "1%");
+        assert_eq!(percent(12_900, 524_288), "2%");
+        assert_eq!(percent(5, 0), "500%");
     }
 }
 
