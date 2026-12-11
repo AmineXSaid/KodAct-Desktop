@@ -212,7 +212,7 @@ impl Default for WindowState {
             terminal_open: false,
             terminal_share: 0.35,
             panel_share: None,
-            dark: false,
+            dark: true,
             theme: crate::theme::Look::default().id().into(),
             bypass_allowed: false,
             notify_needs_you: true,

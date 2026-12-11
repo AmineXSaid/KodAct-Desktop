@@ -104,6 +104,25 @@ fn grounds(t: &Theme) -> Vec<(String, Hsla)> {
     out
 }
 
+/// A colour's OKLab hue in degrees.
+fn ground_hue(c: Hsla) -> f32 {
+    let c = rgba(c);
+    let lin = |v: f32| {
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let (r, g, b) = (lin(c.r), lin(c.g), lin(c.b));
+    let l = (0.412_221_4 * r + 0.536_332_5 * g + 0.051_445_99 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_397 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_8 * g + 0.629_978_7 * b).cbrt();
+    let a = 1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s;
+    let bb = 0.025_904_04 * l + 0.782_771_8 * m - 0.808_675_8 * s;
+    bb.atan2(a).to_degrees()
+}
+
 #[test]
 fn surfaces_stack_like_paper_on_paper() {
     for (mode, t) in both() {
@@ -151,13 +170,26 @@ fn surfaces_stack_like_paper_on_paper() {
                 );
             }
         }
-        let ladder = [t.extra.pane, t.extra.stage, t.colors.surface].map(|c| oklab(rgba(c)));
-        // Neutral, never coloured: paper and ink.
-        for (i, (_, chroma)) in ladder.iter().enumerate() {
+        // The grounds carry at most a trace of the burgundy (near-black by
+        // night, blush by day): a premium warmth, never a colour that
+        // competes with the accent, and always the accent's hue.
+        let cap = 0.02;
+        for (name, c) in [
+            ("chrome", t.extra.chrome),
+            ("pane", t.extra.pane),
+            ("stage", t.extra.stage),
+            ("panel", t.extra.panel),
+            ("surface", t.colors.surface),
+        ] {
+            let chroma = oklab(rgba(c)).1;
             assert!(
-                *chroma <= 0.03,
-                "{mode}: surface {i} has chroma {chroma:.4}; paper, not colour"
+                chroma <= cap,
+                "{mode}: {name} has chroma {chroma:.4}; a trace, not a colour"
             );
+            if chroma > 0.005 {
+                let d = (ground_hue(c) - ground_hue(t.extra.accent) + 540.) % 360. - 180.;
+                assert!(d.abs() <= 25., "{mode}: {name} is {d:.0}° off the burgundy");
+            }
         }
         // The selected row lifts off the sidebar in both modes.
         let (pane, sel, stage) = (

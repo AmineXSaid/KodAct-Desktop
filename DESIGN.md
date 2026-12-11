@@ -2,12 +2,12 @@
 name: KodAct
 description: The desktop app for KodAct CLI: a calm workspace for long agent sessions
 colors:
-  canvas: "#f8f8f7"
-  canvas-dark: "#141414"
+  canvas: "#fef6f8"
+  canvas-dark: "#0d090a"
   surface: "#ffffff"
-  surface-dark: "#1e1e1e"
-  sidebar: "#f0f0ef"
-  sidebar-dark: "#292929"
+  surface-dark: "#181214"
+  sidebar: "#f9ecf0"
+  sidebar-dark: "#221a1d"
   ink-strong: "#121213"
   ink-strong-dark: "#e9edf8"
   ink: "#2a2a2c"
