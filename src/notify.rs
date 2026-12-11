@@ -137,13 +137,9 @@ pub fn tray_tip(waiting: usize) -> String {
     }
 }
 
+/// A notification's line: plain words (no Markdown), cut at a word.
 fn clip(s: &str, max: usize) -> String {
-    let one = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    if one.chars().count() <= max {
-        one
-    } else {
-        format!("{}…", one.chars().take(max - 1).collect::<String>().trim_end())
-    }
+    crate::preview_text::clip(&crate::preview_text::plain(s), max)
 }
 
 #[cfg(test)]

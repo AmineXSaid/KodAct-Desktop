@@ -1564,6 +1564,8 @@ fn said_matches(s: &AppState, q: &str) -> Vec<(i32, Command, Vec<usize>)> {
 /// The words around the first place `text` holds `needle` (lower-case), on
 /// one line.
 fn snippet(text: &str, needle: &str) -> Option<String> {
+    // Found in the words, not the Markdown: backticks and `**` never show.
+    let text = &crate::preview_text::plain(text);
     let at = text.to_lowercase().find(needle)?;
     // Back to characters: lower-casing can change byte lengths.
     let lower = text.to_lowercase();

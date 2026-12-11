@@ -413,14 +413,7 @@ pub(super) fn waiting_on(c: &Chat) -> Option<String> {
     else {
         return None;
     };
-    let clip = |s: &str| {
-        let line = s.lines().next().unwrap_or_default().trim();
-        if line.chars().count() > 56 {
-            format!("{}…", line.chars().take(55).collect::<String>())
-        } else {
-            line.to_string()
-        }
-    };
+    let clip = |s: &str| crate::preview_text::first_line(s, 56).unwrap_or_default();
     // What it is about: the command's first two words, the file's name, or
     // the page's host; never the why.
     let what = info.row.and_then(|r| match blocks.get(r) {

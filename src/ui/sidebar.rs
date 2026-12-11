@@ -1447,13 +1447,10 @@ fn second_line(
             })?;
             let files = super::changed_files::changed(blocks);
             if files.is_empty() {
-                // No files: how the last reply began, in a line.
+                // No files: how the last reply began, in a plain line (no
+                // backticks or `**`), cut at a word.
                 let said = blocks.iter().find_map(|b| match b {
-                    Block::Text(text) => text
-                        .lines()
-                        .map(|l| l.trim().trim_start_matches(['#', '*', '-', '>', ' ']))
-                        .find(|l| !l.is_empty())
-                        .map(str::to_string),
+                    Block::Text(text) => crate::preview_text::first_line(text, 120),
                     _ => None,
                 })?;
                 return Some(line(t.colors.text_subtle).child(said).into_any_element());
