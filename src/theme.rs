@@ -739,11 +739,12 @@ pub struct ExtraColors {
     // Memory and rules: the reference's ochre.
     pub memory: Hsla,
     pub memory_tint: Hsla,
-    // Inline code in prose (a file, a command): a deep sky ink on a wash of
-    // its own hue, a soft rounded pill (`ui/markdown.rs`): a name reads as a
-    // thing at a glance.
+    // Inline code in prose (a file, a command): the body's own ink on a
+    // neutral pill with a hairline edge (`ui/markdown.rs`). No hue: blue is
+    // for links, and a name is set apart by its face and its pill alone.
     pub code_inline_fg: Hsla,
     pub code_inline_bg: Hsla,
+    pub code_inline_edge: Hsla,
     // How strong a coloured wash is (a callout's ground, a nudge's ring): a
     // colour at this opacity. Light enough at night that only the callout's
     // bar carries its hue, and Important and Note sit at one weight.
@@ -872,10 +873,11 @@ impl ExtraColors {
                 agent: None,
                 memory: rgb(0xe5c77a).into(),
                 memory_tint: rgb(0x332b19).into(),
-                code_inline_fg: rgb(0x9fd0f7).into(),
-                // Solid at night, a cool grey-blue: the same pill on the
-                // session, a card or a callout, never mixed with its ground.
-                code_inline_bg: rgb(0x26303a).into(),
+                code_inline_fg: rgb(0xc8c8c8).into(),
+                // A white lift, so the pill rises off the session, a card
+                // or a callout alike and takes none of their colour.
+                code_inline_bg: exact(255, 255, 255, 0.06),
+                code_inline_edge: exact(255, 255, 255, 0.10),
                 wash: 0.09,
                 table_head: rgb(0x1e1618).into(),
                 composer_bg: rgb(0x181214).into(),
@@ -977,8 +979,9 @@ impl ExtraColors {
                 agent: None,
                 memory: rgb(0x75591a).into(),
                 memory_tint: rgb(0xf6ecd2).into(),
-                code_inline_fg: rgb(0x1b5a8f).into(),
-                code_inline_bg: Hsla::from(rgb(0x2a7fc9)).opacity(0.10),
+                code_inline_fg: rgb(0x2a2a2c).into(),
+                code_inline_bg: exact(0, 0, 0, 0.045),
+                code_inline_edge: exact(0, 0, 0, 0.08),
                 wash: 0.09,
                 table_head: Hsla::from(rgb(0x2a7fc9)).opacity(0.10),
                 composer_bg: rgb(0xffffff).into(),
@@ -1730,6 +1733,8 @@ mod signal_spec {
             assert_eq!(rgba8(e.ember_wash), if dark { (233, 163, 92, 100) } else { (168, 90, 18, 90) });
             assert_eq!(rgba8(e.diff_add), if dark { (159, 211, 154, 90) } else { (47, 107, 43, 90) });
             assert_eq!(rgba8(e.diff_del), if dark { (240, 146, 138, 90) } else { (168, 50, 42, 90) });
+            assert_eq!(e.code_inline_fg, t.colors.text_body, "inline code takes the body's ink");
+            assert_eq!(e.code_inline_bg.s, 0., "inline code's pill is neutral");
             assert_eq!(solid(e.perm_bar), if dark { 0x120d0e } else { 0xfef7f9 });
             assert_eq!(rgba8(t.waiting_edge()), if dark { (224, 136, 159, 450) } else { (122, 31, 61, 450) });
             assert_eq!(rgba8(e.composer_running), if dark { (237, 179, 120, 421) } else { (137, 74, 15, 428) });

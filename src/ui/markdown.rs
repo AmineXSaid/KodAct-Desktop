@@ -801,7 +801,9 @@ fn linked(
 /// How far an inline code chip reaches past its first and last glyph. No
 /// padding characters: the wrapper breaks at any space (a no-break one
 /// too), so padding made stray gaps before punctuation and empty rows.
-const CODE_REACH: f32 = 3.0;
+const CODE_REACH: f32 = 2.0;
+/// How much of the line's height the pill leaves free above and below.
+const CODE_INSET: f32 = 0.12;
 
 /// The room a file chip keeps for its icon: one em space before the name.
 /// The wrapper may break before it (not a word character) but never
@@ -892,7 +894,7 @@ fn code_ranges(spans: &[Span]) -> Vec<std::ops::Range<usize>> {
 /// runs can only fill square, so these are painted from the laid-out
 /// glyph positions, under the text.
 fn chips(layout: TextLayout, ranges: Vec<std::ops::Range<usize>>, t: &Theme) -> impl IntoElement {
-    let (bg, radius) = (t.extra.code_inline_bg, t.radius.small);
+    let (bg, edge, radius) = (t.extra.code_inline_bg, t.extra.code_inline_edge, t.radius.small);
     canvas(
         |_, _, _| {},
         move |_, _, window, _| {
@@ -900,12 +902,17 @@ fn chips(layout: TextLayout, ranges: Vec<std::ops::Range<usize>>, t: &Theme) -> 
             let text = layout.text();
             for r in &ranges {
                 for b in rows(&layout, &text, r.clone(), line) {
-                    // A soft pill wash, no edge, reaching slightly past the glyphs.
+                    // A neutral pill with a hairline edge, hugging the
+                    // glyphs: a little past them either side, and inside the
+                    // line's leading above and below.
+                    let inset = b.size.height * CODE_INSET;
                     let b = Bounds::new(
-                        point(b.origin.x - px(CODE_REACH), b.origin.y),
-                        size(b.size.width + px(CODE_REACH * 2.), b.size.height),
+                        point(b.origin.x - px(CODE_REACH), b.origin.y + inset),
+                        size(b.size.width + px(CODE_REACH * 2.), b.size.height - inset * 2.),
                     );
-                    window.paint_quad(fill(b, bg).corner_radii(radius));
+                    window.paint_quad(
+                        fill(b, bg).corner_radii(radius).border_widths(px(1.)).border_color(edge),
+                    );
                 }
             }
         },
@@ -1221,8 +1228,8 @@ fn run_list(
             len: shown.len(),
             font: f,
             // A link in burgundy ink; inline code (a file, a command) in
-            // its sky ink on a soft pill (painted by `chips`): a name set
-            // apart at a glance.
+            // the body's ink on a neutral pill (painted by `chips`): set
+            // apart by its face and pill, not by a colour.
             color: if s.link.is_some() {
                 t.extra.reply_link
             } else if s.code {

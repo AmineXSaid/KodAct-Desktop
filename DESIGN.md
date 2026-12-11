@@ -91,7 +91,7 @@ An Operate surface: an app for long agent sessions, judged against Claude Deskto
 
 ## Typography
 
-One sans for interface and prose (Inter), in regular and semibold; replies at 15px on 23px lines. Code in JetBrains Mono; a name in prose (a file, a command) in JetBrains Mono, in a deep sky ink on a soft pill of its hue; a link in a reply in burgundy ink. Small text is sentence case: no uppercase labels and no label above a heading.
+One sans for interface and prose (Inter), in regular and semibold; replies at 15px on 23px lines. Code in JetBrains Mono; a name in prose (a file, a command) in JetBrains Mono, in the body's ink on a neutral pill with a hairline edge; a link in a reply in burgundy ink. Small text is sentence case: no uppercase labels and no label above a heading.
 
 ## Layout
 
