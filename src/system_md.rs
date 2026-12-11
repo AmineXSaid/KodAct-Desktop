@@ -153,12 +153,12 @@ fn render() -> String {
         (
             "thumb_w",
             z.thumb_w,
-            "a picture a call returned, as a thumbnail at the end of its line",
+            "a picture a call returned, as a thumbnail under its step's line",
         ),
         (
             "thumb_h",
             z.thumb_h,
-            "that thumbnail's height, inside the quiet line",
+            "that thumbnail's height, the picture cropped to fill it",
         ),
         (
             "tool_image",

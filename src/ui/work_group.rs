@@ -508,15 +508,25 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
         .filter(|c| c.status == ToolStatus::Running && crate::state::is_agent_tool(&c.target))
         .count();
     let touched = (!open && live_step.is_none()).then(|| touched_paths(&all)).flatten();
-    let pictures = message::thumbs(
-        run.clone()
-            .filter_map(|i| match &blocks[i] {
-                Block::Tool(c) => Some(c.images.iter()),
-                _ => None,
-            })
-            .flatten(),
-        t,
-    );
+    // Closed, the run's pictures sit under its line, lined up with its
+    // words (the chevron's width stands in for it).
+    let pictures = (!open)
+        .then(|| {
+            message::step_pictures(
+                run.clone()
+                    .filter_map(|i| match &blocks[i] {
+                        Block::Tool(c) => Some(c.images.iter()),
+                        _ => None,
+                    })
+                    .flatten(),
+                t.size.icon_sm,
+                t.space.xs + px(2.),
+                &format!("wg-{chat}-{msg}-{start}"),
+                cx,
+                t,
+            )
+        })
+        .flatten();
 
     // A run of sub-agents is counted as the Agents panel counts them
     // (`agent_roster`): "3 agents working", then "Ran 10 agents" with its
@@ -574,7 +584,6 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
         .items_center()
         .gap(t.space.xs + px(2.))
         .min_h(t.size.quiet_line)
-        .px(px(2.))
         .text_size(t.text.body_sm)
         .text_color(t.colors.text_muted)
         .hover(move |s| s.text_color(strong))
@@ -645,9 +654,16 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                     .text_color(t.colors.text_subtle)
                     .child(super::chat_view::elapsed(took)),
             )
-        })
-        .when_some(pictures.filter(|_| !open), |d, th| d.child(th));
+        });
 
+    let header_inner = div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        // Its inset holds both lines, so the pictures line up with the words.
+        .px(px(2.))
+        .child(header_inner)
+        .children(pictures);
     let header = super::button::KeyRow::new(
         SharedString::from(format!("work-{chat}-{msg}-{start}")),
         SharedString::from(format!(
@@ -829,12 +845,12 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                         "{label}, {}",
                         if sub_open { "expanded" } else { "collapsed" }
                     )),
+                    div().flex().flex_col().min_w_0().px(px(2.)).child(
                     div()
                         .flex()
                         .items_center()
                         .gap(t.space.xs + px(2.))
                         .min_h(t.size.quiet_line)
-                        .px(px(2.))
                         .text_size(t.text.body_sm)
                         .text_color(t.colors.text_muted)
                         .hover(move |s| s.text_color(sub_hover))
@@ -859,10 +875,6 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                             },
                         )
                         .when(adds + dels > 0, |d| d.child(message::diff_counts(adds, dels, t)))
-                        // Closed, the pictures show small at the row's end.
-                        .when(!sub_open, |d| {
-                            d.children(message::thumbs(pictures.iter().copied(), t))
-                        })
                         .child(icon(
                             if sub_open {
                                 "icons/chevron-down.svg"
@@ -872,6 +884,22 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                             t.size.icon_sm,
                             t.colors.text_subtle,
                         )),
+                    )
+                    // Closed, its pictures sit under the line, under its words.
+                    .children(
+                        (!sub_open)
+                            .then(|| {
+                                message::step_pictures(
+                                    pictures.iter().copied(),
+                                    t.size.icon,
+                                    t.space.xs + px(2.),
+                                    &sub_key,
+                                    cx,
+                                    t,
+                                )
+                            })
+                            .flatten(),
+                    ),
                 )
                 .w_full()
                 .expanded(sub_open)

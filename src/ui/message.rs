@@ -1697,49 +1697,92 @@ pub(super) fn diff_counts(adds: usize, dels: usize, t: &Theme) -> gpui::Div {
         .when(dels > 0, |d| d.child(div().text_color(t.extra.danger).child(format!("−{dels}"))))
 }
 
-/// The pictures calls returned, as thumbnails pushed to the end of their
-/// line: three at most, then how many more. The line opens to them.
-pub(super) fn thumbs<'a>(
+/// Thumbnails shown before "+N more".
+const THUMBS_SHOWN: usize = 4;
+
+/// The pictures calls returned, as thumbnails on their own line under the
+/// step that took them, lined up with its words (a spacer the lead's size
+/// stands where the step's icon does): each one size, cropped to fill,
+/// rounded; a click opens it whole in the side panel, and Enter does too.
+/// Four at most, then how many more; they wrap on a narrow window.
+pub(super) fn step_pictures<'a>(
     images: impl Iterator<Item = &'a ToolImage>,
+    lead: gpui::Pixels,
+    gap: gpui::Pixels,
+    key: &str,
+    cx: &ItemContext,
     t: &Theme,
 ) -> Option<gpui::Div> {
-    const SHOWN: usize = 3;
     let all: Vec<&ToolImage> = images.collect();
     if all.is_empty() {
         return None;
     }
+    let edge = t.extra.border_strong;
     Some(
         div()
             .flex()
-            .flex_none()
-            .items_center()
-            .gap(t.space.xs)
-            .pl(t.space.sm)
-            .children(all.iter().take(SHOWN).map(|i| {
+            .items_start()
+            .gap(gap)
+            .pt(t.space.xs)
+            .pb(px(2.))
+            .child(div().flex_none().w(lead))
+            .child(
                 div()
-                    .flex_none()
-                    .w(t.size.thumb_w)
-                    .h(t.size.thumb_h)
-                    .rounded(t.radius.small)
-                    .overflow_hidden()
-                    .border_1()
-                    .border_color(t.colors.border)
-                    .bg(t.colors.surface)
-                    .child(
-                        img(i.image.clone())
-                            .size_full()
-                            .rounded(t.radius.small - px(1.))
-                            .object_fit(ObjectFit::Cover),
-                    )
-            }))
-            .when(all.len() > SHOWN, |d| {
-                d.child(
-                    div()
-                        .text_size(t.text.caption)
-                        .text_color(t.colors.text_subtle)
-                        .child(format!("+{}", all.len() - SHOWN)),
-                )
-            }),
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(t.space.xs)
+                    .min_w_0()
+                    .children(all.iter().take(THUMBS_SHOWN).enumerate().map(|(n, i)| {
+                        let st = cx.state.clone();
+                        let picture = (*i).clone();
+                        let name = i.name.clone();
+                        let thumb = div()
+                            .w(t.size.thumb_w)
+                            .h(t.size.thumb_h)
+                            .rounded(t.radius.small)
+                            .overflow_hidden()
+                            .border_1()
+                            .border_color(t.colors.border)
+                            .bg(t.colors.surface)
+                            .hover(move |s| s.border_color(edge))
+                            .child(
+                                img(i.image.clone())
+                                    .size_full()
+                                    .rounded(t.radius.small - px(1.))
+                                    .object_fit(ObjectFit::Cover),
+                            );
+                        // The row it sits in opens on a click too: a click
+                        // here goes no further.
+                        div()
+                            .id(SharedString::from(format!("thumb-stop-{key}-{n}")))
+                            .flex_none()
+                            .on_click(|_, _, app| app.stop_propagation())
+                            .tooltip(move |w, cx| {
+                                gpui::component::tooltip::Tooltip::new(name.clone()).build(w, cx)
+                            })
+                            .child(
+                                super::button::KeyRow::new(
+                                    SharedString::from(format!("thumb-{key}-{n}")),
+                                    SharedString::from(format!("Open {}", i.name)),
+                                    thumb,
+                                )
+                                .radius(t.radius.small)
+                                .on_activate(move |_, app| {
+                                    let picture = picture.clone();
+                                    st.update(app, |s, cx| s.open_picture(picture, cx));
+                                }),
+                            )
+                    }))
+                    .when(all.len() > THUMBS_SHOWN, |d| {
+                        d.child(
+                            div()
+                                .text_size(t.text.caption)
+                                .text_color(t.colors.text_subtle)
+                                .child(format!("+{} more", all.len() - THUMBS_SHOWN)),
+                        )
+                    }),
+            ),
     )
 }
 
@@ -2229,10 +2272,6 @@ pub(super) fn tool_header(
                 }),
             )
         })
-        .when_some(
-            thumbs(call.images.iter(), t).filter(|_| !shown_open),
-            |d, th| d.child(div().flex_1()).child(th),
-        )
         // At the row's end, on one right edge with its neighbours (the
         // mock's `.r`): the change it made, else how long it took.
         .when(adds + dels > 0, |d| {
@@ -2249,6 +2288,19 @@ pub(super) fn tool_header(
             )
         });
 
+    // Its pictures under the line, lined up with its words (the lead is the
+    // icon's size and its 2px margin, as drawn above); opened, the body
+    // shows them whole instead.
+    let pictures = step_pictures(
+        call.images.iter(),
+        t.size.icon + px(2.),
+        t.space.xs + px(2.),
+        &key,
+        cx,
+        t,
+    )
+    .filter(|_| !shown_open);
+    let inner = div().flex().flex_col().min_w_0().child(inner).children(pictures);
     let aria = format!(
         "{verb} {}{}{}",
         call.shown_target(),
@@ -4235,6 +4287,27 @@ mod tests {
         assert!(denied_call(&blocks, 0));
         assert!(!denied_call(&blocks, 1));
         assert!(!denied_call(&blocks, 2));
+    }
+
+    #[test]
+    fn a_steps_picture_opens_as_a_picture_file() {
+        let pic = |name: &str| crate::state::ToolImage {
+            name: name.into(),
+            path: Some("/tmp/shot".into()),
+            image: std::sync::Arc::new(gpui::Image::from_bytes(
+                gpui::ImageFormat::Png,
+                vec![1, 2, 3],
+            )),
+        };
+        let f = crate::state::picture_file(&pic("slide-3.png"));
+        assert_eq!(f.name.as_ref(), "slide-3.png");
+        assert_eq!(f.bytes.as_deref(), Some(&[1u8, 2, 3][..]));
+        assert!(f.is_image());
+        // A name the tool gave without an extension takes the picture's own.
+        let g = crate::state::picture_file(&pic("Screenshot"));
+        assert_eq!(g.name.as_ref(), "Screenshot.png");
+        assert!(g.is_image());
+        assert_eq!(crate::state::picture_file(&pic(" ")).name.as_ref(), "picture.png");
     }
 
     #[test]

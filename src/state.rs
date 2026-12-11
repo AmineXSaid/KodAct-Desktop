@@ -115,7 +115,7 @@ pub struct DiffLine {
 }
 
 /// A picture a call returned (an image it read, a screenshot a tool took),
-/// shown as a thumbnail at the end of its line.
+/// shown as a thumbnail under its step's line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolImage {
     /// The file it came from, or what the tool called it.
@@ -123,6 +123,22 @@ pub struct ToolImage {
     /// Where the file is, so a saved chat finds the picture again.
     pub path: Option<SharedString>,
     pub image: std::sync::Arc<gpui::Image>,
+}
+
+/// A picture a step returned, as a file the side panel opens.
+pub fn picture_file(p: &ToolImage) -> FileRef {
+    let name = if crate::ui::image_view::format_of(&p.name).is_some() {
+        p.name.to_string()
+    } else {
+        let base = if p.name.trim().is_empty() { "picture" } else { p.name.as_ref() };
+        format!("{base}.{}", p.image.format.extension())
+    };
+    FileRef {
+        name: name.into(),
+        path: p.path.clone(),
+        content: SharedString::default(),
+        bytes: Some(std::sync::Arc::from(p.image.bytes.as_slice())),
+    }
 }
 
 impl ToolImage {
@@ -10850,6 +10866,13 @@ fix everything under 8, render it again to check, then tell me the scores before
     // ------------------------------------------------------------ keep / revert a turn's changes
 
     /// Keep a file change: its Keep / Revert buttons go.
+    /// Open a picture a step returned whole in the side panel, where it
+    /// zooms and pans. A name without a picture's extension gets one from
+    /// the picture's own format, so the panel knows to show it.
+    pub fn open_picture(&mut self, picture: ToolImage, cx: &mut Context<Self>) {
+        self.open_doc(picture_file(&picture), cx);
+    }
+
     /// Open a reply's change to one file in the side panel, as a diff to
     /// read whole: the step at `only`, or every finished edit of `path` in
     /// that reply. Opening the same change again closes it, as a file does.
