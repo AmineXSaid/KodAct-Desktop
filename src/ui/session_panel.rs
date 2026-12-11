@@ -162,13 +162,15 @@ fn used(messages: &[Message]) -> Used {
 
 /// The colour a part of the context takes in the bar and its legend.
 fn part_colour(name: &str, t: &Theme) -> Hsla {
-    // As the mock's bar: system quiet, tools blue, memory violet, the
-    // conversation in body ink.
+    // The conversation in body ink, the system prompt quiet, tools blue
+    // (MCP's the deeper), and skills and memory in the hues that mean them
+    // everywhere else. The bar and the legend take the same colour.
     match name {
         "Messages" => t.colors.text,
         n if n.starts_with("System") => t.colors.text_subtle,
+        n if n.starts_with("MCP") => t.extra.ctx_mcp,
         n if n.contains("tools") || n.starts_with("Tools") => t.extra.ctx_tools,
-        n if n.starts_with("Memory") => t.extra.ctx_memory,
+        n if n.starts_with("Memory") => t.extra.memory,
         "Skills" => t.extra.skill,
         _ => t.colors.text_muted,
     }
@@ -649,17 +651,13 @@ fn used_card(
 
 fn context(t: &Theme, u: &ContextUsage) -> AnyElement {
     let window = u.window.max(1);
-    // The bar: each part in its colour, the compaction buffer quieter, the
-    // free space the track itself.
-    let mut parts: Vec<(Hsla, u64)> = u
-        .categories
-        .iter()
-        .filter(|(_, n)| *n > 0)
-        .map(|(name, n)| (part_colour(name, t), *n))
-        .collect();
-    if u.buffer() > 0 {
-        parts.push((t.colors.text_subtle.opacity(0.45), u.buffer()));
-    }
+    let share = |n: u64| relative((n as f32 / window as f32).clamp(0.004, 1.));
+    // The reserved headroom: drawn hollow, never filled like a part, because
+    // it is room kept free, not room used.
+    let reserved = t.colors.text_subtle;
+    let hollow = |d: gpui::Div| d.border_1().border_color(reserved).bg(t.colors.surface);
+    // The bar: each part in its colour from the left, the free space the
+    // track, and the compaction buffer hollow at the window's far end.
     let bar = div()
         .flex()
         .w_full()
@@ -668,13 +666,19 @@ fn context(t: &Theme, u: &ContextUsage) -> AnyElement {
         .rounded(t.radius.pill)
         .overflow_hidden()
         .bg(t.colors.border)
-        .children(parts.iter().map(|(c, n)| {
-            div()
-                .h_full()
-                .w(relative((*n as f32 / window as f32).clamp(0.004, 1.)))
-                .bg(*c)
-        }));
-    let legend = |swatch: Hsla, name: String, n: u64, quiet: bool| {
+        .children(
+            u.categories
+                .iter()
+                .filter(|(_, n)| *n > 0)
+                .map(|(name, n)| div().h_full().w(share(*n)).bg(part_colour(name, t))),
+        )
+        .when(u.buffer() > 0, |d| {
+            d.child(div().flex_1())
+                .child(hollow(div().h_full().w(share(u.buffer())).rounded_r(t.radius.pill)))
+        });
+    // A row: the swatch, the name, the tokens (the value that matters) and
+    // their share, dimmer.
+    let row = |swatch: gpui::Div, name: String, n: u64, quiet: bool| {
         div()
             .flex()
             .items_center()
@@ -686,7 +690,7 @@ fn context(t: &Theme, u: &ContextUsage) -> AnyElement {
             } else {
                 t.colors.text
             })
-            .child(div().flex_none().size(px(8.)).rounded(px(2.)).bg(swatch))
+            .child(swatch.flex_none().size(px(8.)).rounded(px(2.)))
             .child(
                 div()
                     .flex_1()
@@ -702,24 +706,23 @@ fn context(t: &Theme, u: &ContextUsage) -> AnyElement {
                     .w(px(48.))
                     .flex()
                     .justify_end()
-                    .text_size(t.text.caption)
-                    .text_color(t.colors.text_muted)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if quiet {
+                        t.colors.text_muted
+                    } else {
+                        t.colors.text_strong
+                    })
                     .child(crate::context::short(n)),
             )
             .child(
                 div()
                     .flex_none()
-                    .w(px(44.))
+                    .w(px(36.))
                     .flex()
                     .justify_end()
                     .text_size(t.text.caption)
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(if quiet {
-                        t.colors.text_muted
-                    } else {
-                        t.colors.text
-                    })
-                    .child(format!("{:.0}%", n as f64 * 100. / window as f64)),
+                    .text_color(t.colors.text_subtle)
+                    .child(crate::context::percent(n, window)),
             )
     };
     div()
@@ -727,24 +730,26 @@ fn context(t: &Theme, u: &ContextUsage) -> AnyElement {
         .flex_col()
         .gap(t.space.sm)
         .child(bar)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .children(
-                    u.categories
-                        .iter()
-                        .map(|(name, n)| legend(part_colour(name, t), name.clone(), *n, false)),
-                )
-                .when(u.buffer() > 0, |d| {
-                    d.child(legend(
-                        t.colors.text_subtle.opacity(0.45),
-                        "Autocompact buffer".into(),
+        .child(div().flex().flex_col().children(
+            u.categories
+                .iter()
+                .map(|(name, n)| row(div().bg(part_colour(name, t)), name.clone(), *n, false)),
+        ))
+        // Kept apart from what is used: a hairline, then the buffer, hollow.
+        .when(u.buffer() > 0, |d| {
+            d.child(
+                div()
+                    .pt(t.space.xs)
+                    .border_t_1()
+                    .border_color(t.colors.border)
+                    .child(row(
+                        hollow(div()),
+                        "Reserved for autocompact".into(),
                         u.buffer(),
                         true,
-                    ))
-                })
-        )
+                    )),
+            )
+        })
         .into_any_element()
 }
 
@@ -947,6 +952,30 @@ pub fn context_readout(s: &AppState, chat: usize) -> Option<(f32, String)> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn every_part_of_the_context_has_its_own_swatch() {
+        for dark in [false, true] {
+            let t = crate::theme::Theme::of(crate::theme::Look::Calm, dark);
+            let parts = [
+                "System prompt",
+                "Built-in tools",
+                "MCP tools",
+                "Skills",
+                "Memory files",
+                "Messages",
+            ];
+            let mut seen: Vec<gpui::Hsla> = Vec::new();
+            for p in parts {
+                let c = super::part_colour(p, &t);
+                assert!(!seen.contains(&c), "{p} shares a swatch (dark {dark})");
+                seen.push(c);
+            }
+            // Skills and memory keep the hues that mean them elsewhere.
+            assert_eq!(super::part_colour("Skills", &t), t.extra.skill);
+            assert_eq!(super::part_colour("Memory · KODACT.md", &t), t.extra.memory);
+        }
+    }
 
     #[test]
     fn a_folder_under_home_reads_from_the_tilde() {

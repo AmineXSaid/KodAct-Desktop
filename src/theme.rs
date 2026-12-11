@@ -776,10 +776,12 @@ pub struct ExtraColors {
     pub mode_bypass: Hsla, // Bypass permissions
     // A skill named in the composer (`/code-review`): bold, in its own colour.
     pub skill: Hsla,
-    /// The Context card's swatches for tools and memory (the mock's soft
-    /// blue and violet); system takes the quiet ink, messages the body ink.
+    /// The Context card's swatches for built-in tools and MCP tools: one
+    /// blue, two weights, so both read as tools and apart. Messages take the
+    /// body ink, the system prompt the quiet ink, skills `skill` and memory
+    /// `memory`, each the hue that means it elsewhere.
     pub ctx_tools: Hsla,
-    pub ctx_memory: Hsla,
+    pub ctx_mcp: Hsla,
     /// Signal spec additions (section 1), both themes.
     #[allow(dead_code)] // spec token, taken up by the component steps
     pub press: Hsla,            // a pressed row or the palette's selected item
@@ -890,7 +892,7 @@ impl ExtraColors {
                 mode_bypass: rgb(0xec5941).into(),
                 skill: rgb(0xb4a2ff).into(),
                 ctx_tools: rgb(0x8ab0d6).into(),
-                ctx_memory: rgb(0xb8a3d6).into(),
+                ctx_mcp: rgb(0x5f7fa3).into(),
                 press: exact(255, 255, 255, 0.06),
                 line3: exact(255, 255, 255, 0.18),
                 perm_bar: rgb(0x120d0e).into(),
@@ -993,7 +995,7 @@ impl ExtraColors {
                 mode_bypass: rgb(0xa32c12).into(),
                 skill: rgb(0x5a44c0).into(),
                 ctx_tools: rgb(0x8ab0d6).into(),
-                ctx_memory: rgb(0xb8a3d6).into(),
+                ctx_mcp: rgb(0x4f6f94).into(),
                 press: exact(0, 0, 0, 0.06),
                 line3: exact(0, 0, 0, 0.20),
                 perm_bar: rgb(0xfef7f9).into(),
@@ -1731,7 +1733,10 @@ mod signal_spec {
             assert_eq!(solid(e.perm_bar), if dark { 0x120d0e } else { 0xfef7f9 });
             assert_eq!(rgba8(t.waiting_edge()), if dark { (224, 136, 159, 450) } else { (122, 31, 61, 450) });
             assert_eq!(rgba8(e.composer_running), if dark { (237, 179, 120, 421) } else { (137, 74, 15, 428) });
-            assert_eq!((solid(e.ctx_tools), solid(e.ctx_memory)), (0x8ab0d6, 0xb8a3d6));
+            assert_eq!(
+                (solid(e.ctx_tools), solid(e.ctx_mcp)),
+                (0x8ab0d6, if dark { 0x5f7fa3 } else { 0x4f6f94 })
+            );
             assert_eq!((solid(e.badge_source), solid(e.badge_tests), solid(e.badge_markdown)), (0xb7410e, 0x4a6b8a, 0x6b6b72));
             assert_eq!((solid(e.close_hover), solid(e.on_fill)), (0xc42b1c, 0xffffff));
         }
