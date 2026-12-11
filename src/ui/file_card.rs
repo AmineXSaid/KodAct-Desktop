@@ -443,6 +443,7 @@ pub fn render(
             .min_w_0(),
         )
         .children(super::file_strip::version_badge(version, t))
+        .children(super::file_strip::design_badge(file, t))
         .on_click(move |_, _, cx| opener.update(cx, |s, cx| s.open_doc(to_open.clone(), cx)))
         .into_any_element()
 }

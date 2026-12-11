@@ -100,9 +100,117 @@ MOODS = ("happy", "sad", "worried", "angry", "confused", "surprised")
 
 
 def theme(name):
+    if isinstance(name, dict):
+        return name
     if name not in THEMES:
         raise SystemExit(f"no theme {name!r}; choose one of {', '.join(THEMES)}")
     return THEMES[name]
+
+
+# A design system's look, read from its tokens.css (`design-systems/<name>/`):
+# the same roles every system binds (--bg, --surface, --fg, --muted, --accent,
+# the semantic colours, --font-display, --font-body, a radius).
+GENERIC_FONTS = {"system-ui", "-apple-system", "blinkmacsystemfont", "ui-sans-serif", "ui-serif",
+                 "ui-monospace", "sans-serif", "serif", "monospace", "cursive", "fantasy", "inherit"}
+
+
+def _css_vars(css):
+    import re
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    root = re.search(r":root\s*\{(.*?)\}", css, flags=re.S)
+    body = root.group(1) if root else css
+    out = {}
+    for m in re.finditer(r"--([A-Za-z0-9-]+)\s*:\s*([^;]+);", body):
+        out.setdefault(m.group(1), " ".join(m.group(2).split()))
+    return out
+
+
+def _resolve(vars_, value, depth=0):
+    import re
+    m = re.fullmatch(r"var\(\s*--([A-Za-z0-9-]+)\s*(?:,\s*(.+))?\)", (value or "").strip())
+    if not m or depth > 8:
+        return value
+    if m.group(1) in vars_:
+        return _resolve(vars_, vars_[m.group(1)], depth + 1)
+    return _resolve(vars_, m.group(2), depth + 1) if m.group(2) else None
+
+
+def _hex6(value):
+    """A CSS colour as RRGGBB, or None for what a deck can't take (gradients, oklch…)."""
+    import re
+    v = (value or "").strip().lower()
+    m = re.fullmatch(r"#([0-9a-f]{3,8})", v)
+    if m:
+        h = m.group(1)
+        if len(h) in (3, 4):
+            return "".join(c * 2 for c in h[:3]).upper()
+        if len(h) in (6, 8):
+            return h[:6].upper()
+        return None
+    m = re.fullmatch(r"rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+).*\)", v)
+    if m:
+        return "".join(f"{min(255, int(x)):02X}" for x in m.groups())
+    return None
+
+
+def _family(value, fallback):
+    for f in (value or "").split(","):
+        f = f.strip().strip("'\"")
+        if f and f.lower() not in GENERIC_FONTS and not f.startswith("var("):
+            return f
+    return fallback
+
+
+def _px(value):
+    import re
+    m = re.match(r"\s*([\d.]+)\s*(px|rem)?", value or "")
+    if not m:
+        return None
+    n = float(m.group(1))
+    return n * 16 if m.group(2) == "rem" else n
+
+
+def from_tokens(folder):
+    """The deck theme for the design system in `folder` (its tokens.css), or None."""
+    import os
+    path = os.path.join(folder, "tokens.css")
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        vars_ = _css_vars(f.read())
+
+    def colour(*names):
+        for n in names:
+            c = _hex6(_resolve(vars_, vars_.get(n)))
+            if c:
+                return c
+        return None
+
+    bg = colour("bg", "background", "surface")
+    ink = colour("fg", "text", "ink")
+    accent = colour("accent", "primary", "brand")
+    if not (bg and ink and accent):
+        return None
+    card = colour("surface", "surface-2", "surface-warm")
+    if card in (None, bg):
+        card = colour("surface-warm", "border-soft") or str(tint(ink, 0.94, bg))
+    accents = []
+    for c in (accent, colour("accent-2", "secondary"), colour("success"), colour("warn", "warning"),
+              colour("danger", "error"), colour("fg-2", "muted"), colour("accent-active", "accent-hover")):
+        if c and c not in accents:
+            accents.append(c)
+    while len(accents) < 6:
+        accents.append(str(shade(accents[len(accents) % 2], 0.12 * len(accents))))
+    radius = _px(_resolve(vars_, vars_.get("radius-md") or vars_.get("radius") or vars_.get("radius-lg")))
+    name = os.path.basename(os.path.normpath(folder))
+    return {
+        "bg": bg, "ink": ink, "soft": colour("muted", "fg-2", "meta") or ink, "card": card,
+        "accents": accents[:6],
+        "head": _family(_resolve(vars_, vars_.get("font-display")), "Segoe UI Semibold"),
+        "body": _family(_resolve(vars_, vars_.get("font-body") or vars_.get("font-sans")), "Segoe UI"),
+        "radius": round(min(0.30, max(0.02, (radius if radius is not None else 8) / 70)), 2),
+        "decor": False, "title_pt": 32, "design": name,
+    }
 
 
 def tint(hex_, k=0.86, toward="FFFFFF"):

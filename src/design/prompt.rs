@@ -16,7 +16,7 @@
 //! where the rest is, for `design_read`.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -266,13 +266,26 @@ pub fn compose(ix: &Index, setup: &Setup) -> String {
 
     if let Some(system) = entry(Kind::DesignSystem, &setup.system) {
         if let Some((text, rel)) = main_text(ix, system) {
-            out.push(format!(
+            let dir = ix.root.join(&system.dir);
+            let tokens = dir.join("tokens.css");
+            let mut s = format!(
                 "# Design system: {}\n\nUse this look for every page in this chat: its colours, type, spacing and components. \
-Its tokens and assets are in `{}`.\n\n{}",
+Its tokens and assets are in `{}`.",
                 system.title,
-                ix.root.join(&system.dir).display(),
-                cut(&text, SYSTEM_MAX, Some(&rel))
-            ));
+                dir.display(),
+            );
+            if tokens.is_file() {
+                s.push_str(&format!(
+                    " Paste the `:root` block of `{}` into each page's first `<style>` and use its `var(--…)` values; \
+don't fall back to colours or fonts of your own. A PowerPoint deck (.pptx) takes the same look: start it with the pptx \
+skill's `pptx_tool.py init … --design \"{}\"` (no `--theme`).",
+                    tokens.display(),
+                    dir.display()
+                ));
+            }
+            s.push_str("\n\n");
+            s.push_str(&cut(&text, SYSTEM_MAX, Some(&rel)));
+            out.push(s);
         }
     }
 
@@ -337,6 +350,31 @@ keeping its structure, scripts and look. Its folder is `{}`.",
         out.push(s);
     }
     out.join("\n\n---\n\n")
+}
+
+/// The folder of the design system `setup` names, when the library has it.
+pub fn system_dir(ix: &Index, setup: &Setup) -> Option<PathBuf> {
+    let id = setup.system.as_deref()?;
+    ix.get(Kind::DesignSystem, id).map(|e| ix.root.join(&e.dir))
+}
+
+/// A design system's identity tokens from its `tokens.css` (`--bg`, `--fg`,
+/// `--accent`, `--font-display`), for the log line that says which look a
+/// design chat started with.
+pub fn token_fingerprint(dir: &Path) -> Option<String> {
+    let css = std::fs::read_to_string(dir.join("tokens.css")).ok()?;
+    let css = &css[css.find(":root").unwrap_or(0)..];
+    let value = |name: &str| -> Option<String> {
+        let at = css.find(&format!("--{name}:"))? + name.len() + 3;
+        let end = css[at..].find(';')? + at;
+        let v = css[at..end].split_whitespace().collect::<Vec<_>>().join(" ");
+        Some(v.split(',').next().unwrap_or("").trim().trim_matches(['"', '\'']).to_string())
+    };
+    let parts: Vec<String> = ["bg", "fg", "accent", "font-display"]
+        .iter()
+        .map(|n| format!("{n}={}", value(n).unwrap_or_else(|| "?".into())))
+        .collect();
+    Some(parts.join(" "))
 }
 
 /// With no surface chosen: which profile fits which request, to read
@@ -463,6 +501,29 @@ mod tests {
         assert!(p.len() <= TOTAL_MAX, "{}", p.len());
         // The same setup gives the same prompt: caching holds.
         assert_eq!(p, compose(&ix, &setup));
+    }
+
+    #[test]
+    fn two_design_systems_give_different_tokens_and_prompts() {
+        // Choosing a design system had no visible effect (2026-12-11): each
+        // system's own tokens reach the prompt, and its folder reaches the
+        // deck tool, so two systems never compose the same look.
+        let Some(ix) = library() else { return };
+        let with = |id: &str| Setup {
+            surface: Surface::Deck,
+            system: Some(id.into()),
+            ..Setup::default()
+        };
+        let (a, b) = (with("airbnb"), with("spotify"));
+        let (pa, pb) = (compose(&ix, &a), compose(&ix, &b));
+        assert_ne!(pa, pb);
+        let (da, db) = (system_dir(&ix, &a).unwrap(), system_dir(&ix, &b).unwrap());
+        assert!(pa.contains(&format!("--design \"{}\"", da.display())), "airbnb's deck line");
+        assert!(pb.contains(&format!("--design \"{}\"", db.display())), "spotify's deck line");
+        let (fa, fb) = (token_fingerprint(&da).unwrap(), token_fingerprint(&db).unwrap());
+        assert!(fa.contains("accent=#ff385c") && fb.contains("bg=#121212"), "{fa} / {fb}");
+        assert_ne!(fa, fb);
+        assert_eq!(system_dir(&ix, &with("no-such-system")), None);
     }
 
     #[test]

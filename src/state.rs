@@ -13709,14 +13709,16 @@ fix everything under 8, render it again to check, then tell me the scores before
         }
         // A design chat's setup is part of the process's system prompt
         // (changed, perhaps, while a reply ran): a change restarts the
-        // chat's KodAct CLI, resuming the conversation.
-        let resumable = self.chats.iter().any(|c| c.id == id && c.resumable);
+        // chat's KodAct CLI, resuming the conversation, or, when there is
+        // no session file to resume yet, seeding it with the messages above
+        // (`take_outgoing_history`). Keeping the old process kept the old
+        // design system for the rest of the chat.
         let design = self
             .chats
             .iter()
             .find(|c| c.id == id)
             .and_then(|c| c.design.clone());
-        if resumable && self.sessions.get(&id).is_some_and(|l| l.design != design) {
+        if self.sessions.get(&id).is_some_and(|l| l.design != design) {
             self.sessions.remove(&id);
         }
         // A remote project's first message connects (and installs KodAct CLI
@@ -13929,6 +13931,20 @@ fix everything under 8, render it again to check, then tell me the scores before
                 .clone()
                 .unwrap_or_else(|| std::sync::Arc::new(crate::design::library::Index::load(&root)));
             let text = crate::design::prompt::compose(&ix, &setup);
+            // Which look the chat starts with, in the log: a system the
+            // library doesn't have would otherwise be dropped silently.
+            let system_dir = crate::design::prompt::system_dir(&ix, &setup);
+            match (&setup.system, &system_dir) {
+                (Some(name), Some(dir)) => eprintln!(
+                    "design chat {session_id}: design system {name} ({})",
+                    crate::design::prompt::token_fingerprint(dir)
+                        .unwrap_or_else(|| "no tokens.css".into())
+                ),
+                (Some(name), None) => eprintln!(
+                    "design chat {session_id}: design system {name} isn't in the design library; it starts with none"
+                ),
+                _ => {}
+            }
             self.design_index = Some(ix);
             let cdp = self.ensure_web(cx).unwrap_or_default();
             match &remote {
@@ -13946,6 +13962,14 @@ fix everything under 8, render it again to check, then tell me the scores before
                             "--append-system-prompt-file".to_string(),
                             file.to_string_lossy().into_owned(),
                         ]);
+                    }
+                    // The deck tool (`pptx_tool.py init`) themes a deck from
+                    // this folder's tokens.css unless a theme is named.
+                    if let Some(dir) = &system_dir {
+                        launch.env.push((
+                            "KODACT_DESIGN_SYSTEM".into(),
+                            dir.to_string_lossy().into_owned(),
+                        ));
                     }
                     if let Ok(exe) = std::env::current_exe() {
                         launch.args.extend([

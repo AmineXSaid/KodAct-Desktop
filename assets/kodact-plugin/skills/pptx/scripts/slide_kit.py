@@ -335,10 +335,15 @@ class Deck:
     """A deck to draw slides into: opens `path`, or makes it (a designed title slide first) when it
     isn't there. Saves on `save()`, or when a `with` block ends without an error."""
 
-    def __init__(self, path, theme=None, audience=None, title=None, subtitle=None):
+    def __init__(self, path, theme=None, audience=None, title=None, subtitle=None, design=None):
         self.path = str(path)
         if not os.path.exists(self.path):
-            name = theme or (dd.for_audience(audience) if audience else "clean")
+            # A named theme wins; else the design system the user chose
+            # (`design`, or KODACT_DESIGN_SYSTEM in a design chat); else the
+            # audience's theme.
+            folder = design or os.environ.get("KODACT_DESIGN_SYSTEM", "").strip()
+            name = theme or (pptx_tool.design_theme(folder) if folder else
+                             dd.for_audience(audience) if audience else "clean")
             pptx_tool.init(self.path, name, title=title, subtitle=subtitle)
         self.prs = Presentation(self.path)
         self.theme = pptx_tool._theme_of(self.prs, theme)

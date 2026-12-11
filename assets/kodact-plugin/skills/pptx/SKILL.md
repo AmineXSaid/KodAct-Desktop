@@ -24,7 +24,10 @@ The scripts are in `${KODACT_SKILL_DIR}/scripts`. Call them with `python` and th
 2. **Start the real file first**, so the person sees it at once:
    `python "$T/pptx_tool.py" init deck.pptx --audience "WHO IT IS FOR" --title "…" --subtitle "…"`.
    `--audience` picks the theme (children → kids, a board → corporate…); `--theme NAME` forces
-   one of: clean, kids, corporate, bold, editorial, warm.
+   one of: clean, kids, corporate, bold, editorial, warm. When the person chose a design system
+   (a design chat sets `KODACT_DESIGN_SYSTEM`, which `init` uses on its own) or names one's
+   folder, `--design FOLDER` takes its colours and fonts from its `tokens.css`; don't pass
+   `--theme` then, since a named theme wins over the design system.
 3. **Add the slides**, a few per call, as JSON (a list, or `@slides.json`):
    `python "$T/pptx_tool.py" add deck.pptx --json @slides.json`.
    Every layout and its keys: `python "$T/pptx_tool.py" --help`. A slide:

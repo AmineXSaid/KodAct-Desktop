@@ -440,6 +440,22 @@ pub fn version_badge(version: usize, t: &Theme) -> Option<AnyElement> {
     })
 }
 
+/// The design system a deck was made in (`strip::deck_design`), so the card
+/// shows that the choice reached the file.
+pub fn design_badge(file: &FileRef, t: &Theme) -> Option<AnyElement> {
+    crate::strip::deck_design(file).map(|name| {
+        div()
+            .flex_none()
+            .px(t.space.xs)
+            .rounded(t.radius.small)
+            .bg(t.colors.hover)
+            .text_size(t.text.caption)
+            .text_color(t.colors.text_muted)
+            .child(format!("Design: {name}"))
+            .into_any_element()
+    })
+}
+
 pub fn render(
     file: &FileRef,
     key: &str,
@@ -509,7 +525,8 @@ pub fn render(
                                 .text_color(t.colors.text_strong)
                                 .child(file.title()),
                         )
-                        .children(version_badge(version, t)),
+                        .children(version_badge(version, t))
+                        .children(design_badge(file, t)),
                 )
                 .child(
                     div()
