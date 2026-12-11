@@ -1,13 +1,14 @@
 //! The task list as the agent keeps it (`TodoWrite`), in the transcript: a
-//! bordered card with one row per task (a filled check when done, the live
-//! mark on the one in progress, a dashed circle for what waits), and under
+//! bordered card with one row per task, each marked by one ring that changes
+//! with it (empty while it waits, an arc turning while it runs, full with a
+//! check when done), and under
 //! it a compact live bar, `··· <current task> X/Y ›`, that opens the side
 //! panel's Plan tab. A reply that rewrites its list shows one card, where
 //! the list first appeared, always holding the latest version: the card
 //! updates in place rather than being added again. The Plan tab reads the
 //! same list (`TodoList::latest`).
 
-use gpui::{div, prelude::*, px, relative, AnyElement, Entity, FontWeight, SharedString};
+use gpui::{div, prelude::*, px, relative, AnimationExt, AnyElement, Entity, FontWeight, SharedString};
 
 use super::icon;
 use crate::state::{AppState, Block, Message, ToolCall};
@@ -124,11 +125,68 @@ pub fn slot(blocks: &[Block], b: usize) -> Option<usize> {
 /// (cooled to ink once it stops); to do, a thin ring.
 pub fn mark(state: TodoState, hot: bool, key: SharedString, t: &Theme) -> AnyElement {
     let size = t.size.icon_sm;
+    let stroke = px(1.75);
+    let track = t.colors.border;
+    // One ring through a task's life: empty while it waits, an arc turning
+    // in the working ember while it runs (still, in muted ink, where a turn
+    // stopped it), then full with a check when done.
+    match ring_look(state, hot) {
+        RingLook::Empty => {
+            super::context_ring::ring(size, stroke, 0., t.colors.text_subtle.opacity(0.6), track)
+                .into_any_element()
+        }
+        RingLook::Turning => {
+            let ember = t.extra.ember;
+            if super::motion::reduced_motion() {
+                return super::context_ring::arc(size, stroke, 0., 0.3, track, ember).into_any_element();
+            }
+            div()
+                .size(size)
+                .flex_none()
+                .with_animation(
+                    key,
+                    gpui::Animation::new(std::time::Duration::from_millis(1100)).repeat(),
+                    move |d, k| d.child(super::context_ring::arc(size, stroke, k, 0.3, track, ember)),
+                )
+                .into_any_element()
+        }
+        RingLook::Stopped => {
+            super::context_ring::arc(size, stroke, 0., 0.3, track, t.colors.text_muted).into_any_element()
+        }
+        RingLook::Full => div()
+            .relative()
+            .size(size)
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(div().absolute().inset_0().child(super::context_ring::ring(
+                size,
+                stroke,
+                1.,
+                track,
+                t.colors.text_muted,
+            )))
+            .child(icon("icons/check.svg", size * 0.6, t.colors.text_muted))
+            .into_any_element(),
+    }
+}
+
+/// How the task's ring is drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum RingLook {
+    Empty,
+    Turning,
+    Stopped,
+    Full,
+}
+
+fn ring_look(state: TodoState, hot: bool) -> RingLook {
     match state {
-        TodoState::Done => icon("icons/circle-check.svg", size, t.colors.text_muted).into_any_element(),
-        TodoState::Active if hot => super::activity::heat(t, f32::from(size), key),
-        TodoState::Active => super::activity::cooled(t, f32::from(size)),
-        TodoState::Pending => icon("icons/circle.svg", size, t.colors.text_subtle).into_any_element(),
+        TodoState::Pending => RingLook::Empty,
+        TodoState::Active if hot => RingLook::Turning,
+        TodoState::Active => RingLook::Stopped,
+        TodoState::Done => RingLook::Full,
     }
 }
 
@@ -233,6 +291,16 @@ pub fn render(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_task_keeps_one_ring_through_its_states() {
+        use super::{ring_look, RingLook, TodoState};
+        assert_eq!(ring_look(TodoState::Pending, true), RingLook::Empty);
+        assert_eq!(ring_look(TodoState::Active, true), RingLook::Turning);
+        // A turn that stopped mid-task leaves the ring still, never a logo.
+        assert_eq!(ring_look(TodoState::Active, false), RingLook::Stopped);
+        assert_eq!(ring_look(TodoState::Done, false), RingLook::Full);
+    }
     use super::*;
     use serde_json::json;
 

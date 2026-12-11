@@ -12,10 +12,23 @@ pub fn ring(
     track: Hsla,
     fill: Hsla,
 ) -> impl IntoElement {
+    arc(size, stroke, 0., fraction, track, fill)
+}
+
+/// The same ring with its arc starting `start` turns past the top: turned a
+/// little each frame, a ring at work (the plan's task in progress).
+pub fn arc(
+    size: Pixels,
+    stroke: Pixels,
+    start: f32,
+    fraction: f32,
+    track: Hsla,
+    fill: Hsla,
+) -> impl IntoElement {
     let f = fraction.clamp(0., 1.);
     canvas(
         |_, _, _| {},
-        move |bounds, _, window, _| paint(bounds, stroke, f, track, fill, window),
+        move |bounds, _, window, _| paint(bounds, stroke, start, f, track, fill, window),
     )
     .size(size)
     .flex_none()
@@ -24,6 +37,7 @@ pub fn ring(
 fn paint(
     bounds: Bounds<Pixels>,
     stroke: Pixels,
+    start: f32,
     f: f32,
     track: Hsla,
     fill: Hsla,
@@ -32,7 +46,7 @@ fn paint(
     let c = bounds.center();
     let r = (bounds.size.width.min(bounds.size.height) - stroke) / 2.;
     let at = |turn: f32| {
-        let a = turn * std::f32::consts::TAU;
+        let a = (turn + start) * std::f32::consts::TAU;
         point(c.x + r * a.sin(), c.y - r * a.cos())
     };
     let radii = point(r, r);

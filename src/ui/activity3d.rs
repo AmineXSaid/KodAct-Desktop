@@ -626,18 +626,6 @@ pub fn waiting(t: &Theme, size: f32, id: impl Into<ElementId>) -> AnyElement {
     mark3d(t, Mood::Waiting, size, id)
 }
 
-/// Work that stopped when the turn ended: the rest pose in muted ink.
-pub fn cooled(t: &Theme, size: f32) -> AnyElement {
-    let mut p = Palette::of(t);
-    p.ink = t.colors.text_muted;
-    let pose = rest_pose(p.ink, p.ink, p.ink);
-    div()
-        .size(px(size))
-        .flex_none()
-        .child(frame(pose, p, size))
-        .into_any_element()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

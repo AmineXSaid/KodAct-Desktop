@@ -57,12 +57,6 @@ pub fn heat(t: &crate::theme::Theme, size: f32, id: impl Into<ElementId>) -> Any
     super::activity3d::working(t, size, id)
 }
 
-/// The working mark cooled: the mark at rest in muted ink, for work that was
-/// under way when the turn ended (it says where it stopped, not that it runs).
-pub fn cooled(t: &crate::theme::Theme, size: f32) -> AnyElement {
-    super::activity3d::cooled(t, size)
-}
-
 /// The mark waiting on you: the slow sway, in the mark's colour
 /// (`activity3d::waiting`).
 pub fn waiting(t: &crate::theme::Theme, size: f32) -> AnyElement {
