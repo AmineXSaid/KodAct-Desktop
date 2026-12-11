@@ -15,13 +15,13 @@ use crate::theme::Theme;
 /// What the chip says now.
 fn label(s: &AppState) -> SharedString {
     let Some(p) = s.active_profile() else {
-        return "Reasoning".into();
+        return UNKNOWN.into();
     };
     if s.reasoning_checking.contains(&p.name) {
         return "Checking…".into();
     }
     match &p.capabilities.reasoning {
-        None => "Reasoning".into(),
+        None => UNKNOWN.into(),
         Some(Reasoning::None) => "No reasoning".into(),
         Some(Reasoning::Fixed) => "Always on".into(),
         Some(Reasoning::Levels(levels)) => match s.effort.filter(|e| levels.contains(e)) {
@@ -31,10 +31,21 @@ fn label(s: &AppState) -> SharedString {
     }
 }
 
+/// The placeholder the chip shows before it knows the model's reasoning.
+const UNKNOWN: &str = "Reasoning";
+
+/// Whether the chip's words show: in a narrow composer the placeholder gives
+/// way to the gauge and its tooltip, so the model's name keeps its room. A
+/// real setting ("High", "Auto") always shows.
+fn shows_words(text: &str, narrow: bool) -> bool {
+    !(narrow && text == UNKNOWN)
+}
+
 /// The chip. `skip` says a click is the one that just closed the menu.
 pub fn trigger(
     t: &Theme,
     state: &Entity<AppState>,
+    narrow: bool,
     cx: &App,
     skip: impl Fn(&gpui::ClickEvent, &mut App) -> bool + 'static,
 ) -> impl IntoElement {
@@ -52,7 +63,9 @@ pub fn trigger(
         .flex_none()
         .aria_label(SharedString::from(format!("Reasoning: {text}")))
         .child(icon("icons/gauge.svg", t.size.icon_sm, t.colors.text_muted))
-        .child(div().text_color(fg).whitespace_nowrap().child(text))
+        .when(shows_words(&text, narrow), |d| {
+            d.child(div().text_color(fg).whitespace_nowrap().child(text.clone()))
+        })
         .child(super::button::chevron(t, open))
         .when(!open, |d| {
             d.tooltip(|window, cx| {
@@ -244,4 +257,14 @@ pub fn menu(
         )
         .with_priority(2),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_narrow_chip_drops_only_the_placeholder() {
+        assert!(!super::shows_words(super::UNKNOWN, true));
+        assert!(super::shows_words(super::UNKNOWN, false));
+        assert!(super::shows_words("High", true));
+    }
 }
