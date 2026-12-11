@@ -231,7 +231,6 @@ fn card(
                 .child(div().flex_1())
                 // (Open, the Environment card's Runs on row says where it
                 // runs, so its gist shows only folded.)
-                .children(trail)
                 .children(gist.filter(|_| gist_shows(name, folded)).map(|g| {
                     div()
                         .min_w_0()
@@ -243,15 +242,8 @@ fn card(
                         .text_color(t.colors.text_subtle)
                         .child(g)
                 }))
-                .child(icon(
-                    if folded {
-                        "icons/chevron-right.svg"
-                    } else {
-                        "icons/chevron-down.svg"
-                    },
-                    t.size.icon_xs,
-                    t.colors.text_subtle,
-                ))
+                .children(trail)
+                .child(super::button::disclosure(!folded, t.size.icon_xs, t.colors.text_subtle))
                 .on_click(move |_, _, cx| {
                     st.update(cx, |s, cx| s.set_session_card_folded(name, !folded, cx))
                 }),
@@ -262,9 +254,6 @@ fn card(
         .into_any_element()
 }
 
-/// The Environment card's body, as a key-value grid: where the agent runs,
-/// its folder and its branch. The first two open what they name (the remote
-/// menu, moving the chat to another project).
 /// Whether a card's header says its gist: folded always (the summary of
 /// what it hides); open only where the body has no row that says the same.
 fn gist_shows(name: &str, folded: bool) -> bool {
@@ -274,6 +263,9 @@ fn gist_shows(name: &str, folded: bool) -> bool {
 /// The Folder row of a chat with no folder.
 const NO_FOLDER: &str = "None (plain chat)";
 
+/// The Environment card's body, as a key-value grid: where the agent runs,
+/// its folder and its branch. The first two open what they name (the remote
+/// menu, moving the chat to another project).
 fn environment(
     t: &Theme,
     state: &Entity<AppState>,
@@ -926,7 +918,11 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
             t,
             state,
             ("icons/file-pen.svg", "Changes"),
-            None,
+            // As the sidebar's row says it: "2 files", then +N −N.
+            none_yet(
+                changes_empty,
+                Some(format!("{} file{}", files.len(), if files.len() == 1 { "" } else { "s" })),
+            ),
             folded("Changes", changes_empty),
             (!files.is_empty()).then(|| {
                 let (adds, dels) = files

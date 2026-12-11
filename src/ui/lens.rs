@@ -1,7 +1,7 @@
 //! The side panel's view switcher, "Lens": Session, Plan, Agents, Files and
 //! Browser as tabs in the panel's title row. The open view is wider, with its icon,
-//! its name and one readout ("2/6"); the others are icons, named in their
-//! tooltip with their shortcut. A dot marks agents at work wherever you are.
+//! its name and one readout ("2/6"); the others are icons. Every tab, open
+//! or not, is named in its tooltip with its shortcut. A dot marks agents at work wherever you are.
 //! An ink underline, resting on the row's hairline, slides to the open tab.
 
 use std::cell::Cell;
@@ -210,10 +210,11 @@ impl RenderOnce for Lens {
                                         .child(dot(t.extra.live, &t)),
                                 )
                             })
-                            .tooltip(move |w, cx| {
-                                gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
-                            })
                     }
+                })
+                // Every tab, open or not, names itself and its shortcut.
+                .tooltip(move |w, cx| {
+                    gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
                 })
                 .on_click(move |_, _, cx| st.update(cx, |s, cx| s.show_panel(which, cx)))
                 .on_key_down(move |ev, _, cx| {
