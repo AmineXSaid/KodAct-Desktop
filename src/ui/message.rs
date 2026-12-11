@@ -1806,21 +1806,35 @@ pub fn display_path(path: &str, root: Option<&str>, home: Option<&str>) -> Strin
     path.to_string()
 }
 
-/// What a call's line names: a file by up to its last two path components
-/// (`src/app.ts`, `…/dir/file.rs`), anything else as its row says it.
+/// What a call's line names: a file by its name alone (`app.ts`; the whole
+/// path shows on hover and is copied on a click), anything else as its row
+/// says it.
 fn target_label(call: &ToolCall) -> SharedString {
-    match call.kind {
-        ToolKind::Read | ToolKind::Edit | ToolKind::Write => {
-            let t = call.target.as_ref();
-            let parts: Vec<&str> = t.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
-            if parts.len() <= 2 {
-                call.target.clone()
-            } else {
-                format!("…/{}/{}", parts[parts.len() - 2], parts[parts.len() - 1]).into()
-            }
-        }
-        _ => call.shown_target(),
+    if names_a_file(call) {
+        super::changed_files::file_name(call.target.as_ref())
+            .to_string()
+            .into()
+    } else {
+        call.shown_target()
     }
+}
+
+/// The call's target is a file path (Read, Edit, Write).
+fn names_a_file(call: &ToolCall) -> bool {
+    matches!(call.kind, ToolKind::Read | ToolKind::Edit | ToolKind::Write)
+        && !call.target.trim().is_empty()
+}
+
+/// A finished edit with lines to show: its line opens the change in the
+/// side panel, and its chevron opens the change in place.
+pub(super) fn opens_in_panel(call: &ToolCall) -> bool {
+    matches!(call.kind, ToolKind::Edit | ToolKind::Write)
+        && call.status == ToolStatus::Done
+        && !call.diff.is_empty()
+}
+
+pub(super) fn run_fold_key(chat: usize, msg: usize, b: usize) -> String {
+    format!("run-fold-{chat}-{msg}-{b}")
 }
 
 pub(super) fn is_problem(status: ToolStatus) -> bool {
@@ -1837,6 +1851,11 @@ pub(super) fn prob_fold_key(chat: usize, msg: usize, b: usize) -> String {
 /// tool it looked for, a retried command) folds to its one line, so the
 /// chat isn't a wall of error output. Toggling still opens it.
 pub(super) fn tool_is_open(call: &ToolCall, b: usize, blocks: &[Block], cx: &ItemContext) -> bool {
+    // The step at work shows what it is doing until you fold it; once it
+    // lands it folds to its line with the others.
+    if call.status == ToolStatus::Running {
+        return !cx.ui_toggles.contains(&run_fold_key(cx.chat, cx.index, b));
+    }
     if is_problem(call.status) {
         let toggled = cx.ui_toggles.contains(&prob_fold_key(cx.chat, cx.index, b));
         if recovered(blocks, b) {
@@ -1974,6 +1993,27 @@ pub(super) fn show_more_toggle(
 
 /// A tool call's one quiet line: `icon + action + target + outcome`. Clicking
 /// (or pressing Enter/Space) toggles details; errors stay expanded by default.
+/// A step's file name: the whole path on hover, copied on a click (the
+/// click goes no further, so the line doesn't also open).
+fn file_label(label: gpui::Div, call: &ToolCall, key: &str, cx: &ItemContext) -> AnyElement {
+    if !names_a_file(call) {
+        return label.into_any_element();
+    }
+    let full = SharedString::from(call.target.to_string());
+    let tip = SharedString::from(format!("{full}\nClick to copy the path"));
+    let st = cx.state.clone();
+    label
+        .id(SharedString::from(format!("tool-path-{key}")))
+        .cursor_pointer()
+        .tooltip(move |w, cx| gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
+        .on_click(move |_, _, app| {
+            app.stop_propagation();
+            app.write_to_clipboard(gpui::ClipboardItem::new_string(full.to_string()));
+            st.update(app, |s, cx| s.show_toast("Path copied", cx));
+        })
+        .into_any_element()
+}
+
 pub(super) fn tool_header(
     call: &ToolCall,
     b: usize,
@@ -2022,6 +2062,7 @@ pub(super) fn tool_header(
     };
     let is_recovered = failed && recovered(blocks, b);
     let key = format!("{}-{}-{b}", cx.chat, cx.index);
+    let in_panel = opens_in_panel(call);
     let inner = div()
         .flex()
         .items_center()
@@ -2086,8 +2127,8 @@ pub(super) fn tool_header(
                             .child(verb),
                     )
                 })
-                .child(
-                    one_line(div())
+                .child({
+                    let label = one_line(div())
                         .when(call.note.is_some() || why.is_some(), |d| {
                             d.flex_none().max_w(px(260.))
                         })
@@ -2107,8 +2148,9 @@ pub(super) fn tool_header(
                         } else {
                             t.colors.text
                         })
-                        .child(target_label(call)),
-                )
+                        .child(target_label(call));
+                    file_label(label, call, &key, cx)
+                })
                 .children(
                     call.note
                         .clone()
@@ -2161,16 +2203,31 @@ pub(super) fn tool_header(
                     .into_any_element()
             }
         }))
-        .when(has_body, |d| {
-            d.child(icon(
-                if shown_open {
-                    "icons/chevron-down.svg"
-                } else {
-                    "icons/chevron-right.svg"
-                },
-                t.size.icon_xs,
-                t.colors.text_subtle,
-            ))
+        .when(has_body && !in_panel, |d| d.child(chevron(shown_open, t)))
+        .when(has_body && in_panel, |d| {
+            // Its own button: the line opens the change beside the chat,
+            // this opens it here, with Keep and Revert.
+            let (st, chat, msg) = (cx.state.clone(), cx.chat, cx.index);
+            d.child(
+                super::button::Button::icon(
+                    SharedString::from(format!("tool-fold-{key}")),
+                    if shown_open {
+                        "icons/chevron-down.svg"
+                    } else {
+                        "icons/chevron-right.svg"
+                    },
+                    if shown_open {
+                        "Hide the change here"
+                    } else {
+                        "Show the change here"
+                    },
+                )
+                .compact()
+                .on_click(move |_, _, app| {
+                    app.stop_propagation();
+                    st.update(app, |s, cx| s.toggle_block(chat, msg, b, cx));
+                }),
+            )
         })
         .when_some(
             thumbs(call.images.iter(), t).filter(|_| !shown_open),
@@ -2226,19 +2283,32 @@ pub(super) fn tool_header(
         }
         _ => inner.into_any_element(),
     };
+    let aria = if in_panel {
+        format!("{aria}, opens the change beside the chat")
+    } else {
+        aria
+    };
     let mut row =
         super::button::KeyRow::new(SharedString::from(format!("tool-{key}")), aria, inner).w_full();
-    if has_body {
+    if in_panel {
         let (st, chat, msg) = (cx.state.clone(), cx.chat, cx.index);
-        let problem = is_problem(call.status);
-        let fold_key = prob_fold_key(chat, msg, b);
+        let path = call.target.to_string();
+        row = row.on_activate(move |_, app| {
+            st.update(app, |s, cx| s.open_change(chat, msg, &path, Some(b), cx));
+        });
+    } else if has_body {
+        let (st, chat, msg) = (cx.state.clone(), cx.chat, cx.index);
+        let fold_key = if call.status == ToolStatus::Running {
+            Some(run_fold_key(chat, msg, b))
+        } else if is_problem(call.status) {
+            Some(prob_fold_key(chat, msg, b))
+        } else {
+            None
+        };
         row = row.expanded(shown_open).on_activate(move |_, app| {
-            st.update(app, |s, cx| {
-                if problem {
-                    s.toggle_ui(fold_key.clone(), Some(chat), cx);
-                } else {
-                    s.toggle_block(chat, msg, b, cx);
-                }
+            st.update(app, |s, cx| match &fold_key {
+                Some(k) => s.toggle_ui(k.clone(), Some(chat), cx),
+                None => s.toggle_block(chat, msg, b, cx),
             });
         });
     }
@@ -2918,23 +2988,23 @@ fn answered(
             t,
         ),
     };
+    // A step's weight, not a card's: no frame, the answer on the line's
+    // right edge, as a step's meta sits.
     div()
         .flex()
         .items_start()
-        .gap(t.space.sm)
-        .px(t.space.md)
-        .py(t.space.sm)
-        .rounded(t.radius.button)
-        .border_1()
-        .border_color(t.colors.border)
-        .bg(t.colors.surface)
-        .child(div().pt(px(2.)).child(icon(
+        .gap(t.space.xs + px(2.))
+        .px(px(2.))
+        .py(px(1.))
+        .text_size(t.text.body_sm)
+        .text_color(t.colors.text_muted)
+        .child(div().flex().items_center().min_h(t.size.quiet_line).child(icon(
             if denied {
                 "icons/minus.svg"
             } else {
                 "icons/check.svg"
             },
-            t.size.icon_xs,
+            t.size.icon_sm,
             tone,
         )))
         .child(
@@ -2950,9 +3020,10 @@ fn answered(
                         .items_center()
                         .gap(t.space.sm)
                         .min_w_0()
+                        .min_h(t.size.quiet_line)
                         .children(
                             info.kind
-                                .map(|k| icon(k.icon(), t.size.icon_xs, t.colors.text_muted)),
+                                .map(|k| icon(k.icon(), t.size.icon_xs, t.colors.text_subtle)),
                         )
                         .child(subject_row)
                         .children(call_note(info, blocks).map(|n| {
@@ -2961,17 +3032,24 @@ fn answered(
                                 .text_size(t.text.caption)
                                 .text_color(t.colors.text_muted)
                                 .child(n)
-                        })),
-                )
-                .child(
-                    div()
-                        .text_size(t.text.caption)
-                        .text_color(if denied {
-                            t.extra.danger
-                        } else {
-                            t.colors.text_subtle
-                        })
-                        .child(answer_meta(verdict, info, blocks, cx)),
+                        }))
+                        .child(div().flex_1())
+                        .child(
+                            div()
+                                .flex_none()
+                                .max_w(relative(0.5))
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .text_size(t.text.caption)
+                                .text_color(if denied {
+                                    t.extra.danger
+                                } else {
+                                    t.colors.text_subtle
+                                })
+                                .child(answer_meta(verdict, info, blocks, cx)),
+                        ),
                 )
                 // What you told KodAct to do instead, in your words.
                 .children(info.note.as_ref().map(|n| {
@@ -3033,35 +3111,32 @@ fn answer_group(
         meta.push(format!("on {label}"));
     }
     meta.extend(last.map(super::versions::ago));
-    let hover = t.colors.hover;
+    let strong = t.colors.text;
+    let title_words = format!("{} {n} {noun}", verdict_word(verdict));
     let header = div()
-        .id(SharedString::from(format!(
-            "perm-group-{}-{}-{b}",
-            cx.chat, cx.index
-        )))
         .flex()
         .items_center()
-        .gap(t.space.sm)
-        .px(t.space.md)
-        .py(t.space.sm)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .on_click(toggle(cx, b))
+        .gap(t.space.xs + px(2.))
+        .min_h(t.size.quiet_line)
+        .px(px(2.))
+        .text_size(t.text.body_sm)
+        .text_color(t.colors.text_muted)
+        .hover(move |s| s.text_color(strong))
         .child(icon(
             if denied {
                 "icons/minus.svg"
             } else {
                 "icons/check.svg"
             },
-            t.size.icon_xs,
+            t.size.icon_sm,
             tone,
         ))
         .child(
             div()
                 .flex_none()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(t.colors.text_strong)
-                .child(format!("{} {n} {noun}", verdict_word(verdict))),
+                .text_color(t.colors.text)
+                .child(title_words.clone()),
         )
         // Closed, it names the first call and counts the rest.
         .child(
@@ -3100,23 +3175,30 @@ fn answer_group(
                 .child(meta.join(" · ")),
         )
         .child(chevron(open, t));
+    let (st, chat, msg) = (cx.state.clone(), cx.chat, cx.index);
+    let header = super::button::KeyRow::new(
+        SharedString::from(format!("perm-group-{}-{}-{b}", cx.chat, cx.index)),
+        SharedString::from(title_words),
+        header,
+    )
+    .w_full()
+    .expanded(open)
+    .on_activate(move |_, app| st.update(app, |s, cx| s.toggle_block(chat, msg, b, cx)));
     div()
         .flex()
         .flex_col()
-        .rounded(t.radius.button)
-        .border_1()
-        .border_color(t.colors.border)
-        .bg(t.colors.surface)
-        .overflow_hidden()
         .child(header)
         .when(open, |d| {
-            d.child(crate::theme::rule(t)).child(
+            d.child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(t.space.xs)
-                    .px(t.space.md)
-                    .py(t.space.sm)
+                    .ml(t.space.md)
+                    .pl(t.space.md)
+                    .py(px(2.))
+                    .border_l_1()
+                    .border_color(t.colors.border)
                     .children(run.iter().enumerate().filter_map(|(j, blk)| {
                         let Block::Permission {
                             title,
@@ -4164,7 +4246,8 @@ mod tests {
         read.status = crate::state::ToolStatus::Done;
         read.output = "line 1\nline 2\nline 3".into();
         assert_eq!(super::tool_outcome(&read).as_deref(), Some("3 lines"));
-        assert_eq!(super::target_label(&read).as_ref(), "…/src/app.ts");
+        // The line names the file alone; the whole path is on hover.
+        assert_eq!(super::target_label(&read).as_ref(), "app.ts");
 
         let mut bash_fail =
             crate::backend::tool_call("Bash", &serde_json::json!({ "command": "npm test" }));

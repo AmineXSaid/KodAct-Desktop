@@ -351,20 +351,52 @@ fn group_steps(blocks: &[Block], shown: &[usize]) -> Vec<GroupedStep> {
     out
 }
 
+/// How many of the first steps fold into one "N steps done" line while a
+/// later step is at work: the finished steps before it (and the thinking
+/// between them), two or more. A failure, a stop or a question waiting on
+/// you ends the stretch, so it stays in view; 0 when nothing folds.
+fn done_before_work(blocks: &[Block], shown: &[usize]) -> usize {
+    let finished = |i: usize| match &blocks[i] {
+        Block::Tool(c) => c.status == ToolStatus::Done && !c.open,
+        Block::Thinking { .. } => true,
+        _ => false,
+    };
+    let n = shown.iter().take_while(|&&i| finished(i)).count();
+    let at_work = shown[n..].iter().any(|&i| {
+        matches!(&blocks[i], Block::Tool(c) if c.status == ToolStatus::Running)
+    });
+    let tools = shown[..n]
+        .iter()
+        .filter(|&&i| matches!(blocks[i], Block::Tool(_)))
+        .count();
+    if at_work && tools >= 2 {
+        n
+    } else {
+        0
+    }
+}
+
+/// "1 step done", "4 steps done": the finished tool calls among `steps`.
+fn steps_done_label(blocks: &[Block], steps: &[usize]) -> String {
+    let n = steps
+        .iter()
+        .filter(|&&i| matches!(blocks[i], Block::Tool(_)))
+        .count();
+    if n == 1 {
+        "1 step done".to_string()
+    } else {
+        format!("{n} steps done")
+    }
+}
+
 /// Concise unique paths touched (preferring edited/written files, then read),
 /// returned as up to 2 short labels + optional `+N` count.
 fn touched_paths(calls: &[&ToolCall]) -> Option<String> {
     use std::collections::HashSet;
     let mut seen = HashSet::new();
     let mut paths: Vec<String> = Vec::new();
-    let short_name = |p: &str| {
-        let parts: Vec<&str> = p.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
-        if parts.len() <= 2 {
-            p.to_string()
-        } else {
-            format!("{}/{}", parts[parts.len() - 2], parts[parts.len() - 1])
-        }
-    };
+    // File names alone, as each step names its file.
+    let short_name = |p: &str| super::changed_files::file_name(p).to_string();
     for &kind_pass in &[true, false] {
         for c in calls {
             let is_edit = matches!(c.kind, ToolKind::Edit | ToolKind::Write);
@@ -510,7 +542,7 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
     let chevron: AnyElement = {
         let key = format!("wg-chev-{chat}-{msg}-{start}");
         let to = if open { 0.25 } else { 0. };
-        let base = icon("icons/chevron-right.svg", t.size.icon_xs, t.colors.text_subtle);
+        let base = icon("icons/chevron-right.svg", t.size.icon_sm, t.colors.text_subtle);
         match super::motion::changed_at(&key, open as u64, t.motion_ms) {
             Some(_) if !super::motion::reduced_motion() => {
                 let from = 0.25 - to;
@@ -575,6 +607,8 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                     .child(format!("· {paths}")),
             )
         })
+        // What it came to sits on the row's right edge, as on each step.
+        .child(div().flex_1())
         .when(failed > 0, |d| {
             d.child(
                 div()
@@ -612,9 +646,7 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                     .child(super::chat_view::elapsed(took)),
             )
         })
-        .when_some(pictures.filter(|_| !open), |d, th| {
-            d.child(div().flex_1()).child(th)
-        });
+        .when_some(pictures.filter(|_| !open), |d, th| d.child(th));
 
     let header = super::button::KeyRow::new(
         SharedString::from(format!("work-{chat}-{msg}-{start}")),
@@ -673,7 +705,54 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
             .children(problem_rows)
     });
 
-    let grouped = group_steps(blocks, &shown);
+    // While a step works, the finished ones before it fold to one line,
+    // "4 steps done", that opens to them; the step at work stays open.
+    let folded = if open { done_before_work(blocks, &shown) } else { 0 };
+    let fold_key = format!("done-fold-{chat}-{msg}-{start}");
+    let fold_open = cx.ui_toggles.contains(&fold_key);
+    let done_row = (folded > 0).then(|| {
+        let label = steps_done_label(blocks, &shown[..folded]);
+        let st = cx.state.clone();
+        let key = fold_key.clone();
+        let hover = t.colors.text;
+        super::button::KeyRow::new(
+            SharedString::from(format!("done-fold-btn-{chat}-{msg}-{start}")),
+            SharedString::from(label.clone()),
+            div()
+                .flex()
+                .items_center()
+                .gap(t.space.xs + px(2.))
+                .min_h(t.size.quiet_line)
+                .px(px(2.))
+                .text_size(t.text.body_sm)
+                .text_color(t.colors.text_muted)
+                .hover(move |s| s.text_color(hover))
+                .child(super::lead_icon("icons/check.svg", t.colors.text_subtle, t))
+                .child(div().font_weight(gpui::FontWeight::MEDIUM).child(label))
+                .child(div().flex_1())
+                .child(icon(
+                    if fold_open {
+                        "icons/chevron-down.svg"
+                    } else {
+                        "icons/chevron-right.svg"
+                    },
+                    t.size.icon_sm,
+                    t.colors.text_subtle,
+                )),
+        )
+        .w_full()
+        .expanded(fold_open)
+        .on_activate(move |_, app| {
+            st.update(app, |s, cx| s.toggle_ui(key.clone(), Some(chat), cx));
+        })
+        .into_any_element()
+    });
+    let shown_now: Vec<usize> = if folded > 0 && !fold_open {
+        shown[folded..].to_vec()
+    } else {
+        shown.clone()
+    };
+    let grouped = group_steps(blocks, &shown_now);
     // Each step's node, and when it landed while it cools: a step is noted
     // under its own key, so one that lands and joins a run of done steps
     // ("Read 4 files") still cools on that row.
@@ -687,6 +766,10 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
     let landed_of = |i: usize| super::heat_rail::landed(&format!("{chat}-{msg}-{i}"), node_of(i), t);
     let mut step_rows: Vec<(super::heat_rail::Node, usize, Option<std::time::Instant>, AnyElement)> =
         Vec::new();
+    if let Some(row) = done_row {
+        let landed = shown[..folded].iter().filter_map(|&i| landed_of(i)).max();
+        step_rows.push((super::heat_rail::Node::Done, shown[0], landed, row));
+    }
     for entry in grouped {
         match entry {
             GroupedStep::Single(i) => {
@@ -755,13 +838,14 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                         .text_size(t.text.body_sm)
                         .text_color(t.colors.text_muted)
                         .hover(move |s| s.text_color(sub_hover))
-                        .child(icon(kind.icon(), t.size.icon_xs, t.colors.text_muted))
+                        .child(super::lead_icon(kind.icon(), t.colors.text_subtle, t))
                         .child(
                             div()
                                 .font_weight(gpui::FontWeight::MEDIUM)
                                 .text_color(t.colors.text)
                                 .child(label),
                         )
+                        .child(div().flex_1())
                         .when(
                             total_lines > 0 && adds + dels == 0 && kind != SubKind::Look,
                             |d| {
@@ -785,7 +869,7 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                             } else {
                                 "icons/chevron-right.svg"
                             },
-                            t.size.icon_xs,
+                            t.size.icon_sm,
                             t.colors.text_subtle,
                         )),
                 )
@@ -865,6 +949,10 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                             .pl(t.space.sm)
                             .pr(t.space.md)
                             .py(px(3.))
+                            // The step at work stands out on a soft fill.
+                            .when(node == super::heat_rail::Node::Working && live, |d| {
+                                d.rounded(t.radius.compact).bg(t.colors.hover)
+                            })
                             .child(row),
                     )
             }))
@@ -1147,7 +1235,45 @@ mod tests {
         let refs: Vec<&ToolCall> = calls.iter().collect();
         assert_eq!(
             touched_paths(&refs).as_deref(),
-            Some("src/two.rs, src/three.rs +2")
+            Some("two.rs, three.rs +2")
         );
+    }
+
+    #[test]
+    fn finished_steps_fold_while_a_later_step_works() {
+        let running = |k, p| Block::Tool(call(k, p, ToolStatus::Running));
+        let blocks = vec![
+            tool(ToolKind::Read, "src/a.rs"),
+            think(),
+            tool(ToolKind::Search, "fn main"),
+            tool(ToolKind::Edit, "src/a.rs"),
+            running(ToolKind::Bash, "cargo test"),
+        ];
+        let shown: Vec<usize> = (0..blocks.len()).collect();
+        // Three calls and the thought between them fold; the command at work stays.
+        assert_eq!(done_before_work(&blocks, &shown), 4);
+        assert_eq!(steps_done_label(&blocks, &shown[..4]), "3 steps done");
+
+        // Nothing at work: the group's own line already sums it up.
+        assert_eq!(done_before_work(&blocks[..4], &shown[..4]), 0);
+        // One finished step isn't worth a fold.
+        let one = vec![tool(ToolKind::Read, "a"), running(ToolKind::Bash, "ls")];
+        assert_eq!(done_before_work(&one, &[0, 1]), 0);
+        // A failure ends the stretch, so it stays in view.
+        let failed = vec![
+            tool(ToolKind::Read, "a"),
+            Block::Tool(call(ToolKind::Bash, "make", ToolStatus::Failed)),
+            tool(ToolKind::Read, "b"),
+            running(ToolKind::Bash, "ls"),
+        ];
+        assert_eq!(done_before_work(&failed, &[0, 1, 2, 3]), 0);
+        assert_eq!(steps_done_label(&blocks, &[0]), "1 step done");
+    }
+
+    #[test]
+    fn a_group_names_files_without_their_folders() {
+        let a = call(ToolKind::Edit, "/home/me/app/src/main.rs", ToolStatus::Done);
+        let b = call(ToolKind::Read, "C:\\app\\README.md", ToolStatus::Done);
+        assert_eq!(touched_paths(&[&a, &b]).as_deref(), Some("main.rs, README.md"));
     }
 }

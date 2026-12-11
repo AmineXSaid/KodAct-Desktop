@@ -10850,6 +10850,52 @@ fix everything under 8, render it again to check, then tell me the scores before
     // ------------------------------------------------------------ keep / revert a turn's changes
 
     /// Keep a file change: its Keep / Revert buttons go.
+    /// Open a reply's change to one file in the side panel, as a diff to
+    /// read whole: the step at `only`, or every finished edit of `path` in
+    /// that reply. Opening the same change again closes it, as a file does.
+    pub fn open_change(
+        &mut self,
+        chat: usize,
+        msg: usize,
+        path: &str,
+        only: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(c) = self.chats.iter().find(|c| c.id == chat) else {
+            return;
+        };
+        let Some(Message::Assistant { blocks }) = c.messages.get(msg) else {
+            return;
+        };
+        let edits: Vec<&[DiffLine]> = blocks
+            .iter()
+            .enumerate()
+            .filter(|(b, _)| only.is_none_or(|o| o == *b))
+            .filter_map(|(_, blk)| match blk {
+                Block::Tool(t)
+                    if matches!(t.kind, ToolKind::Edit | ToolKind::Write)
+                        && t.status == ToolStatus::Done
+                        && t.target.as_ref() == path
+                        && !t.diff.is_empty() =>
+                {
+                    Some(t.diff.as_slice())
+                }
+                _ => None,
+            })
+            .collect();
+        if edits.is_empty() {
+            return;
+        }
+        let name = crate::ui::changed_files::file_name(path);
+        let file = FileRef {
+            name: format!("{name}.diff").into(),
+            path: None,
+            content: crate::ui::changed_files::unified_diff(path, &edits).into(),
+            bytes: None,
+        };
+        self.open_doc(file, cx);
+    }
+
     pub fn keep_change(&mut self, chat: usize, msg: usize, block: usize, cx: &mut Context<Self>) {
         self.update_tool(chat, msg, block, |t| t.review = Review::Kept);
         self.mark_dirty(chat, cx);

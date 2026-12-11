@@ -1,7 +1,8 @@
 //! Under a finished reply that changed files: a card, as Claude Code ends a
 //! turn, "Edited 9 files", then a row per file (its icon, its name, the
 //! folder when two names match, and its +/−), five at first, then "Show all
-//! 9" with the whole change's size. A row jumps to its edit.
+//! 9" with the whole change's size. A row opens the file's change in the
+//! side panel, as a diff to read whole.
 
 use gpui::{div, prelude::*, AnyElement, SharedString};
 
@@ -33,6 +34,39 @@ impl Changed {
         parts.next();
         parts.next().filter(|p| !p.is_empty())
     }
+}
+
+/// A path's file name: `src/ui/app.rs` is `app.rs`. The timeline names a
+/// file this way and shows the whole path on hover.
+pub fn file_name(path: &str) -> &str {
+    path.trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .filter(|n| !n.is_empty())
+        .unwrap_or(path)
+}
+
+/// A file's change as a unified diff, the text the side panel opens to
+/// read it whole: a `---`/`+++` head naming the file, then each edit's
+/// lines with their mark (`+`, `-` or a space), the edits parted by `@@`.
+pub fn unified_diff(path: &str, edits: &[&[crate::state::DiffLine]]) -> String {
+    let mut out = format!("--- a/{path}\n+++ b/{path}\n");
+    for (n, lines) in edits.iter().enumerate() {
+        if n > 0 {
+            out.push_str("@@\n");
+        }
+        for l in lines.iter() {
+            let mark = match l.kind {
+                DiffKind::Add => '+',
+                DiffKind::Del => '-',
+                DiffKind::Same => ' ',
+            };
+            out.push(mark);
+            out.push_str(l.text.trim_end_matches(['\r', '\n']));
+            out.push('\n');
+        }
+    }
+    out
 }
 
 /// Each file the reply edited or wrote, in the order it first changed.
@@ -121,7 +155,7 @@ pub fn render(files: &[Changed], open: bool, cx: &ItemContext, t: &Theme) -> Any
     };
     let rows = files[..shown].iter().enumerate().map(|(i, f)| {
         let name = f.name();
-        let (st, b) = (cx.state.clone(), f.block);
+        let (st, path) = (cx.state.clone(), f.path.clone());
         div()
             .id(SharedString::from(format!("edited-{chat}-{msg}-{i}")))
             .flex()
@@ -161,7 +195,9 @@ pub fn render(files: &[Changed], open: bool, cx: &ItemContext, t: &Theme) -> Any
                     }),
             )
             .child(counts(f.adds, f.dels, t))
-            .on_click(move |_, _, cx| st.update(cx, |s, cx| s.jump_to_block(msg, b, cx)))
+            .on_click(move |_, _, cx| {
+                st.update(cx, |s, cx| s.open_change(chat, msg, &path, None, cx))
+            })
     });
     let (adds, dels) = files
         .iter()
@@ -280,5 +316,25 @@ mod tests {
         assert_eq!(f("installer/README.md").folder(), Some("installer"));
         assert_eq!(f("README.md").folder(), None);
         assert_eq!(f("a/b/c.rs").name(), "c.rs");
+    }
+
+    #[test]
+    fn a_step_names_its_file_and_its_change_reads_as_a_diff() {
+        assert_eq!(file_name("src/ui/app.rs"), "app.rs");
+        assert_eq!(file_name("C:\\work\\notes.md"), "notes.md");
+        assert_eq!(file_name("README.md"), "README.md");
+        assert_eq!(file_name("docs/"), "docs");
+        let lines = vec![
+            crate::state::DiffLine { kind: DiffKind::Same, text: "fn a() {".into() },
+            crate::state::DiffLine { kind: DiffKind::Del, text: "    old();".into() },
+            crate::state::DiffLine { kind: DiffKind::Add, text: "    new();\n".into() },
+        ];
+        assert_eq!(
+            unified_diff("src/a.rs", &[&lines]),
+            "--- a/src/a.rs\n+++ b/src/a.rs\n fn a() {\n-    old();\n+    new();\n"
+        );
+        // Two edits of one file read as two parts of one change.
+        let two = unified_diff("src/a.rs", &[&lines[1..2], &lines[2..]]);
+        assert_eq!(two, "--- a/src/a.rs\n+++ b/src/a.rs\n-    old();\n@@\n+    new();\n");
     }
 }
