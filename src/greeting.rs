@@ -57,22 +57,22 @@ fn mix(x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
-/// The greeting for `name` at `hour`, picked by `seed` from the time of
-/// day's lines and the ones for any time.
-pub fn pick(name: &str, hour: u32, seed: u64) -> String {
+/// The greeting as the home screen sets it: a short lead ("Welcome back,")
+/// over your name, which the burgundy dot ends. Only the lines that end in
+/// your name take this shape, so they're the ones it picks from; with no
+/// name it's "Welcome to" over KodAct.
+pub fn parts(name: &str, hour: u32, seed: u64) -> (String, String) {
     let name = name.trim();
     if name.is_empty() {
-        return "Welcome to KodAct".into();
+        return ("Welcome to".into(), "KodAct".into());
     }
-    let day = of_day(day_part(hour));
-    let all = day.len() + ANYTIME.len();
-    let i = (mix(seed) % all as u64) as usize;
-    let line = if i < day.len() {
-        day[i]
-    } else {
-        ANYTIME[i - day.len()]
-    };
-    line.replace("{}", name)
+    let leads: Vec<&str> = of_day(day_part(hour))
+        .iter()
+        .chain(ANYTIME)
+        .filter_map(|l| l.strip_suffix(" {}"))
+        .collect();
+    let lead = leads[(mix(seed) % leads.len() as u64) as usize];
+    (lead.to_string(), name.to_string())
 }
 
 /// The local hour now.
@@ -108,14 +108,30 @@ mod tests {
     }
 
     #[test]
-    fn it_varies_and_always_names_you() {
-        let lines: std::collections::HashSet<String> =
-            (0..64).map(|s| pick("Amine", 9, s)).collect();
-        assert!(lines.len() >= 6, "{lines:?}");
-        assert!(lines.iter().all(|l| l.contains("Amine")));
+    fn it_varies_and_keeps_to_the_time_of_day() {
+        let leads: std::collections::HashSet<String> =
+            (0..64).map(|s| parts("Amine", 9, s).0).collect();
+        assert!(leads.len() >= 6, "{leads:?}");
         // Night lines never show in the morning.
-        assert!(!lines.iter().any(|l| l.contains("midnight")));
-        assert_eq!(pick("Amine", 9, 7), pick("Amine", 9, 7));
-        assert_eq!(pick("  ", 9, 1), "Welcome to KodAct");
+        assert!(!leads.iter().any(|l| l.contains("Late") || l.contains("Quiet")));
+    }
+
+    #[test]
+    fn the_home_screen_splits_a_lead_from_your_name() {
+        for hour in [3, 9, 14, 19] {
+            let leads: std::collections::HashSet<String> = (0..64)
+                .map(|s| {
+                    let (lead, name) = parts(" Amine ", hour, s);
+                    assert_eq!(name, "Amine");
+                    lead
+                })
+                .collect();
+            assert!(leads.len() >= 3, "{hour}: {leads:?}");
+            // Each lead reads on into the name: no name of its own, no
+            // question left hanging before it.
+            assert!(leads.iter().all(|l| !l.contains("{}") && !l.ends_with('?')), "{leads:?}");
+        }
+        assert_eq!(parts("Amine", 19, 7), parts("Amine", 19, 7));
+        assert_eq!(parts("", 9, 1), ("Welcome to".to_string(), "KodAct".to_string()));
     }
 }

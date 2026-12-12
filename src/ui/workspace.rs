@@ -3,8 +3,9 @@
 //! app-level action is handled here.
 
 use gpui::component::TitleBar;
+use std::time::Duration;
 use gpui::{
-    div, prelude::*, px, AnimationExt, ClipboardItem, Context, Entity, FocusHandle, FontWeight,
+    div, prelude::*, px, Animation, AnimationExt, ClipboardItem, Context, Entity, FocusHandle, FontWeight,
     IntoElement, Render, SharedString, Window,
 };
 
@@ -778,7 +779,8 @@ impl Workspace {
         let s = self.state.read(cx);
         let name = s.user_name.clone().unwrap_or_default();
         let name = name.trim();
-        let line = crate::greeting::pick(name, crate::greeting::hour_now(), s.greeting_seed);
+        let (lead, name) =
+            crate::greeting::parts(name, crate::greeting::hour_now(), s.greeting_seed);
         // Three cards a row; two when a panel narrows the column, so each
         // stays readable.
         let per_row = if self.composer.read(cx).narrow { 2 } else { 3 };
@@ -903,9 +905,13 @@ impl Workspace {
                                         .flex_col()
                                         .items_center()
                                         .gap(t.space.xs + px(2.))
-                                        .child(greeting_line(
-                                            &line,
-                                            s.panel.is_some() || s.doc.is_some(),
+                                        .child(welcome_hero(
+                                            &lead,
+                                            &name,
+                                            // Smaller only when a panel or document
+                                            // really narrows the column: a panel kept
+                                            // aside in a compact window doesn't.
+                                            per_row == 2,
                                             &t,
                                         )),
                                     "welcome-greeting",
@@ -2984,49 +2990,164 @@ fn share_out(
     (p, d)
 }
 
-/// The greeting, in the display serif, after KodAct's mark: an editorial
-/// line, not a banner.
-fn greeting_line(line: &str, split: bool, t: &crate::theme::Theme) -> impl IntoElement {
-    // A greeting past 22 letters steps down a size, so it stays on one
-    // line beside the mark (at the large size a 26-letter line left its
-    // '?' alone on a second line).
-    let long = line.chars().count() > 22;
-    let mark_size = if split {
-        (f32::from(t.size.mark_home) * 0.78).round()
+/// How far above its place the dot after your name starts, as a share of
+/// its own size, before it drops in.
+const DOT_DROP: f32 = 3.2;
+/// The drop, then the pulse: a status light breathing, nothing louder.
+const DOT_DROP_MS: u64 = 900;
+const DOT_PULSE_MS: u64 = 2600;
+
+/// The home screen's welcome: KodAct's mark in quiet grey, fading into the
+/// page; under it a short lead ("Welcome back,") in muted text; then your
+/// name, large, ended by the burgundy dot, the one colour on the page.
+/// The dot drops into place as the page opens, then pulses softly like a
+/// status light; under reduced motion it simply sits there.
+fn welcome_hero(lead: &str, name: &str, split: bool, t: &crate::theme::Theme) -> impl IntoElement {
+    let k = if split { 0.78 } else { 1. };
+    let mark_size = (f32::from(t.size.mark_home) * 1.25 * k).round();
+    // A long name steps down to the heading's size, so it stays on one line.
+    let name_size = if split {
+        f32::from(t.size.greeting)
+    } else if name.chars().count() > 14 {
+        f32::from(t.size.home_heading)
     } else {
-        f32::from(t.size.mark_home)
+        f32::from(t.size.home_name)
     };
-    let text_size = if split {
-        px(24.)
-    } else if long {
-        t.size.greeting
+    let dot = (name_size * 0.22).round();
+    let reduced = super::motion::reduced_motion();
+    let accent = t.extra.accent;
+
+    // The mark: every stroke one grey, a little lighter than the page, with
+    // the page's own colour washing over its lower part so it fades out.
+    let canvas = t.colors.canvas;
+    let quiet = quiet_grey(canvas, t.colors.text_strong);
+    let mark = div()
+        .relative()
+        .flex_none()
+        .size(px(mark_size))
+        .child(super::logo(mark_size).quiet(quiet))
+        .child(
+            div().absolute().top_0().left_0().size_full().bg(gpui::linear_gradient(
+                180.,
+                gpui::linear_color_stop(canvas.opacity(0.), 0.15),
+                gpui::linear_color_stop(canvas.opacity(0.8), 1.),
+            )),
+        );
+
+    // The dot: it drops in, then breathes a soft ring of its own colour.
+    let light = div()
+        .flex_none()
+        .size(px(dot))
+        .rounded_full()
+        .bg(accent);
+    let light = if reduced {
+        light.into_any_element()
     } else {
-        t.size.home_heading
+        light
+            .with_animation(
+                "welcome-dot-pulse",
+                Animation::new(Duration::from_millis(DOT_PULSE_MS))
+                    .repeat_synced()
+                    .with_max_fps(30.),
+                move |d, k| {
+                    let breath = (k * std::f32::consts::TAU).sin().max(0.);
+                    d.shadow(vec![gpui::BoxShadow {
+                        color: accent.opacity(0.16 * breath),
+                        offset: gpui::point(px(0.), px(0.)),
+                        blur_radius: px(dot * 0.5 * breath),
+                        spread_radius: px(dot * 0.4 * breath),
+                        inset: false,
+                    }])
+                },
+            )
+            .into_any_element()
     };
+    let drop_from = dot * DOT_DROP;
+    let dot_slot = div()
+        .flex_none()
+        .relative()
+        // On the name's baseline: its line box keeps room under the
+        // letters for descenders, and the dot sits on the letters.
+        .mb(px(name_size * 0.2))
+        .child(light);
+    let dot_slot = if reduced {
+        dot_slot.into_any_element()
+    } else {
+        dot_slot
+            .with_animation(
+                "welcome-dot-drop",
+                Animation::new(Duration::from_millis(DOT_DROP_MS)).with_easing(dot_landing),
+                move |d, k| d.top(px(-drop_from * (1. - k))).opacity(k.clamp(0., 1.) * 3.),
+            )
+            .into_any_element()
+    };
+
     div()
         .id("greeting")
         .role(gpui::accesskit::Role::Heading)
-        .aria_label(SharedString::from(line.to_string()))
+        .aria_label(SharedString::from(format!("{lead} {name}.")))
         .w_full()
         .flex()
-        .justify_center()
+        .flex_col()
         .items_center()
-        .gap(if split { t.space.sm } else { t.space.md })
-        // Centred on the capitals rather than the line box, whose descender
-        // room would otherwise leave the mark sitting high.
-        .child(div().flex_none().mt(px(3.)).child(super::logo(mark_size)))
+        .child(mark)
         .child(
             div()
-                .min_w_0()
-                .font_family(t.font_display.clone())
-                .font_weight(t.display_weight)
-                .text_size(text_size)
-                .text_color(t.colors.text_strong)
-                .line_height(gpui::relative(1.15))
-                .text_center()
+                .mt(if split { t.space.md } else { t.space.loose })
+                .text_size(if split { t.text.subheading } else { t.text.heading_sm })
+                .text_color(t.colors.text_muted)
+                .line_height(gpui::relative(1.2))
                 .whitespace_nowrap()
-                .child(line.to_string()),
+                .child(lead.to_string()),
         )
+        .child(
+            div()
+                .mt(t.space.xs)
+                .max_w_full()
+                .flex()
+                .items_end()
+                .gap(px((name_size * 0.08).round()))
+                .child(
+                    div()
+                        .min_w_0()
+                        .font_family(t.font_display.clone())
+                        .font_weight(t.display_weight)
+                        .text_size(px(name_size))
+                        .text_color(t.colors.text_strong)
+                        .line_height(gpui::relative(1.15))
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(name.to_string()),
+                )
+                .child(dot_slot),
+        )
+}
+
+/// The mark's grey: a little of the ink over the page, so on black it's a
+/// dark grey and on white a pale one, never a colour.
+fn quiet_grey(canvas: gpui::Hsla, ink: gpui::Hsla) -> gpui::Hsla {
+    let (a, b) = (canvas.to_rgb(), ink.to_rgb());
+    let k = 0.3;
+    gpui::Rgba {
+        r: a.r + (b.r - a.r) * k,
+        g: a.g + (b.g - a.g) * k,
+        b: a.b + (b.b - a.b) * k,
+        a: 1.,
+    }
+    .into()
+}
+
+/// The dot's fall: quick, a touch past its place, and settled.
+fn dot_landing(t: f32) -> f32 {
+    let t = t.clamp(0., 1.);
+    if t < 0.6 {
+        let u = t / 0.6;
+        1.05 * (1. - (1. - u).powi(3))
+    } else {
+        let u = (t - 0.6) / 0.4;
+        1.05 - 0.05 * (1. - (1. - u).powi(2))
+    }
 }
 
 /// The project switcher's menu: every project, then All projects and New
@@ -3257,6 +3378,31 @@ mod tests {
     use super::share_out;
 
     #[test]
+    fn the_welcome_dot_lands_on_its_place() {
+        use super::dot_landing;
+        assert_eq!(dot_landing(0.), 0.);
+        assert!((dot_landing(1.) - 1.).abs() < 1e-6);
+        // It passes its place a touch, then settles: never far past it.
+        let most = (0..=100).map(|i| dot_landing(i as f32 / 100.)).fold(0f32, f32::max);
+        assert!(most > 1. && most <= 1.06, "{most}");
+    }
+
+    #[test]
+    fn the_welcome_mark_is_a_grey_near_the_page() {
+        use gpui::{rgb, Hsla};
+        let black: Hsla = rgb(0x000000).into();
+        let ink: Hsla = rgb(0xf5f5f5).into();
+        let g = super::quiet_grey(black, ink).to_rgb();
+        // A grey, between the page and the ink, much nearer the page.
+        assert!((g.r - g.g).abs() < 1e-3 && (g.g - g.b).abs() < 1e-3);
+        assert!(g.r > 0.2 && g.r < 0.4, "{}", g.r);
+        let white: Hsla = rgb(0xfcfcfc).into();
+        let dark: Hsla = rgb(0x18181b).into();
+        let l = super::quiet_grey(white, dark).to_rgb();
+        assert!(l.r > 0.6 && l.r < 0.8, "{}", l.r);
+    }
+
+    #[test]
     fn the_chat_keeps_its_minimum_width_when_the_panel_opens() {
         let chat_min = 400.;
         // 1280 wide with the sidebar: 990 beside it.
@@ -3295,4 +3441,3 @@ mod tests {
         assert_eq!(share_out(1000., None, Some((700., 280.)), 400.), (0., 600.));
     }
 }
-
