@@ -283,7 +283,6 @@ impl Render for Sidebar {
         let q = s.search.to_lowercase();
         let name: SharedString = s.user_name.clone().unwrap_or_else(|| "Welcome".into());
         let hover = t.colors.hover;
-        let projects_open = matches!(s.screen, Screen::Projects | Screen::Project(_));
         let loading = s.loading;
         // Under your name: how many endpoints there are ("3 endpoints").
         // Whether the one in use is local or remote is the status bar's to
@@ -1004,7 +1003,6 @@ impl Render for Sidebar {
                     d.tooltip(move |w, cx| gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
                 })
         };
-        let documents_open = s.screen == Screen::Documents;
         let account_open = s.title_menu.is_some_and(|(m, _)| m == TitleMenu::Account);
         let account = self.state.clone();
 
@@ -1077,42 +1075,16 @@ impl Render for Sidebar {
                                 window.dispatch_action(Box::new(NewChat), cx)
                             }),
                     )
-                    .child(
+                    .children(TopNav::ALL.map(|row| {
                         nav(
-                            "search",
-                            "icons/search.svg",
-                            "Search chats",
-                            false,
-                            Some(shortcut("Shift F")),
+                            row.key(),
+                            row.icon(),
+                            row.label(),
+                            row.open(&s.screen),
+                            row.keys().map(shortcut),
                         )
-                        .on_click(|_, window, cx| {
-                            window.dispatch_action(Box::new(crate::SearchChats), cx)
-                        }),
-                    )
-                    .child(
-                        nav(
-                            "documents",
-                            "icons/file-text.svg",
-                            "Documents",
-                            documents_open,
-                            None,
-                        )
-                        .on_click(|_, window, cx| {
-                            window.dispatch_action(Box::new(OpenDocuments), cx)
-                        }),
-                    )
-                    .child(
-                        nav(
-                            "projects",
-                            "icons/folder-open.svg",
-                            "Projects",
-                            projects_open,
-                            None,
-                        )
-                        .on_click(|_, window, cx| {
-                            window.dispatch_action(Box::new(OpenProjects), cx)
-                        }),
-                    ),
+                        .on_click(move |_, window, cx| window.dispatch_action(row.action(), cx))
+                    })),
             )
             .map(|d| {
                 if loading {
@@ -1659,6 +1631,75 @@ fn minutes_since(t: std::time::SystemTime) -> u32 {
         .unwrap_or(0)
 }
 
+/// The rows under New chat at the sidebar's top, in order. One list, so the
+/// full sidebar and its tests agree on where each row goes and what it opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TopNav {
+    Search,
+    Documents,
+    Projects,
+    Design,
+}
+
+impl TopNav {
+    const ALL: [TopNav; 4] = [TopNav::Search, TopNav::Documents, TopNav::Projects, TopNav::Design];
+
+    fn key(self) -> &'static str {
+        match self {
+            TopNav::Search => "search",
+            TopNav::Documents => "documents",
+            TopNav::Projects => "projects",
+            TopNav::Design => "design",
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            TopNav::Search => "icons/search.svg",
+            TopNav::Documents => "icons/file-text.svg",
+            TopNav::Projects => "icons/folder-open.svg",
+            TopNav::Design => "icons/pencil-ruler.svg",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            TopNav::Search => "Search chats",
+            TopNav::Documents => "Documents",
+            TopNav::Projects => "Projects",
+            TopNav::Design => "Design",
+        }
+    }
+
+    /// The key shown in the row's tooltip, as `shortcut` takes it.
+    fn keys(self) -> Option<&'static str> {
+        match self {
+            TopNav::Search => Some("Shift F"),
+            TopNav::Design => Some("Shift D"),
+            TopNav::Documents | TopNav::Projects => None,
+        }
+    }
+
+    /// Whether the row reads as the screen in view.
+    fn open(self, screen: &Screen) -> bool {
+        match self {
+            TopNav::Search => false,
+            TopNav::Documents => *screen == Screen::Documents,
+            TopNav::Projects => matches!(screen, Screen::Projects | Screen::Project(_)),
+            TopNav::Design => *screen == Screen::Design,
+        }
+    }
+
+    fn action(self) -> Box<dyn gpui::Action> {
+        match self {
+            TopNav::Search => Box::new(crate::SearchChats),
+            TopNav::Documents => Box::new(OpenDocuments),
+            TopNav::Projects => Box::new(OpenProjects),
+            TopNav::Design => Box::new(OpenDesign),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -1667,5 +1708,20 @@ mod tests {
         let got = super::part_captions([false, true, true, false].into_iter());
         assert_eq!(got, vec![None, Some("Projects"), None, None]);
         assert_eq!(super::part_captions([false, false].into_iter()), vec![None, None]);
+    }
+
+    #[test]
+    fn design_sits_under_projects_and_opens_the_gallery() {
+        use super::TopNav;
+        use crate::state::Screen;
+        let labels: Vec<_> = TopNav::ALL.iter().map(|r| r.label()).collect();
+        assert_eq!(labels, ["Search chats", "Documents", "Projects", "Design"]);
+        let design = TopNav::Design;
+        assert_eq!(design.icon(), "icons/pencil-ruler.svg");
+        assert_eq!(design.keys(), Some("Shift D"));
+        assert!(design.action().partial_eq(&super::OpenDesign));
+        assert!(design.open(&Screen::Design));
+        assert!(!design.open(&Screen::Documents));
+        assert!(!TopNav::Projects.open(&Screen::Design));
     }
 }
