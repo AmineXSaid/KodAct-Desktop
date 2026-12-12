@@ -984,7 +984,7 @@ impl Render for ChatView {
             } else {
                 t.space.md
             }
-            .max(if is_very_last { t.space.xl } else { px(0.) });
+            .max(if is_very_last { t.size.jump_clearance } else { px(0.) });
             // Find: every match gets a faint bar at its left, the one shown a strong one.
             let mark = s
                 .find

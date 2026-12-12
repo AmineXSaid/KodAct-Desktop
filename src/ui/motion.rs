@@ -121,60 +121,14 @@ pub fn measured(key: &str) -> Option<f32> {
     MEASURED.with(|m| m.borrow().get(key).copied())
 }
 
-/// A CSS cubic-bezier(x1, y1, x2, y2) at time `k` (0..1): x(t) = k solved
-/// with Newton steps (bisection when the slope is flat), then y(t).
-pub fn bezier(x1: f32, y1: f32, x2: f32, y2: f32, k: f32) -> f32 {
-    let k = k.clamp(0., 1.);
-    let at = |a: f32, b: f32, t: f32| {
-        let u = 1. - t;
-        3. * u * u * t * a + 3. * u * t * t * b + t * t * t
-    };
-    let slope = |a: f32, b: f32, t: f32| {
-        let u = 1. - t;
-        3. * u * u * a + 6. * u * t * (b - a) + 3. * t * t * (1. - b)
-    };
-    let mut t = k;
-    for _ in 0..5 {
-        let d = slope(x1, x2, t);
-        if d.abs() < 1e-6 {
-            break;
-        }
-        t = (t - (at(x1, x2, t) - k) / d).clamp(0., 1.);
-    }
-    if (at(x1, x2, t) - k).abs() > 1e-4 {
-        let (mut lo, mut hi) = (0_f32, 1_f32);
-        for _ in 0..30 {
-            t = (lo + hi) / 2.;
-            if at(x1, x2, t) < k {
-                lo = t;
-            } else {
-                hi = t;
-            }
-        }
-    }
-    at(y1, y2, t)
-}
+pub use crate::theme::easing::{
+    ease_leave, ease_move, ease_out,
+};
 
-/// The out curve, `ease_out_quint`, as a plain function (MOTION.md's "out").
-pub fn ease_out(k: f32) -> f32 {
-    1. - (1. - k.clamp(0., 1.)).powi(5)
-}
-
-/// The "leave" curve, cubic-bezier(.3, 0, 1, .3): accelerates away, for
-/// what is leaving the screen (the opening's curtain).
-pub fn ease_leave(k: f32) -> f32 {
-    bezier(0.3, 0., 1., 0.3, k)
-}
-
-/// The "move" curve, an ease-in-out cubic (the mock's cubic-bezier(.65,0,.35,1)):
-/// for folds and the side panel, where something travels rather than arrives.
-pub fn ease_move(k: f32) -> f32 {
-    let k = k.clamp(0., 1.);
-    if k < 0.5 {
-        4. * k * k * k
-    } else {
-        1. - (-2. * k + 2.).powi(3) / 2.
-    }
+/// Returns `reduced_ms` when reduced motion is active, otherwise `normal_ms`
+/// (scaled by slow-motion factor).
+pub fn fade_only_ms(normal_ms: u64, reduced_ms: u64) -> u64 {
+    played(if reduced_motion() { reduced_ms } else { normal_ms })
 }
 
 fn once(ms: u64) -> gpui::Animation {
@@ -1192,7 +1146,7 @@ mod curve_tests {
         assert!(ease_move(0.1) < 0.01);
         for i in 0..=10 {
             let k = i as f32 / 10.;
-            assert!((super::bezier(0.65, 0., 0.35, 1., k) - ease_move(k)).abs() < 0.03);
+            assert!((crate::theme::easing::bezier(0.65, 0., 0.35, 1., k) - ease_move(k)).abs() < 0.03);
         }
     }
 
@@ -1200,7 +1154,7 @@ mod curve_tests {
     fn a_linear_bezier_is_the_identity() {
         for i in 0..=20 {
             let k = i as f32 / 20.;
-            assert!((super::bezier(0., 0., 1., 1., k) - k).abs() < 1e-4);
+            assert!((crate::theme::easing::bezier(0., 0., 1., 1., k) - k).abs() < 1e-4);
         }
     }
 }

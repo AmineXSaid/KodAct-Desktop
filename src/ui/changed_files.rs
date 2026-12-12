@@ -101,6 +101,7 @@ fn counts(adds: usize, dels: usize, t: &Theme) -> gpui::Div {
         .flex_none()
         .gap(t.space.xs)
         .font_family(t.font_mono.clone())
+        .font_features(Theme::tabular_nums())
         .text_size(t.text.caption)
         // A side with nothing to count is left out ("+61", not "+61 −0").
         .when(adds > 0 || dels == 0, |d| {
@@ -109,37 +110,20 @@ fn counts(adds: usize, dels: usize, t: &Theme) -> gpui::Div {
         .when(dels > 0, |d| d.child(div().text_color(t.extra.danger).child(format!("−{dels}"))))
 }
 
-/// A file's badge, as the mock sets one: a 16px tile with its kind in
-/// white (RS for Rust source, in rust; for tests, in slate; MD in grey).
-/// Other kinds keep their file icon.
-pub fn badge(path: &str, name: &str, t: &Theme) -> AnyElement {
-    let lower = path.to_lowercase();
-    let test = lower.contains("tests/") || lower.contains("_test.") || lower.contains(".test.");
-    let kind = match name.rsplit('.').next().unwrap_or("").to_lowercase().as_str() {
-        "rs" => Some(("RS", if test { t.extra.badge_tests } else { t.extra.badge_source })),
-        "md" => Some(("MD", t.extra.badge_markdown)),
-        _ => None,
+/// Unified monochrome 16px Lucide icon for changed files lists.
+pub fn badge(_path: &str, name: &str, t: &Theme) -> AnyElement {
+    let icon_path = match name.rsplit('.').next().unwrap_or("").to_lowercase().as_str() {
+        "sh" | "bash" | "zsh" | "fish" | "ps1" | "bat" | "cmd" => "icons/file-terminal.svg",
+        "md" | "mdx" | "txt" | "rst" | "adoc" | "toml" | "yaml" | "yml" | "json" | "ini"
+        | "cfg" | "conf" | "env" | "lock" => "icons/file-text.svg",
+        "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "go" | "c" | "h" | "cpp" | "hpp"
+        | "cc" | "java" | "kt" | "swift" | "rb" | "php" | "cs" | "html" | "css" | "scss"
+        | "sql" | "xml" | "nsi" | "lua" | "zig" => "icons/file-code.svg",
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "ico" => "icons/file-image.svg",
+        "csv" | "xlsx" | "xls" => "icons/file-spreadsheet.svg",
+        _ => "icons/file.svg",
     };
-    match kind {
-        Some((label, bg)) => div()
-            .flex_none()
-            .size(t.size.icon)
-            .rounded(t.radius.small)
-            .bg(bg)
-            .flex()
-            .items_center()
-            .justify_center()
-            .font_family(t.font_mono.clone())
-            .text_size(gpui::px(8.))
-            .font_weight(gpui::FontWeight::BOLD)
-            .text_color(t.extra.on_fill)
-            .child(label)
-            .into_any_element(),
-        None => gpui::img(super::file_icon::asset(name, false, path))
-            .flex_none()
-            .size(t.size.icon)
-            .into_any_element(),
-    }
+    super::icon(icon_path, t.size.icon, t.colors.text_muted).into_any_element()
 }
 
 /// The card for a reply's `files`; `open` shows every row.

@@ -155,8 +155,8 @@ pub fn menu(
                 .gap(px(10.))
                 .rounded(t.radius.button)
                 .cursor_pointer()
-                .when(picked, |d| d.bg(active_bg))
-                .hover(move |d| d.bg(active_bg))
+                .when(picked, |d| d.bg(t.extra.selected))
+                .when(!picked, |d| d.hover(move |d| d.bg(active_bg)))
                 .child(icon(mode.icon(), t.size.icon_lg, row_fg))
                 .child(
                     div()

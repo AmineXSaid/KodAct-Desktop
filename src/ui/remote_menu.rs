@@ -698,7 +698,7 @@ impl Render for RemotePicker {
                             .bottom(px(7.))
                             .w(px(2.))
                             .rounded(t.radius.line)
-                            .bg(t.colors.primary),
+                            .bg(t.colors.text),
                     )
                 })
                 .flex()
@@ -708,8 +708,8 @@ impl Render for RemotePicker {
                 .px(t.space.sm + px(2.))
                 .py(px(3.))
                 .rounded(t.radius.button)
-                .when(on, |d| d.bg(t.colors.hover))
-                .when(enabled_row, |d| {
+                .when(on, |d| d.bg(t.extra.selected))
+                .when(!on && enabled_row, |d| {
                     d.cursor_pointer().hover(move |st| st.bg(hover))
                 })
                 .child(icon(
@@ -988,7 +988,7 @@ pub fn indicator(s: &AppState, state: Entity<AppState>, t: &Theme) -> AnyElement
         icon(glyph, t.size.icon_xs, fg)
             .with_animation(
                 "remote-busy",
-                Animation::new(Duration::from_millis(900)).repeat(),
+                Animation::new(Duration::from_millis(t.motion.spin_ms)).repeat(),
                 |i, k| i.with_transformation(Transformation::rotate(gpui::percentage(k))),
             )
             .into_any_element()

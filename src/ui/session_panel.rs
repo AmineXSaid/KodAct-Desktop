@@ -224,6 +224,11 @@ fn card(
                 .text_size(t.text.body_sm)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.colors.text_strong)
+                .child(super::button::disclosure(
+                    !folded,
+                    t.size.chevron,
+                    t.colors.text_subtle,
+                ))
                 .child(icon(glyph, t.size.icon_sm, t.colors.text_muted))
                 .child(div().flex_none().whitespace_nowrap().child(name))
                 // Folded, the card still says its gist at the end; open,
@@ -243,7 +248,6 @@ fn card(
                         .child(g)
                 }))
                 .children(trail)
-                .child(super::button::disclosure(!folded, t.size.icon_xs, t.colors.text_subtle))
                 .on_click(move |_, _, cx| {
                     st.update(cx, |s, cx| s.set_session_card_folded(name, !folded, cx))
                 }),

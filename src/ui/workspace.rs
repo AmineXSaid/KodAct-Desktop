@@ -334,8 +334,12 @@ impl Workspace {
     /// it the keyboard, or hide it and hand the keyboard back.
     /// A key came within 700ms of another typed one: a word is being typed.
     fn typing(&self) -> bool {
-        self.typed_at
-            .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(700))
+        self.typed_at.is_some_and(|t| {
+            t.elapsed()
+                < std::time::Duration::from_millis(
+                    crate::theme::MotionTokens::default().double_click_ms,
+                )
+        })
     }
 
     fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -3082,7 +3086,7 @@ pub fn switcher_menu(
             .rounded(t.radius.button)
             .cursor_pointer()
             .when(current, |d| d.bg(t.extra.selected))
-            .hover(move |st| st.bg(hover))
+            .when(!current, |d| d.hover(move |st| st.bg(hover)))
     };
     let label = |text: &'static str| {
         div()

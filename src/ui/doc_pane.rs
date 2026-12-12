@@ -431,7 +431,7 @@ pub fn render(
                     .px(t.space.sm)
                     .h(px(22.))
                     .rounded(t.radius.pill)
-                    .bg(t.extra.accent_soft)
+                    .bg(t.extra.inset)
                     .text_size(t.text.caption)
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.colors.text)
@@ -439,10 +439,10 @@ pub fn render(
                         div()
                             .size(px(6.))
                             .rounded(t.radius.pill)
-                            .bg(t.extra.accent)
+                            .bg(t.colors.primary)
                             .with_animation(
                                 "doc-live-dot",
-                                Animation::new(Duration::from_millis(1200)).repeat(),
+                                Animation::new(Duration::from_millis(t.motion.doc_pulse_ms)).repeat(),
                                 |d, k| d.opacity(0.35 + 0.65 * (k * std::f32::consts::PI).sin()),
                             ),
                     )
@@ -1783,7 +1783,7 @@ fn shape_layer(
     use crate::state::ShapeDrag;
     let k = width / deck.size.0.max(1) as f32;
     let shapes = deck.shapes.get(slide).cloned().unwrap_or_default();
-    let accent = t.extra.accent;
+    let accent = t.colors.primary;
     let (mv, up, bg) = (state.clone(), state.clone(), state.clone());
     let mut layer = div()
         .id(SharedString::from(format!("shapes-{slide}")))
@@ -1859,7 +1859,7 @@ fn shape_layer(
                         .when(!top, |d| d.top(px(-4.)))
                         .when(top, |d| d.bottom(px(-4.)))
                         .rounded(px(2.))
-                        .bg(gpui::white())
+                        .bg(t.extra.handle_fill)
                         .border_1()
                         .border_color(accent)
                         .cursor(if corner == 0 || corner == 3 {
