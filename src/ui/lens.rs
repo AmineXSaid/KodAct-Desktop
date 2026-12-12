@@ -2,7 +2,8 @@
 //! Browser as tabs in the panel's title row. The open view is wider, with its icon,
 //! its name and one readout ("2/6"); the others are icons. Every tab, open
 //! or not, is named in its tooltip with its shortcut. A dot marks agents at work wherever you are.
-//! An ink underline, resting on the row's hairline, slides to the open tab.
+//! A raised pill, the sidebar's selected ground, slides to the open tab. Every
+//! icon is one size, quiet grey until hovered or chosen.
 
 use std::cell::Cell;
 use std::time::Duration;
@@ -17,12 +18,12 @@ use crate::state::{AppState, PanelTab};
 use crate::theme::{ActiveTheme, Theme};
 
 /// The open view's tab and a closed view's square, and the gap.
-const OPEN_W: f32 = 132.;
+const OPEN_W: f32 = 140.;
 const CLOSED_W: f32 = 32.;
 const GAP: f32 = 2.;
+/// Every tab's icon, open or not: one size, so the row reads as one set.
+const TAB_ICON: gpui::Pixels = px(15.);
 const H: f32 = 28.;
-/// The underline's thickness.
-const LINE: f32 = 2.;
 
 pub struct Item {
     pub which: PanelTab,
@@ -84,21 +85,23 @@ impl RenderOnce for Lens {
         } else {
             t.size.pop_in_ms.max(180)
         };
-        // The underline, on the row's hairline: it slides from the last open
-        // view to this one (on the first frame it rests, so it never
-        // arrives from nowhere).
-        let underline = div()
-            .absolute()
-            .bottom_0()
-            .h(px(LINE))
-            .w(px(OPEN_W))
-            .rounded(t.radius.line)
-            .bg(t.colors.primary)
-            .with_animation(
+        // The open tab's ground, raised like a selected row: it slides from
+        // the last open view to this one (on the first frame it rests, so it
+        // never arrives from nowhere).
+        let underline = crate::theme::selected(
+            &t,
+            div()
+                .absolute()
+                .top(px(0.))
+                .h(px(H))
+                .w(px(OPEN_W))
+                .rounded(t.radius.button),
+        )
+        .with_animation(
                 SharedString::from(format!("lens-{from}-{to}")),
                 Animation::new(Duration::from_millis(ms)).with_easing(gpui::ease_out_quint()),
-                move |d, k| d.left(px(x0 + (x1 - x0) * k)),
-            );
+            move |d, k| d.left(px(x0 + (x1 - x0) * k)),
+        );
         let hover = t.colors.hover;
         let edge = t.colors.primary;
         let tabs = self.items.into_iter().enumerate().map(|(i, item)| {
@@ -139,18 +142,18 @@ impl RenderOnce for Lens {
                                 .items_center()
                                 .gap(t.space.sm)
                                 .text_size(t.text.body_sm)
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(t.colors.text_strong)
                                 // Chosen, its icon plays once.
                                 .child(match tab_anim(item.which) {
                                     Some(a) => super::anim_icon::anim_icon(
                                         a,
                                         SharedString::from(format!("lens-anim-{:?}-{from}-{to}", item.which)),
-                                        t.size.icon_sm,
+                                        TAB_ICON,
                                         t.colors.text_strong,
                                         super::anim_icon::Play::Replay { n: 0, first: from != to },
                                     ),
-                                    None => icon(item.icon, t.size.icon_sm, t.colors.text_strong)
+                                    None => icon(item.icon, TAB_ICON, t.colors.text_strong)
                                         .into_any_element(),
                                 })
                                 .child(item.label)
@@ -184,6 +187,12 @@ impl RenderOnce for Lens {
                         )
                     } else {
                         let hkey = format!("lens-hover-{:?}", item.which);
+                        // Grey at rest; full ink while the pointer is on it.
+                        let ink = if super::anim_icon::hovered(&hkey) {
+                            t.colors.text_strong
+                        } else {
+                            t.colors.text_muted
+                        };
                         d.justify_center()
                             .hover(move |s| s.bg(hover))
                             .on_hover(super::anim_icon::track(hkey.clone()))
@@ -192,14 +201,14 @@ impl RenderOnce for Lens {
                                 Some(a) => super::anim_icon::anim_icon(
                                     a,
                                     SharedString::from(hkey.clone()),
-                                    t.size.icon,
-                                    t.colors.text_subtle,
+                                    TAB_ICON,
+                                    ink,
                                     super::anim_icon::Play::Replay {
                                         n: super::anim_icon::hovers(&hkey),
                                         first: false,
                                     },
                                 ),
-                                None => icon(item.icon, t.size.icon, t.colors.text_subtle).into_any_element(),
+                                None => icon(item.icon, TAB_ICON, ink).into_any_element(),
                             })
                             .when(item.live, |d| {
                                 d.child(

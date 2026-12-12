@@ -499,12 +499,12 @@ impl Workspace {
         });
         let s = self.state.read(cx);
         let hover = t.colors.hover;
-        let (tint, ink) = (t.colors.primary_tint, t.colors.primary);
+        let ink = t.colors.text_strong;
         let side = s.doc.is_none().then_some(s.panel).flatten();
         let menu = s.title_menu.map(|(m, _)| m);
         let share_on = menu == Some(TitleMenu::Share);
         let panel_on = s.doc.is_some() || side.is_some();
-        // A pane's button shows it is open: the accent's wash and ink.
+        // A pane's button shows it is open: raised, in full ink.
         let toggle = |id: &'static str, path: &'static str, tip: &'static str, on: bool| {
             div()
                 .id(id)
@@ -523,9 +523,11 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(t.radius.small)
+                .rounded(t.radius.button)
                 .cursor_pointer()
-                .when(on, |d| d.bg(tint))
+                // Open, it is raised like a selected row: neutral, so the
+                // burgundy stays for the brand and the main action.
+                .when(on, |d| crate::theme::selected(&t, d))
                 .when(!on, |d| d.hover(move |st| st.bg(hover)))
                 .on_hover(super::anim_icon::track(id))
                 // Its animated icon: the panel toggle replays as it is clicked
