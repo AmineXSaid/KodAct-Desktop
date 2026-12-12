@@ -27,7 +27,6 @@ pub struct Sidebar {
     /// Parts of the list folded at their head, and long parts opened past
     /// their first five ("project-3", "pinned", "plain").
     folded: std::collections::HashSet<String>,
-    expanded: std::collections::HashSet<String>,
     /// The filter menu, kept while it leaves.
     filter_presence: super::motion::Presence<()>,
     /// Each chat row's place last time, and how often it moved up: a chat
@@ -100,7 +99,6 @@ impl Sidebar {
             renaming: None,
             row_hover: None,
             folded: Default::default(),
-            expanded: Default::default(),
             filter_presence: Default::default(),
             places: Default::default(),
             bumps: Default::default(),
@@ -382,16 +380,22 @@ impl Render for Sidebar {
             };
             let first = !any;
             any = true;
-            let folded = q.is_empty() && self.folded.contains(&gkey);
+            let folded = if project.is_some() {
+                q.is_empty()
+            } else {
+                q.is_empty() && self.folded.contains(&gkey)
+            };
             let waiting = rows.iter().filter(|c| s.status(c) == ChatStatus::NeedsYou).count();
             let working = rows.iter().filter(|c| s.status(c) == ChatStatus::Working).count();
             let name: SharedString = match project {
                 Some(id) => s.project(id).map(|p| p.name.clone()).unwrap_or_default(),
                 None if in_pinned => "Pinned".into(),
-                None => "Chats".into(),
+                None => "Recents".into(),
             };
+            let active_project = project.is_some_and(|id| s.screen == Screen::Project(id));
             let lead = group_lead(&t, project.map(|_| name.as_ref()), in_pinned);
             let gk = gkey.clone();
+            let state_proj = self.state.clone();
             list = list.child(
                 div()
                     .id(SharedString::from(format!("group-{gkey}")))
@@ -403,7 +407,8 @@ impl Render for Sidebar {
                         if rows.len() == 1 { "chat" } else { "chats" },
                         if waiting > 0 { format!(", {waiting} need you") } else { String::new() }
                     )))
-                    .aria_expanded(!folded)
+                    .when(project.is_none(), |d| d.aria_expanded(!folded))
+                    .when(active_project, |d| d.aria_selected(true))
                     .group("group-head")
                     .flex()
                     .items_center()
@@ -413,12 +418,17 @@ impl Render for Sidebar {
                     .px(t.space.sm)
                     .rounded(t.radius.button)
                     .cursor_pointer()
-                    .hover(move |st| st.bg(hover))
+                    .when(active_project, |d| crate::theme::selected(&t, d))
+                    .when(!active_project, |d| d.hover(move |st| st.bg(hover)))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.folded.remove(&gk) {
-                            this.folded.insert(gk.clone());
+                        if let Some(pid) = project {
+                            state_proj.update(cx, |s, cx| s.show_project(pid, cx));
+                        } else {
+                            if !this.folded.remove(&gk) {
+                                this.folded.insert(gk.clone());
+                            }
+                            cx.notify();
                         }
-                        cx.notify();
                     }))
                     .child(lead)
                     .child(
@@ -429,8 +439,16 @@ impl Render for Sidebar {
                             .whitespace_nowrap()
                             .text_ellipsis()
                             .text_size(t.text.body_sm)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(t.colors.text)
+                            .font_weight(if project.is_some() && !active_project {
+                                FontWeight::MEDIUM
+                            } else {
+                                FontWeight::SEMIBOLD
+                            })
+                            .text_color(if project.is_some() && !active_project {
+                                t.colors.text_muted
+                            } else {
+                                t.colors.text
+                            })
                             .child(name),
                     )
                     .when(first, |d| {
@@ -469,24 +487,24 @@ impl Render for Sidebar {
                                 ),
                         )
                     })
-                    .child(
-                        div()
-                            .flex_none()
-                            .when(!folded, |d| {
-                                d.invisible().group_hover("group-head", |st| st.visible())
-                            })
-                            .child(super::button::disclosure(!folded, t.size.icon_xs, t.colors.text_subtle)),
-                    ),
+                    .when(project.is_none(), |d| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .when(!folded, |d| {
+                                    d.invisible().group_hover("group-head", |st| st.visible())
+                                })
+                                .child(super::button::disclosure(
+                                    !folded,
+                                    t.size.icon_xs,
+                                    t.colors.text_subtle,
+                                )),
+                        )
+                    }),
             );
             if folded {
                 continue;
             }
-            // A long part shows its first five; the rest behind "N more".
-            let total = rows.len();
-            let open_all = !q.is_empty() || self.expanded.contains(&gkey);
-            const SHOWN: usize = 5;
-            let hidden = if open_all { 0 } else { total.saturating_sub(SHOWN) };
-            rows.truncate(total - hidden);
             let nested = project.is_some();
             for p in projects_here {
                 let (state, id) = (self.state.clone(), p.id);
@@ -822,37 +840,6 @@ impl Render for Sidebar {
                     row.into_any_element()
                 });
                 list = list.children(agent_rows(s, c, status, &t));
-            }
-            if total > SHOWN && q.is_empty() {
-                let gk = gkey.clone();
-                list = list.child(
-                    div()
-                        .id(SharedString::from(format!("group-more-{gkey}")))
-                        .map(|d| super::button::reachable(d, &t))
-                        .role(gpui::accesskit::Role::Button)
-                        .aria_label(SharedString::from(if hidden > 0 {
-                            format!("Show {hidden} more")
-                        } else {
-                            "Show less".to_string()
-                        }))
-                        .flex()
-                        .items_center()
-                        .h(t.size.row)
-                        .px(t.space.md)
-                        .when(nested, |d| d.ml(t.space.md))
-                        .rounded(t.radius.button)
-                        .cursor_pointer()
-                        .text_size(t.text.caption)
-                        .text_color(t.colors.text_subtle)
-                        .hover(move |st| st.bg(hover))
-                        .child(if hidden > 0 { format!("Show {hidden} more") } else { "Show less".to_string() })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if !this.expanded.remove(&gk) {
-                                this.expanded.insert(gk.clone());
-                            }
-                            cx.notify();
-                        })),
-                );
             }
         }
         if !any {

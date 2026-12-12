@@ -154,23 +154,22 @@ impl Look {
         // `#edeae6` at night), as are all other buttons and work in progress.
         if dark {
             t(
-                // Black night: a near-black chat with the faintest warmth
-                // of the burgundy, the sidebar a clear step above it. The
-                // sidebar #221a1d, the chat #0d090a, cards and the composer
-                // #181214, the title bar and the side panel #120d0e.
-                0x221a1d, 0x0d090a, 0x181214, 0x070506, 0xe0889f, 0xffffff, 0x3a1a24, 0xedeae6,
+                // T3 Code desktop dark: true black (#000000) canvas/sidebar/chrome/panel,
+                // #111111 cards/surfaces, with KodAct burgundy accent.
+                0x000000, 0x000000, 0x111111, 0x000000, 0xe0889f, 0xffffff, 0x3a1a24, 0xedeae6,
                 0xffffff, 0xe0889f,
             )
-            .with_chrome(0x120d0e)
-            .with_panel(0x120d0e)
+            .with_chrome(0x000000)
+            .with_panel(0x000000)
         } else {
             t(
-                // Blush paper: the same ladder as the greys, warmed with a
-                // trace of the burgundy. Cards stay white.
-                0xf9ecf0, 0xfef6f8, 0xffffff, 0xf8eef1, 0x7a1f3d, 0xffffff, 0xf3dde3, 0x1a1816,
+                // T3 Code desktop light: #fafafa sidebar, #fcfcfc canvas/chrome/panel,
+                // #ffffff cards/surfaces, with KodAct burgundy accent.
+                0xfafafa, 0xfcfcfc, 0xffffff, 0xf4f4f5, 0x7a1f3d, 0xffffff, 0xf3dde3, 0x1a1816,
                 0x4a4541, 0x7a1f3d,
             )
-            .with_chrome(0xf3e5e9)
+            .with_chrome(0xfcfcfc)
+            .with_panel(0xfcfcfc)
         }
     }
 }
@@ -319,7 +318,7 @@ impl Theme {
         (self.extra.chrome, self.extra.pane, self.colors.sidebar) =
             (c(k.chrome), c(k.canvas), c(k.canvas));
         (self.extra.stage, self.colors.canvas) = (c(k.stage), c(k.stage));
-        self.extra.selected = c(if self.is_dark { 0x362a2e } else { 0xffffff });
+        self.extra.selected = c(if self.is_dark { 0x111111 } else { 0xffffff });
         self.colors.surface = c(k.card);
         // The side panel: its own ground at night (a quiet step above the
         // chat), the sidebar's by day.
@@ -365,19 +364,16 @@ impl Theme {
         Self::base(
             false,
             Colors {
-                // Neutral greys by day (after Postman's): the sidebar a step
-                // under the session, white cards on it.
-                canvas: rgb(0xfef6f8).into(),
+                // T3 Code light: #fcfcfc canvas (zinc-25), #ffffff surface, #fafafa sidebar (zinc-50).
+                canvas: rgb(0xfcfcfc).into(),
                 surface: rgb(0xffffff).into(),
-                sidebar: rgb(0xf9ecf0).into(),
-                // One charcoal ink carries the type; plain greys for what is
-                // secondary.
-                // Four inks (Signal): names, body, secondary, quiet.
-                text: rgb(0x2a2a2c).into(),
-                text_strong: rgb(0x121213).into(),
-                text_body: rgb(0x2a2a2c).into(),
-                text_muted: rgb(0x5e5e64).into(),
-                text_subtle: rgb(0x8a8a90).into(),
+                sidebar: rgb(0xfafafa).into(),
+                // T3 Code light text: #18181b primary (zinc-900), #71717b muted (zinc-500).
+                text: rgb(0x18181b).into(),
+                text_strong: rgb(0x18181b).into(),
+                text_body: rgb(0x18181b).into(),
+                text_muted: rgb(0x696972).into(),
+                text_subtle: rgb(0x71717b).into(),
                 border: ink(0.075),
                 hover: ink(0.035),
                 // Links, focus and selected text: ink, underlined for links.
@@ -394,24 +390,23 @@ impl Theme {
         )
     }
 
-    /// The same room at night, near black: the sidebar, title bar and side
-    /// panel deepest, the session a step up, cards a step above that.
+    /// T3 Code desktop dark: true black (#000000) canvas/sidebar, #111111 surface,
+    /// #f5f5f5 text (neutral-100), #a1a1a1 muted (neutral-400).
     pub fn dark() -> Self {
         Self::base(
             true,
             Colors {
-                canvas: rgb(0x0d090a).into(),
-                surface: rgb(0x181214).into(),
-                sidebar: rgb(0x221a1d).into(),
-                // Orca's inks: a cool white, a cool grey, a quiet one.
-                text: rgb(0xe4e7ee).into(),
-                text_strong: rgb(0xe9edf8).into(),
-                // Orca's replies read in a soft grey, not near-white.
-                text_body: rgb(0xc8c8c8).into(),
-                text_muted: rgb(0xa0a8b7).into(),
-                text_subtle: rgb(0x8f9195).into(),
-                // The mock's 6.5% (spec `line`).
-                border: hsla(0., 0., 1., 0.065),
+                canvas: rgb(0x000000).into(),
+                surface: rgb(0x111111).into(),
+                sidebar: rgb(0x000000).into(),
+                // T3 Code dark text: #f5f5f5 primary (neutral-100), #a1a1a1 muted (neutral-400).
+                text: rgb(0xf5f5f5).into(),
+                text_strong: rgb(0xf5f5f5).into(),
+                text_body: rgb(0xf5f5f5).into(),
+                text_muted: rgb(0xa1a1a1).into(),
+                text_subtle: rgb(0xa1a1a1).into(),
+                // The mock's 8% (spec `line`).
+                border: hsla(0., 0., 1., 0.08),
                 hover: hsla(0., 0., 1., 0.035),
                 primary: rgb(0xedeae6).into(),
                 primary_hover: rgb(0xffffff).into(),
@@ -840,14 +835,11 @@ impl ExtraColors {
                 diff_add: exact(159, 211, 154, 0.09),
                 diff_del: exact(240, 146, 138, 0.09),
                 scrim: ink(0.60),
-                selected: rgb(0x181214).into(),
-                // Black night, the reading ground the darkest: the title bar
-                // and side panel #120d0e, the sidebar #221a1d, the chat
-                // #0d090a (`Look::tint` sets them; these are its night).
-                chrome: rgb(0x120d0e).into(),
-                pane: rgb(0x221a1d).into(),
-                stage: rgb(0x0d090a).into(),
-                panel: rgb(0x120d0e).into(),
+                selected: rgb(0x111111).into(),
+                chrome: rgb(0x000000).into(),
+                pane: rgb(0x000000).into(),
+                stage: rgb(0x000000).into(),
+                panel: rgb(0x000000).into(),
                 // The filled action is paper on ink, as ink on paper in light.
                 // The filled action is the burgundy, lifted for the night,
                 // under a dark label.
@@ -867,8 +859,8 @@ impl ExtraColors {
                 mark_heat: rgb(0xe0889f).into(),
                 mark_heat_ember: rgb(0x7a1f3d).into(),
                 mark_heat_iron: rgb(0x2a0d17).into(),
-                border_strong: rgb(0x4b3b40).into(),
-                sunk: rgb(0x070506).into(),
+                border_strong: rgb(0x2a2a2a).into(),
+                sunk: rgb(0x000000).into(),
                 toggle_on: rgb(0xedeae6).into(),
                 live: rgb(0xb0b0b0).into(),
                 ember: rgb(0xe9a35c).into(),
@@ -878,17 +870,17 @@ impl ExtraColors {
                 agent: None,
                 memory: rgb(0xe5c77a).into(),
                 memory_tint: rgb(0x332b19).into(),
-                code_inline_fg: rgb(0xc8c8c8).into(),
+                code_inline_fg: rgb(0xf5f5f5).into(),
                 // A white lift, so the pill rises off the session, a card
                 // or a callout alike and takes none of their colour.
                 code_inline_bg: exact(255, 255, 255, 0.06),
                 code_inline_edge: exact(255, 255, 255, 0.10),
                 wash: 0.09,
-                table_head: rgb(0x1e1618).into(),
-                composer_bg: rgb(0x181214).into(),
-                composer_edge: rgb(0x2d2225).into(),
+                table_head: rgb(0x1d1d1d).into(),
+                composer_bg: rgb(0x111111).into(),
+                composer_edge: rgb(0x191919).into(),
                 reply_link: rgb(0xeb9cb0).into(),
-                user_bubble: rgb(0x1e1618).into(),
+                user_bubble: rgb(0x1d1d1d).into(),
                 thought: rgb(0x7cc0f5).into(),
                 nudge: rgb(0xffc85a).into(),
                 waits: rgb(0x5cd0c0).into(),
@@ -902,7 +894,7 @@ impl ExtraColors {
                 ctx_mcp: rgb(0x5f7fa3).into(),
                 press: exact(255, 255, 255, 0.06),
                 line3: exact(255, 255, 255, 0.18),
-                perm_bar: rgb(0x120d0e).into(),
+                perm_bar: rgb(0x000000).into(),
                 ping_start: exact(224, 136, 159, 0.55),
                 composer_running: exact(237, 179, 120, 0.421),
                 on_fill: rgb(0xffffff).into(),
@@ -948,12 +940,10 @@ impl ExtraColors {
                 diff_del: exact(168, 50, 42, 0.09),
                 scrim: ink(0.38), // the dialog stands clear of the chat
                 selected: rgb(0xffffff).into(),
-                // Paper (Signal): the title bar the deepest grey, the sidebar
-                // and side panel a step up, the session lighter, white cards.
-                chrome: rgb(0xf3e5e9).into(),
-                pane: rgb(0xf9ecf0).into(),
-                stage: rgb(0xfef6f8).into(),
-                panel: rgb(0xf9ecf0).into(),
+                chrome: rgb(0xfcfcfc).into(),
+                pane: rgb(0xfafafa).into(),
+                stage: rgb(0xfcfcfc).into(),
+                panel: rgb(0xfcfcfc).into(),
                 // The filled action is the burgundy pill.
                 fill: rgb(0x7a1f3d).into(),
                 fill_hover: rgb(0x641830).into(),
@@ -971,8 +961,8 @@ impl ExtraColors {
                 mark_heat: rgb(0xe0889f).into(),
                 mark_heat_ember: rgb(0x7a1f3d).into(),
                 mark_heat_iron: rgb(0x2a0d17).into(),
-                border_strong: rgb(0xe0cfd4).into(),
-                sunk: rgb(0xf8eef1).into(),
+                border_strong: rgb(0xd4d4d8).into(),
+                sunk: rgb(0xf4f4f5).into(),
                 toggle_on: rgb(0x1a1816).into(),
                 live: rgb(0x616161).into(),
                 ember: rgb(0xa85a12).into(),
@@ -985,7 +975,7 @@ impl ExtraColors {
                 // Day memory leans to olive-gold, clear of the warning amber.
                 memory: rgb(0x6f5b1c).into(),
                 memory_tint: rgb(0xf6ecd2).into(),
-                code_inline_fg: rgb(0x2a2a2c).into(),
+                code_inline_fg: rgb(0x18181b).into(),
                 code_inline_bg: exact(0, 0, 0, 0.045),
                 code_inline_edge: exact(0, 0, 0, 0.08),
                 wash: 0.09,
@@ -993,7 +983,7 @@ impl ExtraColors {
                 composer_bg: rgb(0xffffff).into(),
                 composer_edge: ink(0.12),
                 reply_link: rgb(0x7a1f3d).into(),
-                user_bubble: rgb(0xffffff).into(),
+                user_bubble: rgb(0xececee).into(),
                 thought: rgb(0x2f7cc0).into(),
                 nudge: rgb(0x9a6400).into(),
                 waits: rgb(0x0b7569).into(),
@@ -1007,7 +997,7 @@ impl ExtraColors {
                 ctx_mcp: rgb(0x4f6f94).into(),
                 press: exact(0, 0, 0, 0.06),
                 line3: exact(0, 0, 0, 0.20),
-                perm_bar: rgb(0xfef7f9).into(),
+                perm_bar: rgb(0xfcfcfc).into(),
                 ping_start: exact(122, 31, 61, 0.55),
                 composer_running: exact(137, 74, 15, 0.428),
                 on_fill: rgb(0xffffff).into(),
@@ -1713,8 +1703,8 @@ mod signal_spec {
     #[test]
     fn surfaces_inks_and_signal_are_the_specs() {
         for (dark, want) in [
-            (true, [0x120d0e, 0x221a1d, 0x0d090a, 0x181214, 0x362a2e, 0x070506, 0xe9edf8, 0xe4e7ee, 0xa0a8b7, 0x8f9195, 0xe0889f, 0xa8324f, 0xfff7ef, 0x9fd39a, 0xff8a7a]),
-            (false, [0xf3e5e9, 0xf9ecf0, 0xfef6f8, 0xffffff, 0xffffff, 0xf8eef1, 0x121213, 0x2a2a2c, 0x5e5e64, 0x8a8a90, 0x7a1f3d, 0x7a1f3d, 0xf08a1c, 0x2f6b2b, 0xb82a1a]),
+            (true, [0x000000, 0x000000, 0x000000, 0x111111, 0x111111, 0x000000, 0xf5f5f5, 0xf5f5f5, 0xa1a1a1, 0xa1a1a1, 0xe0889f, 0xa8324f, 0xfff7ef, 0x9fd39a, 0xff8a7a]),
+            (false, [0xfcfcfc, 0xfafafa, 0xfcfcfc, 0xffffff, 0xffffff, 0xf4f4f5, 0x18181b, 0x18181b, 0x696972, 0x71717b, 0x7a1f3d, 0x7a1f3d, 0xf08a1c, 0x2f6b2b, 0xb82a1a]),
         ] {
             let t = Theme::of(Look::Calm, dark);
             let (c, e) = (&t.colors, &t.extra);
@@ -1741,7 +1731,7 @@ mod signal_spec {
             assert_eq!(rgba8(e.diff_del), if dark { (240, 146, 138, 90) } else { (168, 50, 42, 90) });
             assert_eq!(e.code_inline_fg, t.colors.text_body, "inline code takes the body's ink");
             assert_eq!(e.code_inline_bg.s, 0., "inline code's pill is neutral");
-            assert_eq!(solid(e.perm_bar), if dark { 0x120d0e } else { 0xfef7f9 });
+            assert_eq!(solid(e.perm_bar), if dark { 0x000000 } else { 0xfcfcfc });
             assert_eq!(rgba8(t.waiting_edge()), if dark { (224, 136, 159, 450) } else { (122, 31, 61, 450) });
             assert_eq!(rgba8(e.composer_running), if dark { (237, 179, 120, 421) } else { (137, 74, 15, 428) });
             assert_eq!(
@@ -1776,7 +1766,7 @@ mod signal_spec {
         // the user chose the spec's (the floors now allow them).
         let d = Theme::of(Look::Calm, true);
         let l = Theme::of(Look::Calm, false);
-        assert_eq!(alpha(d.colors.border), 0.065);
+        assert_eq!(alpha(d.colors.border), 0.08);
         assert_eq!(alpha(l.colors.border), 0.075);
         assert_eq!(solid(l.extra.ember), 0xa85a12);
         assert_eq!(solid(d.extra.ember), 0xe9a35c);

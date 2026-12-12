@@ -83,19 +83,19 @@ The cream stack: the title bar and the sidebar share the canvas, the session ste
 
 | Token | Light | L | Dark | L | Role |
 |---|---|---|---|---|---|
-| `chrome` | `#f3e5e9` | 0.934 | `#120d0e` | 0.166 | the title bar |
-| `pane` | `#f9ecf0` | 0.954 | `#221a1d` | 0.229 | the sidebar |
-| `stage` | `#fef6f8` | 0.980 | `#0d090a` | 0.146 | the session: chat, welcome, Rules, Projects |
-| `surface` | `#ffffff` | 1.000 | `#181214` | 0.191 | cards, the composer, popovers |
-| `panel` | `#f9ecf0` | 0.954 | `#120d0e` | 0.166 | every right-side surface: side bar, Session column, file view |
-| `selected` | `#ffffff` | 1.000 | `#181214` | 0.191 | the selected sidebar row |
+| `chrome` | `#fcfcfc` | 0.991 | `#000000` | 0.000 | the title bar |
+| `pane` | `#fafafa` | 0.985 | `#000000` | 0.000 | the sidebar |
+| `stage` | `#fcfcfc` | 0.991 | `#000000` | 0.000 | the session: chat, welcome, Rules, Projects |
+| `surface` | `#ffffff` | 1.000 | `#111111` | 0.178 | cards, the composer, popovers |
+| `panel` | `#fcfcfc` | 0.991 | `#000000` | 0.000 | every right-side surface: side bar, Session column, file view |
+| `selected` | `#ffffff` | 1.000 | `#111111` | 0.178 | the selected sidebar row |
 
 ### Theme
 One look, Calmly smooth, in light and dark (`window.json` keeps the mode). Every face is Anthropic Sans: Text for every word (interface, replies, code, the terminal, diagrams), Display for the large lines (`fonts.rs`). It passes `palette_check.rs` in both modes.
 
 | | Light | Dark |
 |---|---|---|
-| Canvas / session / accent | `#f9ecf0` / `#fef6f8` / `#7a1f3d` | `#221a1d` / `#0d090a` / `#e0889f` |
+| Canvas / session / accent | `#fafafa` / `#fcfcfc` / `#7a1f3d` | `#000000` / `#000000` / `#e0889f` |
 
 Faces (UI / display / code / replies): Inter / Inter / JetBrains Mono / Inter. Corners button · card · field · composer · pressed: 8 · 12 · 12 · 16 · 8. Row · title bar · chat: 30 · 40 · 15.
 
@@ -126,33 +126,33 @@ Contrast is the WCAG ratio of text on `stage`, of a colour on `surface`, or of w
 
 | Token | Light | Contrast | Dark | Contrast | Role |
 |---|---|---|---|---|---|
-| `text_strong` | `#121213` | 17.6:1 | `#e9edf8` | 16.9:1 | headings, names |
-| `text` | `#2a2a2c` | 13.5:1 | `#e4e7ee` | 16.0:1 | body text |
-| `text_body` | `#2a2a2c` | 13.5:1 | `#c8c8c8` | 11.8:1 | secondary prose |
-| `text_muted` | `#5e5e64` | 6.1:1 | `#a0a8b7` | 8.3:1 | labels, captions, icons |
-| `text_subtle` | `#8a8a90` | 3.2:1 | `#8f9195` | 6.3:1 | placeholders and disabled only |
-| `border` | `#000000 @ 7.5%` | 1.2:1 | `#ffffff @ 6.5%` | 1.1:1 | hairlines |
-| `border_strong` | `#e0cfd4` | 1.5:1 | `#4b3b40` | 1.8:1 | outlined buttons, a switch at rest |
-| `primary` | `#1a1816` | 17.7:1 | `#edeae6` | 15.4:1 | links, selected text, the focus edge |
-| `accent` | `#7a1f3d` | 10.0:1 | `#e0889f` | 7.2:1 | the mark, accent dots and lines (lifted at night) |
+| `text_strong` | `#18181b` | 17.3:1 | `#f5f5f5` | 19.3:1 | headings, names |
+| `text` | `#18181b` | 17.3:1 | `#f5f5f5` | 19.3:1 | body text |
+| `text_body` | `#18181b` | 17.3:1 | `#f5f5f5` | 19.3:1 | secondary prose |
+| `text_muted` | `#696972` | 5.3:1 | `#a1a1a1` | 8.1:1 | labels, captions, icons |
+| `text_subtle` | `#71717b` | 4.7:1 | `#a1a1a1` | 8.1:1 | placeholders and disabled only |
+| `border` | `#000000 @ 7.5%` | 1.2:1 | `#ffffff @ 8.0%` | 1.1:1 | hairlines |
+| `border_strong` | `#d4d4d8` | 1.5:1 | `#2a2a2a` | 1.3:1 | outlined buttons, a switch at rest |
+| `primary` | `#1a1816` | 17.7:1 | `#edeae6` | 15.7:1 | links, selected text, the focus edge |
+| `accent` | `#7a1f3d` | 10.0:1 | `#e0889f` | 7.4:1 | the mark, accent dots and lines (lifted at night) |
 | `accent_fill` | `#7a1f3d` | 10.0:1 | `#a8324f` | 6.5:1 | send, Save, the new-chat mark: the burgundy as a fill (deeper at night, white label) |
 | `fill` | `#7a1f3d` | 10.0:1 | `#a8324f` | 6.5:1 | filled buttons: ink on paper, paper on charcoal |
-| `toggle_on` | `#1a1816` | 17.7:1 | `#edeae6` | 15.4:1 | a switch that is on |
-| `mark_top` | `#7a1f3d` | 9.4:1 | `#e0889f` | 7.7:1 | KodAct's mark, both strokes (`ui/kodact_mark.rs`) |
+| `toggle_on` | `#1a1816` | 17.7:1 | `#edeae6` | 15.7:1 | a switch that is on |
+| `mark_top` | `#7a1f3d` | 9.8:1 | `#e0889f` | 8.2:1 | KodAct's mark, both strokes (`ui/kodact_mark.rs`) |
 | `page_ink` | `#7a1f3d` | 10.0:1 | `#7a1f3d` | 10.0:1 | marks drawn on a design page, on their halo (`ui/design_marks.rs`) |
-| `mark_heat_white` | `#fff6f8` | 1.0:1 | `#fff6f8` | 18.7:1 | the mark at its brightest as it arrives (onboarding); never at rest |
-| `mark_heat` | `#e0889f` | 2.4:1 | `#e0889f` | 7.7:1 | the mark's bright signal as it settles, and a push's flare |
-| `mark_heat_ember` | `#7a1f3d` | 9.4:1 | `#7a1f3d` | 2.0:1 | the mark's deep burgundy as it settles |
-| `mark_heat_iron` | `#2a0d17` | 16.9:1 | `#2a0d17` | 1.1:1 | the mark near dark, last before its own colour |
+| `mark_heat_white` | `#fff6f8` | 1.0:1 | `#fff6f8` | 19.8:1 | the mark at its brightest as it arrives (onboarding); never at rest |
+| `mark_heat` | `#e0889f` | 2.5:1 | `#e0889f` | 8.2:1 | the mark's bright signal as it settles, and a push's flare |
+| `mark_heat_ember` | `#7a1f3d` | 9.8:1 | `#7a1f3d` | 2.1:1 | the mark's deep burgundy as it settles |
+| `mark_heat_iron` | `#2a0d17` | 17.5:1 | `#2a0d17` | 1.2:1 | the mark near dark, last before its own colour |
 | `fill_danger` | `#b82a1a` | 6.2:1 | `#ff8a7a` | 8.6:1 | destructive confirms |
-| `success` | `#2f6b2b` | 6.4:1 | `#9fd39a` | 10.8:1 | done, passed |
-| `danger` | `#b82a1a` | 6.2:1 | `#ff8a7a` | 8.1:1 | failed, errors |
-| `warning` | `#8a5600` | 6.2:1 | `#ffc85a` | 12.0:1 | needs you |
+| `success` | `#2f6b2b` | 6.4:1 | `#9fd39a` | 11.0:1 | done, passed |
+| `danger` | `#b82a1a` | 6.2:1 | `#ff8a7a` | 8.2:1 | failed, errors |
+| `warning` | `#8a5600` | 6.2:1 | `#ffc85a` | 12.3:1 | needs you |
 | `memory` | `#6f5b1c` | 5.6:1 | `#e5c77a` | 8.5:1 | memory and rules, on its tint |
-| `skill` | `#5a44c0` | 6.9:1 | `#b4a2ff` | 8.4:1 | a skill named in the composer, bold |
-| `mode_auto` | `#6247c7` | 6.5:1 | `#a08cf2` | 6.6:1 | Auto mode |
-| `mode_plan` | `#1f75cb` | 4.7:1 | `#428fdc` | 5.5:1 | Plan mode |
-| `mode_bypass` | `#a32c12` | 7.2:1 | `#ec5941` | 5.3:1 | Bypass permissions |
+| `skill` | `#5a44c0` | 6.9:1 | `#b4a2ff` | 8.6:1 | a skill named in the composer, bold |
+| `mode_auto` | `#6247c7` | 6.5:1 | `#a08cf2` | 6.8:1 | Auto mode |
+| `mode_plan` | `#1f75cb` | 4.7:1 | `#428fdc` | 5.6:1 | Plan mode |
+| `mode_bypass` | `#a32c12` | 7.2:1 | `#ec5941` | 5.5:1 | Bypass permissions |
 
 ### Contrast floors
 - Meaningful text: 4.5:1 on every surface and hover wash.

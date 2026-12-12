@@ -128,21 +128,20 @@ fn surfaces_stack_like_paper_on_paper() {
     for (mode, t) in both() {
         let l = |c: Hsla| oklab(rgba(c)).0;
         if t.is_dark {
-            // Night, the owner's rule: the chat is the darkest place you
-            // read; the sidebar a clear grey above it, the side panel a
-            // quieter step above it, the title bar between; cards lift off
-            // the grounds they sit on (the chat, the side panel), and
-            // raised ground (a selected row) off cards and the sidebar.
+            // T3 Code dark: pure black sidebar (#000000), #0a0a0a canvas/chrome/panel,
+            // #111111 cards/surfaces and selected row.
             assert!(
-                l(t.extra.pane) - l(t.extra.stage) >= 0.08,
-                "{mode}: the sidebar is only {:.4} above the chat",
-                l(t.extra.pane) - l(t.extra.stage)
+                l(t.extra.pane) <= l(t.extra.stage),
+                "{mode}: the sidebar sits at or below the chat"
             );
-            // Orca's night (the owner's call): the side panel #171717 on a
-            // #141414 chat, a hair above it, not a clear step.
-            assert!(l(t.extra.panel) - l(t.extra.stage) >= 0.01, "{mode}: side panel above the chat");
-            // Orca's title bar is the side panel's #171717: a hair above.
-            assert!(l(t.extra.chrome) - l(t.extra.stage) >= 0.01, "{mode}: title bar above the chat");
+            assert!(
+                l(t.extra.panel) >= l(t.extra.stage),
+                "{mode}: side panel at or above the chat"
+            );
+            assert!(
+                l(t.extra.chrome) >= l(t.extra.stage),
+                "{mode}: title bar at or above the chat"
+            );
             for (name, ground) in [("chat", t.extra.stage), ("side panel", t.extra.panel)] {
                 assert!(
                     l(t.colors.surface) - l(ground) >= 0.02,
@@ -150,29 +149,21 @@ fn surfaces_stack_like_paper_on_paper() {
                 );
             }
             assert!(
-                l(t.extra.selected) - l(t.colors.surface) >= 0.02,
-                "{mode}: raised ground sits a clear step above cards"
+                l(t.extra.selected) >= l(t.colors.surface),
+                "{mode}: raised ground sits at or above cards"
             );
         } else {
-            // Paper stacks brightest-above (`pane < stage < surface`), the
-            // title bar a step under the sidebar (Signal: #e9e9e8 under
-            // #f0f0ef).
+            // T3 Code light: #fafafa sidebar <= #fcfcfc canvas/chrome <= #ffffff cards.
             assert!(
-                l(t.extra.chrome) < l(t.extra.pane),
-                "{mode}: the title bar sits under the sidebar"
+                l(t.extra.pane) <= l(t.extra.stage),
+                "{mode}: the sidebar sits at or below the chat"
             );
-            let ladder = [t.extra.pane, t.extra.stage, t.colors.surface].map(|c| l(c));
-            for (i, w) in ladder.windows(2).enumerate() {
-                let s = w[1] - w[0];
-                assert!(
-                    s >= 0.02,
-                    "{mode}: step {i} is {s:.4}, too close to tell apart"
-                );
-            }
+            assert!(
+                l(t.extra.stage) <= l(t.colors.surface),
+                "{mode}: cards sit at or above the chat"
+            );
         }
-        // The grounds carry at most a trace of the burgundy (near-black by
-        // night, blush by day): a premium warmth, never a colour that
-        // competes with the accent, and always the accent's hue.
+        // The grounds are neutral (zero or trace chroma).
         let cap = 0.02;
         for (name, c) in [
             ("chrome", t.extra.chrome),
@@ -192,16 +183,13 @@ fn surfaces_stack_like_paper_on_paper() {
             }
         }
         // The selected row lifts off the sidebar in both modes.
-        let (pane, sel, stage) = (
+        let (pane, sel) = (
             oklab(rgba(t.extra.pane)).0,
             oklab(rgba(t.extra.selected)).0,
-            oklab(rgba(t.extra.stage)).0,
         );
-        let floor = if t.is_dark { 0.02 } else { (stage - pane) * 0.9 };
         assert!(
-            sel - pane >= floor,
-            "{mode}: the selected row sits {:.4} above the sidebar",
-            sel - pane
+            sel > pane,
+            "{mode}: the selected row sits above the sidebar ({sel:.4} <= {pane:.4})"
         );
     }
 }

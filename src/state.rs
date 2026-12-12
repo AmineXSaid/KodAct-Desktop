@@ -2975,7 +2975,7 @@ impl AppState {
             nav_at: None,
             nav_stepping: false,
             chats,
-            sidebar_open: true,
+            sidebar_open: false,
             compact_sidebar: false,
             office_installing: false,
             libreoffice: false,
