@@ -229,6 +229,9 @@ impl Render for SheetEditor {
     }
 }
 
+/// The fewest columns the grid shows, data or not.
+const MIN_COLS: usize = 8;
+
 /// A column's width: the workbook's own (Excel counts characters), else
 /// from its longest cell, within reason.
 fn width(sheet: &Sheet, c: usize, edits: &crate::office::CellEdits, selected: usize) -> f32 {
@@ -256,7 +259,15 @@ fn width(sheet: &Sheet, c: usize, edits: &crate::office::CellEdits, selected: us
 fn fill_color(rgb: u32, t: &Theme) -> gpui::Hsla {
     let c: gpui::Hsla = gpui::rgb(rgb).into();
     if t.is_dark {
-        c.opacity(0.28)
+        if c.l > 0.6 {
+            // A pale fill (a band, a rule's pink) is its hue as a faint
+            // wash, the paler the fainter: made grey by a flat opacity it
+            // reads louder than the data.
+            let a = if c.s < 0.05 { 0. } else { ((1. - c.l) * 1.6).clamp(0.12, 0.5) };
+            gpui::hsla(c.h, c.s, 0.5, a)
+        } else {
+            c.opacity(0.28)
+        }
     } else {
         c
     }
@@ -269,6 +280,28 @@ fn font_color(rgb: u32, t: &Theme) -> gpui::Hsla {
     } else {
         c
     }
+}
+
+/// Text that runs on to the right over empty cells, as in Excel: for each
+/// cell of text followed by empty, unfilled cells, its column and how many
+/// it runs over. Numbers never run on (Excel shows ### instead).
+fn overflow_spans(row: &[crate::office::CellText]) -> Vec<(usize, usize)> {
+    let mut out = vec![];
+    let mut c = 0;
+    while c < row.len() {
+        let cell = &row[c];
+        let free = |x: &crate::office::CellText| x.text.is_empty() && x.look.fill.is_none();
+        let n = if cell.text.is_empty() || cell.numeric {
+            0
+        } else {
+            row[c + 1..].iter().take_while(|x| free(x)).count()
+        };
+        if n > 0 {
+            out.push((c, n));
+        }
+        c += n + 1;
+    }
+    out
 }
 
 /// The cells picked: from the anchor to the other end, inclusive.
@@ -335,7 +368,9 @@ pub fn render(
         .unwrap_or(0);
     let base_cols = sheet.rows.first().map_or(0, |r| r.len());
     let row_count = (sheet.rows.len() + extra_rows).max(max_edit_r);
-    let col_count = (base_cols + extra_cols).max(max_edit_c);
+    // At least a screen's worth of columns, as Excel shows past the data:
+    // a narrow sheet's titles have room to run on.
+    let col_count = (base_cols + extra_cols).max(max_edit_c).max(MIN_COLS);
 
     let widths: Vec<f32> = (0..col_count)
         .map(|c| width(sheet, c, edits, selected) * zoom)
@@ -389,13 +424,26 @@ pub fn render(
                 .child((r + 1).to_string()),
         );
         let frozen_edge = sheet.frozen_rows > 0 && r + 1 == sheet.frozen_rows;
+        let values: Vec<crate::office::CellText> = (0..widths.len())
+            .map(|c| {
+                let mut value = row.and_then(|row| row.get(c)).cloned().unwrap_or_default();
+                if let Some(raw) = edits.get(&(selected, r, c)) {
+                    value.text = raw.clone();
+                    value.numeric = raw.trim().parse::<f64>().is_ok_and(f64::is_finite);
+                }
+                value
+            })
+            .collect();
+        let spans = overflow_spans(&values);
+        // Text that runs on over empty cells, as Excel draws it: over the
+        // row, after its cells, so their washes don't hide it.
+        let mut overlays = vec![];
         for (c, w) in widths.iter().enumerate() {
-            let mut value = row.and_then(|row| row.get(c)).cloned().unwrap_or_default();
+            let value = values[c].clone();
             let locally_edited = edits.get(&(selected, r, c)).cloned();
-            if let Some(ref raw) = locally_edited {
-                value.text = raw.clone();
-                value.numeric = raw.trim().parse::<f64>().is_ok_and(f64::is_finite);
-            }
+            // Inside a run of overflowing text: no line between the cells.
+            let open_right = spans.iter().any(|&(from, n)| c >= from && c < from + n);
+            let runs = spans.iter().find(|&&(from, _)| from == c).map(|&(_, n)| n);
             let bold = value.look.bold || (header && r == 0);
             let on = picked(pick, r, c);
             let st = state.clone();
@@ -414,6 +462,7 @@ pub fn render(
                         None => t.colors.text,
                     })
                     .when(frozen_edge, |d| d.border_b_2())
+                    .when(open_right && !on, |d| d.border_r_0())
                     .when_some(was, |d, was| {
                         let tip: SharedString = if was.is_empty() {
                             "New in this version".into()
@@ -428,7 +477,7 @@ pub fn render(
                     .when(on, |d| {
                         d.bg(t.colors.primary_tint).border_color(t.colors.primary)
                     })
-                    .child(value.text)
+                    .when(runs.is_none(), |d| d.child(value.text.clone()))
                     .on_click(move |e, _, cx| {
                         let extend = e.modifiers().shift;
                         let dbl = e.click_count() >= 2;
@@ -441,8 +490,33 @@ pub fn render(
                         })
                     }),
             );
+            if let Some(n) = runs {
+                let left = gutter + widths[..c].iter().sum::<f32>();
+                let span = widths[c..=c + n].iter().sum::<f32>();
+                overlays.push(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(px(left))
+                        .w(px(span))
+                        .h(px(28. * zoom))
+                        .px(px(8. * zoom))
+                        .flex()
+                        .items_center()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .when(bold, |d| d.font_weight(FontWeight::SEMIBOLD))
+                        .when(value.look.italic, |d| d.italic())
+                        .text_color(match value.look.color {
+                            Some(rgb) => font_color(rgb, t),
+                            None if bold => t.colors.text_strong,
+                            None => t.colors.text,
+                        })
+                        .child(value.text),
+                );
+            }
         }
-        grid = grid.child(line_el);
+        grid = grid.child(line_el.relative().children(overlays));
     }
 
     // The sheets, as tabs in the panel's own tokens: the open one on the
@@ -542,4 +616,22 @@ pub fn render(
                 .child(n)
         }))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::office::CellText;
+
+    fn text(s: &str) -> CellText {
+        CellText { text: s.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn text_runs_on_over_empty_cells_and_numbers_do_not() {
+        let filled = CellText { look: crate::xlsx_style::Look { fill: Some(0xffffff), ..Default::default() }, ..Default::default() };
+        let number = CellText { text: "12".into(), numeric: true, ..Default::default() };
+        let row = [text("ECU security campaign"), text(""), text(""), text("x"), number, text(""), text("Note"), filled, text("")];
+        assert_eq!(super::overflow_spans(&row), [(0, 2)]);
+        assert!(super::overflow_spans(&[text("a"), text("b")]).is_empty());
+    }
 }

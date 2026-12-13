@@ -686,7 +686,7 @@ fn exact(r: u8, g: u8, b: u8, a: f32) -> Hsla {
 // means one thing (`palette_check::HUES`, checked by test): crimson KodAct
 // and its primary action, red a fault, amber work under way, gold memory,
 // green a change that landed, teal waiting on you, blue the model's own
-// work, violet skills and Auto mode. Anything else is ink.
+// work, violet skills, Auto mode and the workbook cards. Anything else is ink.
 #[derive(Clone, Copy)]
 pub struct ExtraColors {
     pub inset: Hsla,   // a quiet well inside a card: code blocks, terminal output
@@ -796,6 +796,13 @@ pub struct ExtraColors {
     pub mode_bypass: Hsla, // Bypass permissions
     // A skill named in the composer (`/code-review`): bold, in its own colour.
     pub skill: Hsla,
+    // A workbook KodAct made, as a card in its reply: a soft violet wash and
+    // edge, its mark white on a violet tile (as Claude's desktop app shows the
+    // files it makes).
+    pub file_card_bg: Hsla,
+    pub file_card_edge: Hsla,
+    pub file_mark_bg: Hsla,
+    pub file_mark_fg: Hsla,
     /// The Context card's swatches for built-in tools and MCP tools: one
     /// blue, two weights, so both read as tools and apart. Messages take the
     /// body ink, the system prompt the quiet ink, skills `skill` and memory
@@ -912,6 +919,10 @@ impl ExtraColors {
                 mode_plan: rgb(0x428fdc).into(),
                 mode_bypass: rgb(0xec5941).into(),
                 skill: rgb(0xb4a2ff).into(),
+                file_card_bg: rgb(0x1a1527).into(),
+                file_card_edge: rgb(0x3a2f63).into(),
+                file_mark_bg: rgb(0x6d52d9).into(),
+                file_mark_fg: rgb(0xffffff).into(),
                 ctx_tools: rgb(0x8ab0d6).into(),
                 ctx_mcp: rgb(0x5f7fa3).into(),
                 press: exact(255, 255, 255, 0.06),
@@ -1020,6 +1031,10 @@ impl ExtraColors {
                 mode_plan: rgb(0x1f75cb).into(),
                 mode_bypass: rgb(0xa32c12).into(),
                 skill: rgb(0x5a44c0).into(),
+                file_card_bg: rgb(0xf6f3ff).into(),
+                file_card_edge: rgb(0xddd3fb).into(),
+                file_mark_bg: rgb(0x6a4fd0).into(),
+                file_mark_fg: rgb(0xffffff).into(),
                 ctx_tools: rgb(0x8ab0d6).into(),
                 ctx_mcp: rgb(0x4f6f94).into(),
                 press: exact(0, 0, 0, 0.06),

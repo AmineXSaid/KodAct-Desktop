@@ -34,6 +34,9 @@ pub struct SheetLook {
     /// Charts drawn on the sheet. The grid can't draw them, so it says they
     /// are there rather than show a sheet that looks empty.
     pub charts: usize,
+    /// Its Excel Tables and conditional formats (`xlsx_rules.rs`).
+    pub tables: Vec<crate::xlsx_rules::Table>,
+    pub rules: Vec<crate::xlsx_rules::Rule>,
 }
 
 /// Every sheet's looks, by sheet name. Empty for a file that is not an
@@ -48,9 +51,9 @@ pub fn read(bytes: &[u8]) -> HashMap<String, SheetLook> {
         std::io::Read::read_to_string(&mut f, &mut s).ok()?;
         Some(s)
     };
-    let styles = text("xl/styles.xml")
-        .map(|x| styles(&x))
-        .unwrap_or_default();
+    let styles_xml = text("xl/styles.xml").unwrap_or_default();
+    let dxfs = crate::xlsx_rules::dxfs(&styles_xml);
+    let styles = styles(&styles_xml);
     let Some(book) = text("xl/workbook.xml") else {
         return HashMap::new();
     };
@@ -71,7 +74,15 @@ pub fn read(bytes: &[u8]) -> HashMap<String, SheetLook> {
             // Its drawings, through the sheet's own relationships.
             let (dir, file) = path.rsplit_once('/').unwrap_or(("", path.as_str()));
             let sheet_rels = text(&format!("{dir}/_rels/{file}.rels")).unwrap_or_default();
-            look.charts = relationships(&sheet_rels)
+            look.rules = crate::xlsx_rules::rules(&xml, &dxfs);
+            let parts = relationships(&sheet_rels);
+            look.tables = parts
+                .values()
+                .filter(|t| t.contains("tables/"))
+                .filter_map(|t| text(&resolve(dir, t)))
+                .filter_map(|x| crate::xlsx_rules::table(&x))
+                .collect();
+            look.charts = parts
                 .values()
                 .filter(|t| t.contains("drawings/"))
                 .filter_map(|t| text(&resolve(dir, t)))
@@ -85,7 +96,7 @@ pub fn read(bytes: &[u8]) -> HashMap<String, SheetLook> {
 
 /// A relationship target (`../drawings/drawing1.xml`, or absolute from the
 /// package root) as an archive path, from the folder of the part naming it.
-fn resolve(dir: &str, target: &str) -> String {
+pub(crate) fn resolve(dir: &str, target: &str) -> String {
     if let Some(abs) = target.strip_prefix('/') {
         return abs.to_string();
     }
@@ -146,7 +157,7 @@ pub(crate) fn sheet_paths(bytes: &[u8]) -> Vec<Option<String>> {
         .collect()
 }
 
-fn attr(e: &BytesStart, key: &[u8]) -> Option<String> {
+pub(crate) fn attr(e: &BytesStart, key: &[u8]) -> Option<String> {
     let a = e
         .attributes()
         .flatten()
@@ -160,7 +171,7 @@ fn attr(e: &BytesStart, key: &[u8]) -> Option<String> {
 }
 
 /// An ARGB colour attribute (`FF4472C4`) as RGB.
-fn rgb(e: &BytesStart) -> Option<u32> {
+pub(crate) fn rgb(e: &BytesStart) -> Option<u32> {
     let v = attr(e, b"rgb")?;
     let hex = if v.len() == 8 { &v[2..] } else { &v };
     u32::from_str_radix(hex, 16).ok()
@@ -294,7 +305,7 @@ fn builtin(id: u32) -> Option<&'static str> {
 }
 
 /// Relationship ids to targets.
-fn relationships(xml: &str) -> HashMap<String, String> {
+pub(crate) fn relationships(xml: &str) -> HashMap<String, String> {
     let mut out = HashMap::new();
     let mut reader = Reader::from_str(xml);
     loop {

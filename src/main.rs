@@ -87,6 +87,7 @@ mod title;
 mod tray;
 mod ui;
 mod web_view;
+mod xlsx_rules;
 mod xlsx_style;
 
 // KodAct's own settings file, and SSH passwords asked in the app.
