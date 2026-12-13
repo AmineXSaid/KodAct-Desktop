@@ -31,6 +31,9 @@ pub struct SheetLook {
     pub widths: HashMap<usize, f32>,
     /// Rows frozen at the top (the header that stays while you scroll).
     pub frozen_rows: usize,
+    /// Charts drawn on the sheet. The grid can't draw them, so it says they
+    /// are there rather than show a sheet that looks empty.
+    pub charts: usize,
 }
 
 /// Every sheet's looks, by sheet name. Empty for a file that is not an
@@ -64,10 +67,53 @@ pub fn read(bytes: &[u8]) -> HashMap<String, SheetLook> {
             format!("xl/{target}")
         };
         if let Some(xml) = text(&path) {
-            out.insert(name, sheet(&xml, &styles));
+            let mut look = sheet(&xml, &styles);
+            // Its drawings, through the sheet's own relationships.
+            let (dir, file) = path.rsplit_once('/').unwrap_or(("", path.as_str()));
+            let sheet_rels = text(&format!("{dir}/_rels/{file}.rels")).unwrap_or_default();
+            look.charts = relationships(&sheet_rels)
+                .values()
+                .filter(|t| t.contains("drawings/"))
+                .filter_map(|t| text(&resolve(dir, t)))
+                .map(|d| charts_in(&d))
+                .sum();
+            out.insert(name, look);
         }
     }
     out
+}
+
+/// A relationship target (`../drawings/drawing1.xml`, or absolute from the
+/// package root) as an archive path, from the folder of the part naming it.
+fn resolve(dir: &str, target: &str) -> String {
+    if let Some(abs) = target.strip_prefix('/') {
+        return abs.to_string();
+    }
+    let mut parts: Vec<&str> = dir.split('/').filter(|p| !p.is_empty()).collect();
+    for seg in target.split('/') {
+        match seg {
+            ".." => {
+                parts.pop();
+            }
+            "." | "" => {}
+            s => parts.push(s),
+        }
+    }
+    parts.join("/")
+}
+
+/// How many charts a drawing part anchors (`<c:chart r:id=…>` in each frame).
+fn charts_in(xml: &str) -> usize {
+    let mut reader = Reader::from_str(xml);
+    let mut n = 0;
+    loop {
+        match reader.read_event() {
+            Ok(Event::Empty(e)) | Ok(Event::Start(e)) if e.local_name().as_ref() == b"chart" => n += 1,
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    n
 }
 
 /// Ordered archive paths (`xl/worksheets/sheetN.xml`) for each sheet in an `.xlsx`.
@@ -646,6 +692,28 @@ fn group(digits: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sheets_charts_are_counted_through_its_drawing() {
+        let parts = [
+            ("xl/workbook.xml", r#"<workbook xmlns:r="r"><sheets><sheet name="Data" r:id="rId1"/><sheet name="Charts" r:id="rId2"/></sheets></workbook>"#),
+            ("xl/_rels/workbook.xml.rels", r#"<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/></Relationships>"#),
+            ("xl/worksheets/sheet1.xml", "<worksheet><sheetData/></worksheet>"),
+            ("xl/worksheets/sheet2.xml", "<worksheet><sheetData/><drawing r:id=\"rId1\"/></worksheet>"),
+            ("xl/worksheets/_rels/sheet2.xml.rels", r#"<Relationships><Relationship Id="rId1" Target="../drawings/drawing1.xml"/></Relationships>"#),
+            ("xl/drawings/drawing1.xml", r#"<xdr:wsDr><xdr:twoCellAnchor><c:chart r:id="rId1"/></xdr:twoCellAnchor><xdr:twoCellAnchor><c:chart r:id="rId2"/></xdr:twoCellAnchor></xdr:wsDr>"#),
+        ];
+        let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (path, xml) in parts {
+            z.start_file(path, zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut z, xml.as_bytes()).unwrap();
+        }
+        let looks = read(&z.finish().unwrap().into_inner());
+        assert_eq!(looks["Data"].charts, 0);
+        assert_eq!(looks["Charts"].charts, 2);
+        assert_eq!(resolve("xl/worksheets", "../drawings/drawing1.xml"), "xl/drawings/drawing1.xml");
+        assert_eq!(resolve("xl/worksheets", "/xl/drawings/d.xml"), "xl/drawings/d.xml");
+    }
 
     #[test]
     fn numbers_read_as_excel_shows_them() {

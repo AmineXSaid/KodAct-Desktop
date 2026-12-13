@@ -281,9 +281,92 @@ def recalc_xlsx(src: Path, out: Path, timeout: int = 120) -> Path:
             )
             if not (conv / "in.xlsx").is_file():
                 raise RuntimeError("LibreOffice wrote no recalculated workbook")
-            shutil.move(str(conv / "in.xlsx"), result)
+            # LibreOffice's own save drops what it doesn't keep (a Table's style and banding,
+            # 2026-12-13): only the values it computed go back, into the file as it was.
+            try:
+                merge_values(work, conv / "in.xlsx", result)
+            except Exception:  # an odd file: LibreOffice's whole save, as before
+                shutil.move(str(conv / "in.xlsx"), result)
         shutil.copyfile(result, out)
     return out
+
+
+_SHEET_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_REL_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+
+
+def _sheet_parts(z) -> dict:
+    """Sheet name -> its part (`xl/worksheets/sheet1.xml`), through the workbook's relationships."""
+    import xml.etree.ElementTree as ET
+
+    book = ET.fromstring(z.read("xl/workbook.xml"))
+    rels = ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))
+    targets = {r.get("Id"): r.get("Target") for r in rels}
+    out = {}
+    for sh in book.iter(f"{_SHEET_NS}sheet"):
+        t = targets.get(sh.get(f"{_REL_NS}id"), "")
+        out[sh.get("name")] = t.lstrip("/") if t.startswith("/") else "xl/" + t
+    return out
+
+
+def _computed(z, part: str, shared: list) -> dict:
+    """Cell -> (type, text) for each formula cell of a part LibreOffice wrote: n, str, b or e."""
+    import xml.etree.ElementTree as ET
+
+    out = {}
+    for c in ET.fromstring(z.read(part)).iter(f"{_SHEET_NS}c"):
+        if c.find(f"{_SHEET_NS}f") is None:
+            continue
+        v = c.find(f"{_SHEET_NS}v")
+        t = c.get("t", "n")
+        text = "" if v is None or v.text is None else v.text
+        if t == "s":
+            t, text = "str", shared[int(text)] if text.isdigit() and int(text) < len(shared) else ""
+        out[c.get("r")] = (t if t in ("n", "str", "b", "e") else "str", text)
+    return out
+
+
+def merge_values(original: Path, computed: Path, out: Path) -> None:
+    """`original` with each formula cell's cached value taken from `computed` (LibreOffice's save of
+    it): the formulas, styles, Tables, validations, charts and every other part stay as written."""
+    import re
+    import zipfile
+    import xml.etree.ElementTree as ET
+    from xml.sax.saxutils import escape
+
+    with zipfile.ZipFile(computed) as zc:
+        shared = []
+        if "xl/sharedStrings.xml" in zc.namelist():
+            for si in ET.fromstring(zc.read("xl/sharedStrings.xml")).iter(f"{_SHEET_NS}si"):
+                shared.append("".join(t.text or "" for t in si.iter(f"{_SHEET_NS}t")))
+        values = {name: _computed(zc, part, shared) for name, part in _sheet_parts(zc).items()}
+    cell = re.compile(r"<c\b([^>]*?)(?<!/)>(.*?)</c>", re.S)
+
+    def fill(sheet_values):
+        def one(m):
+            attrs, inner = m.group(1), m.group(2)
+            if "<f" not in inner:
+                return m.group(0)
+            ref = re.search(r'\br="([A-Z]+[0-9]+)"', attrs)
+            got = sheet_values.get(ref.group(1)) if ref else None
+            if got is None:
+                return m.group(0)
+            kind, text = got
+            attrs = re.sub(r'\s+t="[^"]*"', "", attrs) + ("" if kind == "n" else f' t="{kind}"')
+            inner = re.sub(r"<v>.*?</v>|<v/>|<is>.*?</is>", "", inner, flags=re.S)
+            return f"<c{attrs}>{inner}<v>{escape(text)}</v></c>"
+        return one
+
+    with zipfile.ZipFile(original) as zo:
+        parts = _sheet_parts(zo)
+        by_part = {parts[n]: values.get(n, {}) for n in parts}
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zw:
+            for info in zo.infolist():
+                data = zo.read(info.filename)
+                if info.filename in by_part and by_part[info.filename]:
+                    xml = data.decode("utf-8")
+                    data = cell.sub(fill(by_part[info.filename]), xml).encode("utf-8")
+                zw.writestr(info, data)
 
 
 def contact_sheets(pngs: list[Path], out_dir: Path, label, cols: int = 3, rows: int = 4,

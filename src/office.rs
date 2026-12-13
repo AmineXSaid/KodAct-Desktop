@@ -66,6 +66,8 @@ pub struct Sheet {
     pub widths: Vec<Option<f32>>,
     /// Rows frozen at the top.
     pub frozen_rows: usize,
+    /// Charts on the sheet, which the grid does not draw (Pages does).
+    pub charts: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -539,6 +541,7 @@ fn sheets(bytes: &[u8]) -> Result<Vec<Sheet>, String> {
             total_cols,
             widths,
             frozen_rows: look.frozen_rows,
+            charts: look.charts,
         });
     }
     Ok(out)

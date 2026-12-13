@@ -486,11 +486,42 @@ pub fn render(
         )
     });
 
+    // The grid draws cells, not charts: a sheet of charts would look
+    // empty here, so say they are there, and where they show.
+    let charts = (sheet.charts > 0).then(|| {
+        let n = sheet.charts;
+        let what = format!("{n} chart{} on this sheet", if n == 1 { "" } else { "s" });
+        let drawable = crate::office_render::can_draw();
+        let st = state.clone();
+        div()
+            .flex()
+            .items_center()
+            .gap(t.space.sm)
+            .text_size(t.text.body_sm)
+            .text_color(t.colors.text_muted)
+            .child(if drawable {
+                format!("{what}. Cells shows values only; Pages draws the charts.")
+            } else {
+                format!("{what}. Cells shows values only; open the file to see them.")
+            })
+            .when(drawable, |d| {
+                d.child(
+                    theme::text_button(t, "Show in Pages")
+                        .id("sheet-show-charts")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Show the charts in Pages")
+                        .map(|d| super::button::reachable(d, t))
+                        .on_click(move |_, _, cx| st.update(cx, |s, cx| s.set_sheet_print(true, cx))),
+                )
+            })
+    });
+
     div()
         .flex()
         .flex_col()
         .gap(t.space.sm)
         .children(tabs)
+        .children(charts)
         .child(
             div()
                 .id(SharedString::from(format!("sheet-grid-{selected}")))
