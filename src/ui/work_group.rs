@@ -249,6 +249,11 @@ enum SubKind {
     Other,
 }
 
+/// The output size beside a folded group of tool calls: "· 1 line", "· 3 lines".
+fn lines_label(n: usize) -> String {
+    format!("· {n} line{}", if n == 1 { "" } else { "s" })
+}
+
 impl SubKind {
     fn of(c: &ToolCall) -> Self {
         if crate::state::is_agent_tool(&c.target) {
@@ -972,7 +977,7 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                                     .flex_none()
                                     .font_family(t.font_mono.clone())
                                     .text_size(t.text.caption)
-                                    .child(format!("· {total_lines} lines")),
+                                    .child(lines_label(total_lines)),
                                 t,
                             ))
                         },
@@ -1178,6 +1183,12 @@ pub fn run_of(blocks: &[Block], b: usize, streaming: bool) -> Option<Range<usize
 mod tests {
     use super::*;
     use crate::state::{DiffLine, PermInfo, Review, Verdict};
+
+    #[test]
+    fn one_line_reads_singular() {
+        assert_eq!(lines_label(1), "· 1 line");
+        assert_eq!(lines_label(3), "· 3 lines");
+    }
 
     fn call(kind: ToolKind, target: &str, status: ToolStatus) -> ToolCall {
         ToolCall {
