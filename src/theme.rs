@@ -1289,7 +1289,7 @@ pub struct Sizes {
     pub switch_h: Pixels,  // 20
     pub switch_thumb: Pixels, // 14
     pub rail: Pixels,      // 52: the collapsed sidebar
-    pub compact_window: Pixels, // 1180: at or under it the window keeps the chat alone: the sidebar and the Session panel step aside
+    pub compact_window: Pixels, // 960: at or under it the sidebar folds to its rail and the Session panel steps aside
     pub edge_fade: Pixels, // 40: the transcript fading out where the composer meets it
     pub home_heading: Pixels, // 36: the home screen's heading, Anthropic Sans Display 600
     pub mark_home: Pixels, // 44: the mark above the home screen's greeting
@@ -1437,7 +1437,7 @@ impl Default for Sizes {
             switch_h: px(20.),
             switch_thumb: px(14.),
             rail: px(52.),
-            compact_window: px(1180.),
+            compact_window: px(960.),
             edge_fade: px(40.),
             home_heading: px(36.),
             mark_home: px(44.),

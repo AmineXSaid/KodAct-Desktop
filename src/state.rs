@@ -2309,8 +2309,8 @@ pub struct AppState {
     nav_at: Option<Place>,
     nav_stepping: bool,
     pub sidebar_open: bool,
-    /// At or under `Sizes::compact_window` the sidebar steps aside, rail
-    /// and all, as the mock's narrow window does; Ctrl+B shows it there.
+    /// At or under `Sizes::compact_window` the sidebar folds to its rail;
+    /// Ctrl+B or a click on the rail opens it there.
     pub compact_sidebar: bool,
     /// LibreOffice is being installed (`install_libreoffice`).
     pub office_installing: bool,
