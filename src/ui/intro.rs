@@ -120,6 +120,20 @@ thread_local! {
     /// centre and size.
     static MARK: Cell<Option<(f32, f32, f32)>> = const { Cell::new(None) };
     static PLACE: Cell<Option<(f32, f32, f32)>> = const { Cell::new(None) };
+    /// Where the dot starts from, as it last drew, and when.
+    static START: Cell<Option<(Instant, f32, f32)>> = const { Cell::new(None) };
+}
+
+/// How quickly the dot's starting point follows the mark (ms): the page
+/// settles as it loads, moving the mark, and the dot drifts with it
+/// rather than jumping.
+const FOLLOW_MS: f32 = 70.;
+
+/// `at` moved toward `to` over `dt` ms, closing most of the gap in about
+/// three times `FOLLOW_MS`.
+fn follow(at: (f32, f32), to: (f32, f32), dt: f32) -> (f32, f32) {
+    let k = 1. - (-dt.max(0.) / FOLLOW_MS).exp();
+    (at.0 + (to.0 - at.0) * k, at.1 + (to.1 - at.1) * k)
 }
 
 /// A child that notes where its parent sits (absolute, the parent's full
@@ -217,7 +231,17 @@ pub fn render(t: &Theme, since: Instant, size: Size<Pixels>) -> AnyElement {
         .with_animation("intro-run", gpui::Animation::new(Duration::from_millis(left)), move |d, _| {
             let ms = elapsed_ms(since);
             let (mark, place) = (MARK.with(|p| p.get()), PLACE.with(|p| p.get()));
-            d.child(scene(&t2, frame_at(&t2, ms, w, h, mark, place)))
+            let to = mark.map_or((w / 2., h / 2.), |(x, y, _)| (x, y));
+            let now = Instant::now();
+            let (x, y) = START.with(|c| {
+                let at = match c.get() {
+                    Some((then, x, y)) => follow((x, y), to, (now - then).as_secs_f32() * 1000. / slow()),
+                    None => to,
+                };
+                c.set(Some((now, at.0, at.1)));
+                at
+            });
+            d.child(scene(&t2, frame_at(&t2, ms, w, h, Some((x, y, 0.)), place)))
         })
         .into_any_element()
 }
@@ -305,6 +329,15 @@ mod tests {
         assert!(late.dot.1 < 300. && late.dot.0 > 900.);
         // A small swell on landing that dies away.
         assert!(frame_at(&t, b.land_at + 40., 1440., 880., None, PLACE_AT).dot.2 > 12.5);
+    }
+
+    #[test]
+    fn the_start_drifts_after_the_mark_rather_than_jumping() {
+        let a = follow((720., 440.), (720., 300.), 16.);
+        assert!(a.1 < 440. && a.1 > 400.);
+        let b = follow((720., 440.), (720., 300.), 300.);
+        assert!((b.1 - 300.).abs() < 3.);
+        assert_eq!(follow((1., 2.), (5., 6.), 0.), (1., 2.));
     }
 
     #[test]
