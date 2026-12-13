@@ -25,6 +25,8 @@ pub struct MenuChat {
     pub detailed: bool,
     /// It works on another machine (WSL, SSH, a container).
     pub remote: bool,
+    /// It works in a worktree of its own (`worktree.rs`).
+    pub worktree: bool,
 }
 
 /// The action a letter runs while the menu is open, if it names one.
@@ -292,6 +294,18 @@ pub fn render(
             .on_click(act(|s, id, cx| s.duplicate_chat(id, cx))),
     )
     .child(opener("export", "Export", ChatSub::Export))
+    .when(c.worktree, |d| {
+        d.child(
+            plain(row(
+                "worktree",
+                "Remove worktree…".into(),
+                None,
+                false,
+                false,
+            ))
+            .on_click(act(|s, id, cx| s.ask_remove_worktree(id, cx))),
+        )
+    })
     .when(c.remote, |d| {
         d.child(
             plain(row(

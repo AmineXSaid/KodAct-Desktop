@@ -825,9 +825,17 @@ impl Render for ChatView {
                         pages: s.card_pages.clone(),
                         drawn: s.card_drawn.clone(),
                         strips: s.card_strips.clone(),
-                        root: s
-                            .project(chat.project)
-                            .map(|p| p.path.to_string_lossy().into_owned().into()),
+                        // Paths read from where the chat works: its
+                        // worktree, when it has one.
+                        root: chat
+                            .worktree
+                            .as_ref()
+                            .filter(|w| w.remote().is_none())
+                            .map(|w| w.path.to_string_lossy().into_owned().into())
+                            .or_else(|| {
+                                s.project(chat.project)
+                                    .map(|p| p.path.to_string_lossy().into_owned().into())
+                            }),
                         chat: chat.id,
                         index: ix,
                         copied: s.copied.clone(),
@@ -1126,21 +1134,13 @@ fn tokens(n: usize) -> String {
     }
 }
 
-/// The working line while a permission or question waits on you: the mark
-/// still in the accent, "Waiting for you" in teal (`waits`), and for a
-/// permission the keys that answer it ("Y allow once · N deny"), else what
-/// it waits for in the quiet mono. Nothing here is heat; no work runs.
+/// The working line while a permission or question waits on you: the hand
+/// and "Waiting for you" in teal (`waits`). A permission's card above names
+/// its keys on its buttons, so the line adds only "answer above"; anything
+/// else says what it waits for in the quiet mono. Nothing here is heat; no
+/// work runs.
 fn waiting_line(t: &crate::theme::Theme, detail: Option<String>) -> gpui::AnyElement {
     let permission = detail.as_deref().is_some_and(|d| d.starts_with("permission"));
-    let keys = |key: &'static str, what: &'static str| {
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(t.space.xs)
-            .child(super::kbd(t, key))
-            .child(what)
-    };
     div()
         .id("working-line")
         .w_full()
@@ -1163,14 +1163,9 @@ fn waiting_line(t: &crate::theme::Theme, detail: Option<String>) -> gpui::AnyEle
         .when(permission, |d| {
             d.child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(t.space.xs)
                     .text_size(t.text.caption)
                     .text_color(t.colors.text_subtle)
-                    .child(keys("Y", "allow once"))
-                    .child("·")
-                    .child(keys("N", "deny")),
+                    .child("· answer on the card above"),
             )
         })
         .when_some(detail.filter(|_| !permission), |d, what| {

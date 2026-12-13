@@ -62,6 +62,11 @@ impl ConfirmWindow {
                 s.confirm = None;
                 s.restart_to_update(true, cx);
             }),
+            Some(Confirm::RemoveWorktree { chat, force, .. }) => self.state.update(cx, |s, cx| {
+                s.confirm = None;
+                s.remove_worktree(chat, force, cx);
+                cx.notify();
+            }),
             None => {}
         }
         window.dispatch_action(Box::new(super::FocusComposer), cx);
@@ -85,10 +90,14 @@ impl Render for ConfirmWindow {
             return div().into_any_element();
         };
         let home = crate::rules::home_dir();
+        let worktree_body = match &asked {
+            Confirm::RemoveWorktree { body, .. } => body.clone(),
+            _ => String::new(),
+        };
         let (title, subject, body, files, action): (
             &str,
             gpui::SharedString,
-            &str,
+            gpui::SharedString,
             Vec<String>,
             &str,
         ) = match &asked {
@@ -105,7 +114,7 @@ impl Render for ConfirmWindow {
                 (
                     "Delete this chat?",
                     chat.title.clone(),
-                    body,
+                    body.into(),
                     vec![],
                     "Delete",
                 )
@@ -133,7 +142,7 @@ impl Render for ConfirmWindow {
                 (
                 "Revert these files?",
                 format!("{} {} back to how {} before this message", files.len(), if one { "file goes" } else { "files go" }, if one { "it was" } else { "they were" }).into(),
-                "Later changes to them, from this turn on, are undone too. Files KodAct created are removed. The conversation stays as it is.",
+                "Later changes to them, from this turn on, are undone too. Files KodAct created are removed. The conversation stays as it is.".into(),
                 shown,
                 "Revert",
                 )
@@ -148,15 +157,28 @@ impl Render for ConfirmWindow {
                         if working == 1 { "its reply" } else { "their replies" }
                     )
                     .into(),
-                    "KodAct closes, installs the new version and opens again. Your chats stay; a reply that was running stops where it is, and Continue picks it up.",
+                    "KodAct closes, installs the new version and opens again. Your chats stay; a reply that was running stops where it is, and Continue picks it up.".into(),
                     vec![],
                     "Restart and update",
+                )
+            }
+            Confirm::RemoveWorktree { chat, force, .. } => {
+                let branch = s
+                    .chat_worktree(*chat)
+                    .map(|w| w.branch.clone())
+                    .unwrap_or_default();
+                (
+                    "Remove this chat's worktree?",
+                    branch.into(),
+                    worktree_body.into(),
+                    vec![],
+                    if *force { "Remove anyway" } else { "Remove worktree" },
                 )
             }
             Confirm::Bypass => (
                 "Allow Bypass permissions?",
                 "KodAct runs every tool without asking you first".into(),
-                "Edits, deletions, commands and web requests all go ahead with no answer card, in any project. Use it only in a throwaway folder or a sandbox. Once allowed, Bypass is offered in each chat's mode menu and by Shift+Tab; no chat changes mode until you pick it.",
+                "Edits, deletions, commands and web requests all go ahead with no answer card, in any project. Use it only in a throwaway folder or a sandbox. Once allowed, Bypass is offered in each chat's mode menu and by Shift+Tab; no chat changes mode until you pick it.".into(),
                 vec![],
                 "Allow Bypass",
             ),

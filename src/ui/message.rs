@@ -1087,9 +1087,12 @@ fn assistant_row(
         *b += files;
         return false;
     }
-    // A command that waits on you has no row: its card shows it.
-    let waiting_command = matches!(&blocks[at], Block::Tool(c) if c.kind == ToolKind::Bash)
-        && awaits_you(blocks, at);
+    // A command or a change that waits on you has no row: its card shows
+    // it whole, so the change never shows twice.
+    let waiting_command = matches!(
+        &blocks[at],
+        Block::Tool(c) if matches!(c.kind, ToolKind::Bash | ToolKind::Edit | ToolKind::Write)
+    ) && awaits_you(blocks, at);
     if denied_call(blocks, at)
         || folded_answer(blocks, at)
         || asked_call(blocks, at)
@@ -1798,8 +1801,11 @@ fn pictures(call: &ToolCall, t: &Theme) -> gpui::Div {
         }))
 }
 
-/// Maximum lines rendered initially for tool output / diffs before "Show more".
+/// Maximum lines rendered initially for tool output before "Show more".
 const OUTPUT_FOLD: usize = 10;
+/// A change shows this many lines before "Show more": every hunk of most
+/// edits, whole.
+const DIFF_FOLD: usize = 24;
 
 /// A path as a person reads it: relative to the chat's folder when inside it
 /// (a plain chat's own `chats/<id>/` dropped too), `~/…` under the home
@@ -2662,9 +2668,9 @@ pub(super) fn tool_body(
     }
     let diff_more_key = format!("diff-more-{key}");
     let diff_expanded = cx.ui_toggles.contains(&diff_more_key);
-    // Folded, a change shows its first hunk (at most `OUTPUT_FOLD` rows), as
-    // the mock's well shows the edit's first rows; the rest are one click on.
-    let fold_at = first_hunk_end(&call.diff).map_or(OUTPUT_FOLD, |e| e.min(OUTPUT_FOLD));
+    // Folded, a change shows its first `DIFF_FOLD` rows, every hunk in
+    // them; the rest are one click on.
+    let fold_at = DIFF_FOLD;
     let diff_truncated = call.diff.len() > fold_at;
     let shown_diff = if diff_truncated && !diff_expanded {
         &call.diff[..fold_at]
@@ -3718,8 +3724,8 @@ fn permission_card(
     let verb: SharedString = match (call.map(|c| c.kind), is_plan, is_js) {
         (_, true, _) => "KodAct has a plan".into(),
         (_, _, true) => "KodAct wants to run a script".into(),
-        (Some(ToolKind::Edit), ..) => "KodAct wants to edit a file".into(),
-        (Some(ToolKind::Write), ..) => "KodAct wants to write a file".into(),
+        (Some(ToolKind::Edit), ..) => "KodAct wants to edit this file".into(),
+        (Some(ToolKind::Write), ..) => "KodAct wants to write this file".into(),
         (Some(ToolKind::Bash), ..) => "KodAct wants to run a command".into(),
         (Some(ToolKind::Web), ..) => "KodAct wants to fetch a page".into(),
         (Some(ToolKind::WebSearch), ..) => "KodAct wants to search the web".into(),
@@ -3754,30 +3760,42 @@ fn permission_card(
             .text_color(t.colors.text_muted)
             .child(text)
     };
+    let new_file = counts.is_some_and(|c| c.2);
+    // One line says what it asks, the time it has waited at its end; the
+    // file itself is named on the change's own tab below, as an editor
+    // names it.
+    let verb: SharedString = if new_file {
+        "KodAct wants to create this file".into()
+    } else {
+        verb
+    };
     let header = div()
         .flex()
         .items_center()
         .gap(t.space.sm)
         .px(t.space.lg)
         .pt(t.space.md)
-        // It waits on you: a shield (played once as the card arrives), then
-        // what it asks, in the accent.
+        .pb(t.space.sm)
         .child(super::anim_icon::anim_icon(
             "shield",
             SharedString::from(format!("perm-shield-{}-{}-{b}", cx.chat, cx.index)),
-            t.size.icon_xs,
+            t.size.icon_sm,
             t.extra.waits,
             super::anim_icon::Play::Replay { n: 0, first: true },
         ))
         .child(
             div()
-                .flex_none()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_size(t.text.body_sm)
                 .font_weight(FontWeight::MEDIUM)
-                .text_size(t.text.caption)
-                .text_color(t.extra.waits)
-                .child(format!("Permission · {verb}")),
+                .text_color(t.colors.text_strong)
+                .child(verb),
         )
-        .children(target.map(|path| {
+        // A command names no file: its path stays on this line.
+        .children(target.clone().filter(|_| diff.is_none()).map(|path| {
             div()
                 .min_w_0()
                 .overflow_hidden()
@@ -3788,10 +3806,43 @@ fn permission_card(
                 .text_color(t.colors.text_muted)
                 .child(path)
         }))
-        .when(counts.is_some_and(|c| c.2), |d| d.child(chip("New file")))
-        .children(counts.map(|(a, d, _)| diff_counts(a, d, t)))
         .child(div().flex_1())
-        .children(info.at.map(|at| waiting_clock(at, SharedString::from(format!("perm-clock-{}-{}-{b}", cx.chat, cx.index)), t)));
+        .children(info.at.map(|at| {
+            waiting_clock(
+                at,
+                SharedString::from(format!("perm-clock-{}-{}-{b}", cx.chat, cx.index)),
+                t,
+            )
+        }));
+    // The change's tab: the file's icon and path, what it adds and removes.
+    let tab = diff.filter(|_| !is_plan).map(|c| {
+        let name = c.target.rsplit(['/', '\\']).next().unwrap_or(&c.target).to_string();
+        let (glyph, tint) = super::file_icon::for_name(&name, false, t);
+        div()
+            .flex()
+            .items_center()
+            .gap(t.space.sm)
+            .px(t.space.md)
+            .h(t.size.row + px(4.))
+            .bg(t.colors.surface)
+            .border_b_1()
+            .border_color(t.colors.border)
+            .child(icon(glyph, t.size.icon_sm, tint))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .font_family(t.font_mono.clone())
+                    .text_size(t.text.caption)
+                    .text_color(t.colors.text)
+                    .child(target.clone().unwrap_or_else(|| short_path(&c.target))),
+            )
+            .when(new_file, |d| d.child(chip("New file")))
+            .children(counts.map(|(a, d, _)| diff_counts(a, d, t)))
+    });
     // The code it would run or write: a change folds to its first lines
     // until you open all of it; a command or script shows whole.
     let folded = !info.open;
@@ -3869,9 +3920,9 @@ fn permission_card(
         } else {
             div()
                 .id(id("diff"))
-                .max_h(px(320.))
+                .max_h(px(560.))
                 .overflow_y_scroll()
-                .when(total > 16, super::hold_wheel)
+                .when(total > 28, super::hold_wheel)
                 .bg(t.extra.inset)
                 .child(diff_lines(&c.diff, lang, t))
                 .into_any_element()
@@ -3916,6 +3967,7 @@ fn permission_card(
             .bg(t.extra.inset)
             .border_1()
             .border_color(t.colors.border)
+            .children(tab)
             .child(body)
             .into_any_element()
     });
@@ -4021,17 +4073,17 @@ fn permission_card(
                 .child(detail.clone())
         })
     });
-    let footer = div()
+    let long_script = is_js && (detail.lines().count() > 10 || detail.len() > 600);
+    let footer = (words.is_some() || long_script).then(|| div()
         .flex()
         .flex_col()
         .gap(t.space.md)
         .px(t.space.lg)
         .pt(t.space.md)
-        .pb(t.space.md)
         .child(div().flex().flex_col().gap(px(3.)).children(words))
         // A long script scrolls: say so, so its end isn't missed.
         .when(
-            is_js && (detail.lines().count() > 10 || detail.len() > 600),
+            long_script,
             |d| {
                 d.child(
                     div()
@@ -4044,8 +4096,7 @@ fn permission_card(
                         )),
                 )
             },
-        )
-        ;
+        ));
     // The answers on a tray of their own along the card's foot (Signal).
     let actions = div()
         .child(
@@ -4119,7 +4170,9 @@ fn permission_card(
         .children(subject)
         .children(more)
         .children(facts)
-        .child(footer)
+        .children(footer)
+        // Room above the tray, whatever came last.
+        .child(div().h(t.space.md))
         .child(actions);
     let arrive = super::motion::played(t.size.panel_in_ms);
     match super::motion::first_seen(&key, arrive) {
@@ -4189,21 +4242,13 @@ fn is_bare_path(s: &str) -> bool {
     rooted && !s.contains(char::is_whitespace) && s.contains(['/', '\\'])
 }
 
-/// A waiting change shows this many lines until you open all of it.
-const ASK_FOLD: usize = 4;
+/// A waiting change shows this many lines until you open all of it: most
+/// changes whole, so you see what you allow.
+const ASK_FOLD: usize = DIFF_FOLD;
 /// The keys that answer a waiting tool while you are not typing: allow
 /// once, always allow, deny (bound in `main.rs`). From an empty composer
 /// Enter, Shift Enter and Esc answer too.
 pub const ASK_KEYS: (&str, &str, &str) = ("Y", "A", "N");
-
-/// Where a change's first hunk ends: the first unchanged row after a
-/// changed one, if more follows it.
-fn first_hunk_end(diff: &[crate::state::DiffLine]) -> Option<usize> {
-    use crate::state::DiffKind;
-    let first = diff.iter().position(|l| l.kind != DiffKind::Same)?;
-    let end = first + diff[first..].iter().position(|l| l.kind == DiffKind::Same)?;
-    diff[end..].iter().any(|l| l.kind != DiffKind::Same).then_some(end)
-}
 
 /// A call's time as its row shows it: "0.4s", "19s", "1m 02s".
 fn took_words(d: std::time::Duration) -> String {
@@ -4251,15 +4296,6 @@ mod tests {
             error: false,
         });
         assert_eq!(said.as_deref(), Some("Stopped here"));
-    }
-
-    #[test]
-    fn a_folded_change_shows_its_first_hunk() {
-        use crate::state::{DiffKind::*, DiffLine};
-        let l = |kind| DiffLine { kind, text: "x".into() };
-        assert_eq!(super::first_hunk_end(&[l(Del), l(Add), l(Add), l(Same), l(Add)]), Some(3));
-        assert_eq!(super::first_hunk_end(&[l(Del), l(Add), l(Same)]), None, "nothing after it");
-        assert_eq!(super::first_hunk_end(&[l(Add), l(Add)]), None);
     }
 
     #[test]

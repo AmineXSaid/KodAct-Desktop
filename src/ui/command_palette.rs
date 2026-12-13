@@ -290,6 +290,16 @@ impl CommandPalette {
                 Box::new(NewChat),
             ),
             act(
+                if s.worktree_next() {
+                    "New chats here: work in the project's folder"
+                } else {
+                    "New chats here: give each its own worktree"
+                },
+                "icons/git-branch.svg",
+                None,
+                Box::new(ToggleChatWorktree),
+            ),
+            act(
                 "Toggle sidebar",
                 "icons/panel-left.svg",
                 Some(shortcut("B")),
@@ -953,7 +963,16 @@ impl CommandPalette {
         }
         // The chat showing: what you can do with it.
         if let Some(c) = s.chat().filter(|c| !c.messages.is_empty()) {
-            let mut chat = vec![
+            let mut chat = Vec::new();
+            if c.worktree.is_some() {
+                chat.push(act(
+                    "Remove this chat's worktree",
+                    "icons/git-branch.svg",
+                    None,
+                    Box::new(RemoveChatWorktree),
+                ));
+            }
+            chat.extend([
                 act(
                     "Find in this chat",
                     "icons/search.svg",
@@ -1076,7 +1095,7 @@ impl CommandPalette {
                     None,
                     Box::new(DeleteChat),
                 ),
-            ];
+            ]);
             if !s.busy()
                 && c.messages
                     .iter()
