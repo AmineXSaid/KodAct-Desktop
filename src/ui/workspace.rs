@@ -36,9 +36,6 @@ pub struct Workspace {
     /// Whether the palette showed last frame: closed from outside (another
     /// layer opened over it), it still gives the keyboard back.
     palette_was_open: bool,
-    /// The screen drawn last frame: when it changes, the keyboard may sit
-    /// on something the new screen no longer draws.
-    screen_was: Option<crate::state::Screen>,
     /// The asks already told to the system (`notify.rs`).
     asks: crate::notify::Watch,
     state: Entity<AppState>,
@@ -208,7 +205,6 @@ impl Workspace {
             intro: None,
             intro_armed: !first_run && super::intro::enabled(),
             palette_was_open: false,
-            screen_was: None,
             asks: Default::default(),
         };
         ws.watch_outside(window, cx);
@@ -335,11 +331,11 @@ impl Workspace {
         self.composer.update(cx, |c, cx| c.focus(window, cx));
     }
 
-    /// After Esc closes a layer, the keyboard may have gone back to
-    /// something this screen doesn't draw (the composer, on Documents or
-    /// Projects). Keys and clicks then find no one to act on them, so the
-    /// sidebar and every shortcut go dead: hand the keyboard to the
-    /// window itself instead.
+    /// The keyboard may sit on something this frame doesn't draw (the
+    /// composer, on Documents or Projects; a menu that closed). Keys and
+    /// clicks then find no one to act on them, so the sidebar and every
+    /// shortcut go dead: hand the keyboard to the window itself instead.
+    /// The window is the whole tree, so anything drawn is inside it.
     fn keep_keys_in_view(&self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.focus.contains_focused(window, cx) {
             window.focus(&self.focus, cx);
@@ -1021,14 +1017,11 @@ impl Render for Workspace {
         // and the chat's (laid out after it) both take part.
         super::select::begin_frame();
         let t = cx.theme().clone();
-        // Leaving a chat for Documents, Projects or Design takes the
-        // composer off screen while it still holds the keyboard; every
-        // click and key after that found no one to act on it.
-        let screen_now = self.state.read(cx).screen;
-        if self.screen_was.is_some_and(|was| was != screen_now) {
-            cx.on_next_frame(window, |this, window, cx| this.keep_keys_in_view(window, cx));
-        }
-        self.screen_was = Some(screen_now);
+        // Whatever took the keyboard last (the composer on a screen that
+        // was left, a menu or popover that closed) may no longer be drawn.
+        // Keys and clicks then found no one to act on them, so once this
+        // frame is drawn, check that the keyboard is still somewhere on it.
+        cx.on_next_frame(window, |this, window, cx| this.keep_keys_in_view(window, cx));
         if std::mem::take(&mut self.intro_armed) {
             self.intro = Some(std::time::Instant::now());
             let total = super::intro::total_ms(&t);
@@ -1068,11 +1061,6 @@ impl Render for Workspace {
             cx.on_next_frame(window, |this, window, cx| {
                 this.palette.update(cx, |p, cx| p.dismiss(window, cx));
             });
-        }
-        // However it closed (Esc, a click outside, a command run), the
-        // keyboard must land on something this screen draws.
-        if self.palette_was_open && palette_now.is_none() {
-            cx.on_next_frame(window, |this, window, cx| this.keep_keys_in_view(window, cx));
         }
         self.palette_was_open = palette_now.is_some();
         let shortcuts_f = p
@@ -1837,6 +1825,12 @@ impl Render for Workspace {
             .id("workspace")
             .key_context("Workspace")
             .track_focus(&self.focus)
+            // A press lands before its click: if the keyboard sits on
+            // something no longer drawn, take it back here first, so the
+            // button's action reaches the window's handlers.
+            .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+                this.keep_keys_in_view(window, cx)
+            }))
             // While a chat's menu shows, its letters run its rows, wherever
             // the focus is (Claude Code's session menu works the same).
             // Tab and Shift Tab walk the controls (rows, pills, buttons) when
@@ -2735,9 +2729,7 @@ impl Render for Workspace {
                         .bg(t.extra.pane)
                         .map(|d| {
                             // It slides out of its rail, and folds back into it.
-                            if compact && !sidebar_open {
-                                d
-                            } else if sidebar_open {
+                            if sidebar_open {
                                 d.child(super::motion::sidebar_slide(
                                     self.sidebar.clone().into_any_element(),
                                     t.size.rail,
@@ -2984,20 +2976,22 @@ impl Workspace {
 /// icons, the welcome's artifact cards to two a row.
 pub const NARROW_CHAT: f32 = 600.;
 
-/// At or under `Sizes::compact_window` the window keeps the chat alone, as
-/// the mock's narrow window does.
+/// At or under `Sizes::compact_window` the sidebar folds to its rail and
+/// the Session panel steps aside, so the chat keeps its room.
 fn is_compact(window: &Window, t: &crate::theme::Theme) -> bool {
     window.viewport_size().width <= t.size.compact_window
 }
 
 /// Whether the sidebar shows, and the width it (or its rail) takes: in a
-/// compact window it steps aside, rail and all, unless Ctrl+B asked for it.
+/// compact window it folds to its rail unless Ctrl+B (or a click on the
+/// rail) asked for it. The rail always stays, so the way around the app is
+/// never hidden in a window that isn't full screen.
 fn sidebar_room(s: &crate::state::AppState, compact: bool, t: &crate::theme::Theme) -> (bool, f32) {
     let open = if compact { s.compact_sidebar } else { s.sidebar_open };
-    let w = match (open, compact) {
-        (true, _) => f32::from(t.size.sidebar),
-        (false, true) => 0.,
-        (false, false) => f32::from(t.size.rail),
+    let w = if open {
+        f32::from(t.size.sidebar)
+    } else {
+        f32::from(t.size.rail)
     };
     (open, w)
 }
