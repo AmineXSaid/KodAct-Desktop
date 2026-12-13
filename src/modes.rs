@@ -102,6 +102,16 @@ impl ModeId {
         }
     }
 
+    /// The name as the composer's setup chip says it, beside the
+    /// reasoning level: short enough to share the row.
+    pub fn short(self) -> &'static str {
+        match self {
+            ModeId::AcceptEdits => "Auto-edit",
+            ModeId::Bypass => "Bypass",
+            m => m.label(),
+        }
+    }
+
     pub fn description(self) -> &'static str {
         match self {
             ModeId::Manual => "KodAct will ask for approval before making each edit",

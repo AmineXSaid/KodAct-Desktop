@@ -69,6 +69,7 @@ pub mod anim_icon;
 pub mod measure_card;
 pub mod message;
 pub mod mode_menu;
+pub mod setup_chip;
 pub mod reasoning_menu;
 pub mod model_menu;
 pub mod motion;
