@@ -4016,11 +4016,21 @@ fn permission_card(
             .text_color(t.colors.text_muted)
             .child(host)
             .children(cx.root.as_ref().map(|r| {
-                let full = r.clone();
+                // The folder's end on the card, the whole path on hover,
+                // copied on a click (as a step's file name is).
+                let full = r.to_string();
+                let tip = SharedString::from(format!("{full}\nClick to copy the path"));
+                let st = cx.state.clone();
                 fact("icons/folder.svg", format!("In {}", short_path(r)))
                     .id("perm-root")
+                    .cursor_pointer()
+                    .hover(|d| d.text_color(t.colors.text_strong))
                     .tooltip(move |w, cx| {
-                        gpui::component::tooltip::Tooltip::new(full.clone()).build(w, cx)
+                        gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
+                    })
+                    .on_click(move |_, _, app| {
+                        app.write_to_clipboard(gpui::ClipboardItem::new_string(full.clone()));
+                        st.update(app, |s, cx| s.show_toast("Path copied", cx));
                     })
             }))
     });
