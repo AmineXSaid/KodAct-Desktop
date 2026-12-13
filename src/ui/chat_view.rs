@@ -565,9 +565,11 @@ impl ChatView {
         cx.notify();
     }
 
-    /// "Jump to latest": a pill centred 14px above the transcript's foot,
-    /// rising 8px as it fades in (200ms, out); an ember dot once something
-    /// new has landed below.
+    /// "Jump to latest": a pill at the reading column's right edge, 14px
+    /// above the transcript's foot, rising 8px as it fades in (200ms, out);
+    /// an ember dot once something new has landed below. Off centre, it
+    /// stays clear of the Open buttons on file cards, which end short of
+    /// the column's edge.
     fn jump_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme().clone();
         let hover = t.colors.hover;
@@ -580,48 +582,56 @@ impl ChatView {
             .right_0()
             .flex()
             .justify_center()
+            .px(t.space.xl)
             .child(
                 div()
-                    .id("jump-latest")
+                    .w_full()
+                    .max_w(t.size.column)
                     .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .h(t.size.row)
-                    .pl(px(10.))
-                    .pr(px(12.))
-                    .rounded(t.radius.pill)
-                    .bg(t.colors.surface)
-                    .border_1()
-                    .border_color(t.extra.border_strong)
-                    .shadow(t.elevation_popover())
-                    .text_size(t.size.text_small)
-                    .text_color(t.colors.text_strong)
-                    .cursor_pointer()
-                    .hover(move |d| d.bg(hover))
-                    .child(icon_arrow(&t))
-                    .child("Jump to latest")
-                    .when(fresh, |d| {
-                        d.child(
-                            div()
-                                .size(px(6.))
-                                .rounded_full()
-                                .bg(t.heat())
-                                .shadow(vec![t.ember_glow(6., 0., 1.)]),
-                        )
-                    })
-                    .tooltip(move |w, cx| {
-                        gpui::component::tooltip::Tooltip::new(format!(
-                            "Jump to latest ({})",
-                            super::shortcut("End")
-                        ))
-                        .build(w, cx)
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| this.jump_to_latest(cx)))
-                    .with_animation(
-                        "jump-in",
-                        Animation::new(Duration::from_millis(super::motion::played(ease)))
-                            .with_easing(gpui::ease_out_quint()),
-                        |d, k| d.opacity(k).mb(px(-8.) * (1. - k)),
+                    .justify_end()
+                    .child(
+                        div()
+                            .id("jump-latest")
+                            .flex()
+                            .items_center()
+                            .gap(px(7.))
+                            .h(t.size.row)
+                            .pl(px(10.))
+                            .pr(px(12.))
+                            .rounded(t.radius.pill)
+                            .bg(t.colors.surface)
+                            .border_1()
+                            .border_color(t.extra.border_strong)
+                            .shadow(t.elevation_popover())
+                            .text_size(t.size.text_small)
+                            .text_color(t.colors.text_strong)
+                            .cursor_pointer()
+                            .hover(move |d| d.bg(hover))
+                            .child(icon_arrow(&t))
+                            .child("Jump to latest")
+                            .when(fresh, |d| {
+                                d.child(
+                                    div()
+                                        .size(px(6.))
+                                        .rounded_full()
+                                        .bg(t.heat())
+                                        .shadow(vec![t.ember_glow(6., 0., 1.)]),
+                                )
+                            })
+                            .tooltip(move |w, cx| {
+                                gpui::component::tooltip::Tooltip::new(format!(
+                                    "Jump to latest ({})",
+                                    super::shortcut("End")
+                                ))
+                                .build(w, cx)
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| this.jump_to_latest(cx)))
+                            .with_animation(
+                                "jump-in",
+                                Animation::new(Duration::from_millis(super::motion::played(ease)))
+                                    .with_easing(gpui::ease_out_quint()),
+                                |d, k| d.opacity(k).mb(px(-8.) * (1. - k)),
+                            ),
                     ),
             )
     }

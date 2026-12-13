@@ -945,7 +945,8 @@ pub fn indicator(s: &AppState, state: Entity<AppState>, t: &Theme) -> AnyElement
     ) = match &look {
         // Where it runs, as VS Code shows it: this computer's plug alone
         // when nothing is remote, quiet (the chat's Environment card names
-        // it); the burgundy block, named, is for a live remote connection.
+        // it); a raised neutral block, named, for a live remote connection
+        // (burgundy stays for the brand mark and the one primary action).
         Look::Local => (
             gpui::transparent_black(),
             t.colors.text_muted,
@@ -961,8 +962,8 @@ pub fn indicator(s: &AppState, state: Entity<AppState>, t: &Theme) -> AnyElement
             msg.clone(),
         ),
         Look::Connected(l, g) => (
-            t.extra.fill,
-            t.extra.fill_fg,
+            t.extra.selected,
+            t.colors.text,
             Some(l.clone().into()),
             g,
             format!("{l}: connected").into(),

@@ -1018,12 +1018,11 @@ impl Render for Composer {
         // a bare selector mark. Otherwise it keeps its name whole and the
         // folder gives way.
         let model_button = quiet("model", picker_open)
-            .min_w(t.size.model_button_min)
             .flex_shrink_0()
             .aria_label(SharedString::from(format!("Model: {model_name}")))
             .child(
                 div()
-                    .min_w(t.size.model_name_min)
+                    .flex_shrink_0()
                     .max_w(if self.narrow {
                         t.size.model_name_narrow
                     } else {

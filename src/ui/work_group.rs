@@ -1057,6 +1057,11 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
     let reduced = super::motion::reduced_motion();
     let frame = super::step_state::group_expand_frame(&exp_key, open, t.motion.step_expand_ms);
     let show_steps = if reduced { open } else { frame.open || frame.animating };
+    // Before the group has ever been laid out open there is no measured
+    // height to animate to: the first open grows a height cap from 0 to a
+    // generous estimate (a row and its spacing per step) instead.
+    let first_open_cap = f32::from(t.size.row + t.space.xs) * step_rows.len() as f32
+        + f32::from(t.space.xs);
     let steps = show_steps.then(|| {
         let mut inner = div()
             .flex()
@@ -1138,7 +1143,14 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                     gpui::Animation::new(std::time::Duration::from_millis(ms)),
                     move |d, k| {
                         let e = crate::theme::easing::step_expand(k);
-                        d.opacity(super::step_state::expand_content_opacity(e, fade_start))
+                        let d = d
+                            .opacity(super::step_state::expand_content_opacity(e, fade_start));
+                        // Done: no cap, so nothing is clipped at rest.
+                        if k >= 1. {
+                            d
+                        } else {
+                            d.overflow_hidden().max_h(px(first_open_cap * e))
+                        }
                     },
                 )
                 .child(inner)

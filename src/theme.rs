@@ -924,7 +924,7 @@ impl ExtraColors {
                 callout_bg: rgb(0x111111).into(),
                 callout_border: rgb(0x2a2a2a).into(),
                 preview_paper: rgb(0x1d1d1d).into(),
-                preview_scrim: hsla(0., 0., 0., 0.28),
+                preview_scrim: hsla(0., 0., 0., 0.5),
                 handle_fill: rgb(0xf5f5f5).into(),
                 mark_white: rgb(0xffffff).into(),
                 annot_white: rgb(0xffffff).into(),
@@ -1341,13 +1341,11 @@ pub struct Sizes {
     pub step_spinner: f32,          // 12: active step spinner arc diameter
     pub step_spinner_stroke: f32,   // 1.5: active step spinner arc stroke
     pub chevron: Pixels,            // 14: uniform leading disclosure chevron
-    pub model_button_min: Pixels,   // 112: model selector minimum button width
-    pub model_name_min: Pixels,     // 68: model selector label floor before truncation
     pub model_name_narrow: Pixels,  // 96: model name cap when side panel is open
     pub model_name_max: Pixels,     // 220: model name cap in full-width composer
-    pub code_chip_reach: f32,       // 4.5: horizontal reach of inline code chip paint
+    pub code_chip_reach: f32,       // 3.5: horizontal reach of inline code chip paint
     pub code_chip_inset: f32,       // 0.0: extra vertical inset fraction on top of rows()
-    pub code_chip_icon_shift: Pixels, // 1.5: left shift for file icon inside chip reach
+    pub code_chip_icon_shift: Pixels, // 0.5: left shift for file icon inside chip reach
     pub jump_clearance: Pixels,     // 64: bottom clearance above composer for Jump-to-latest
 }
 
@@ -1471,13 +1469,11 @@ impl Default for Sizes {
             step_spinner: 12.,
             step_spinner_stroke: 1.5,
             chevron: px(14.),
-            model_button_min: px(112.),
-            model_name_min: px(68.),
             model_name_narrow: px(96.),
             model_name_max: px(220.),
-            code_chip_reach: 4.5,
+            code_chip_reach: 3.5,
             code_chip_inset: 0.0,
-            code_chip_icon_shift: px(1.5),
+            code_chip_icon_shift: px(0.5),
             jump_clearance: px(64.),
         }
     }
@@ -1966,10 +1962,9 @@ mod signal_spec {
                 z.step_spinner,
                 z.step_spinner_stroke,
                 f(z.chevron),
-                f(z.model_button_min),
                 f(z.jump_clearance),
             ],
-            [20., 16., 12., 1.5, 14., 112., 64.]
+            [20., 16., 12., 1.5, 14., 64.]
         );
         assert_eq!(
             (
