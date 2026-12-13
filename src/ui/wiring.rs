@@ -132,8 +132,10 @@ pub fn render(t: &Theme, nodes: Vec<Node>, key: &str) -> AnyElement {
                 d.tooltip(move |w, cx| gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
             })
             .when_some(n.on_click, |d, f| d.on_click(move |_, _, cx| f(cx)));
+        // A node the chat has just taken up rises in under the others.
+        let arrives = SharedString::from(format!("{row_key}-in"));
         // Just called: the wash cools off the row.
-        match cooling {
+        let row = match cooling {
             Some(at) if !n.hot => {
                 let cool = super::motion::played(t.size.cool_ms);
                 let gone = (at.elapsed().as_millis() as u64).min(cool);
@@ -149,7 +151,8 @@ pub fn render(t: &Theme, nodes: Vec<Node>, key: &str) -> AnyElement {
                 .into_any_element()
             }
             _ => row.into_any_element(),
-        }
+        };
+        super::motion::row_in_full(row, arrives, i, t)
     });
     div().flex().flex_col().children(rows).into_any_element()
 }

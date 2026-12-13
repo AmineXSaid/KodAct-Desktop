@@ -176,35 +176,29 @@ fn part_colour(name: &str, t: &Theme) -> Hsla {
     }
 }
 
-/// A card: its name and a chevron (a click folds it), then its body.
+/// A section: its name and a chevron (a click folds it), then its body.
+/// Sections sit on the panel itself, one hairline between them, with no
+/// fill or frame of their own: the names carry the structure. A folded
+/// section's name is quiet and brightens under the pointer; an open one's
+/// body rises into place as it opens.
 fn card(
     t: &Theme,
     state: &Entity<AppState>,
     (glyph, name): (&'static str, &'static str),
     gist: Option<String>,
     folded: bool,
-    // Something at the header's end that says the card in a glance (counts).
+    // The first section has no hairline above it.
+    first: bool,
+    // Something at the header's end that says the section in a glance (counts).
     trail: Option<AnyElement>,
     body: AnyElement,
 ) -> AnyElement {
-    let hover = t.colors.hover;
+    let strong = t.colors.text_strong;
     let st = state.clone();
-    // The card: its fill and radius, with Signal's depth (light along the top
-    // edge, a hairline ring) in place of a border; the header row and the
-    // body carry the padding.
-    let v = super::variant();
-    let shell = if v == 3 {
-        // One sheet holds every section: a hairline between them.
-        div().border_t_1().border_color(t.colors.border)
-    } else {
-        div().bg(t.colors.surface).rounded(t.radius.card)
-    };
-    shell
-        .when(v == 1 || v == 2, |d| d.shadow(t.elevation_grain()))
-        .when(v == 0, |d| d.shadow(vec![t.top_light(), t.hairline_ring()]))
-        .overflow_hidden()
+    div()
         .flex()
         .flex_col()
+        .when(!first, |d| d.border_t_1().border_color(t.colors.border))
         .child(
             div()
                 .id(SharedString::from(format!("session-{name}")))
@@ -212,30 +206,23 @@ fn card(
                 .items_center()
                 .gap(t.space.sm)
                 .h(t.size.card_head)
-                .px(t.space.md)
                 .cursor_pointer()
-                .when(v == 2, |d| d.bg(t.extra.table_head))
-                .when(v == 1 && !folded, |d| {
-                    d.border_b_1().border_color(t.colors.border).mb(t.space.sm)
-                })
-                .when(v != 2, |d| d.rounded(t.radius.card))
-                .when(v == 2, |d| d.mb(t.space.sm))
-                .hover(move |d| d.bg(hover))
                 .text_size(t.text.body_sm)
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(t.colors.text_strong)
+                .text_color(if folded { t.colors.text_muted } else { strong })
+                .hover(move |d| d.text_color(strong))
                 .child(super::button::disclosure(
                     !folded,
                     t.size.chevron,
                     t.colors.text_subtle,
                 ))
-                .child(icon(glyph, t.size.icon_sm, t.colors.text_muted))
+                .child(icon(glyph, t.size.icon_sm, t.colors.text_subtle))
                 .child(div().flex_none().whitespace_nowrap().child(name))
-                // Folded, the card still says its gist at the end; open,
+                // Folded, the section still says its gist at the end; open,
                 // its body says it.
                 .child(div().flex_1())
-                // (Open, the Environment card's Runs on row says where it
-                // runs, so its gist shows only folded.)
+                // (Open, the Environment section's Runs on row says where
+                // it runs, so its gist shows only folded.)
                 .children(gist.filter(|_| gist_shows(name, folded)).map(|g| {
                     div()
                         .min_w_0()
@@ -253,7 +240,12 @@ fn card(
                 }),
         )
         .when(!folded, |d| {
-            d.child(div().px(t.space.md).pb(t.space.md).child(body))
+            d.child(super::motion::row_in_full(
+                div().pb(t.space.md).child(body),
+                SharedString::from(format!("session-open-{name}")),
+                0,
+                t,
+            ))
         })
         .into_any_element()
 }
@@ -681,8 +673,12 @@ fn used_card(
         .into_any_element()
 }
 
-fn context(t: &Theme, u: &ContextUsage) -> AnyElement {
+fn context(t: &Theme, u: &ContextUsage, chat: usize) -> AnyElement {
+    use gpui::AnimationExt as _;
     let window = u.window.max(1);
+    // The bar fills, and each count climbs, as the context grows: a glide
+    // as long as the panel's own (`panel_in_ms`).
+    let ms = t.size.panel_in_ms;
     let share = |n: u64| relative((n as f32 / window as f32).clamp(0.004, 1.));
     // The reserved headroom: drawn hollow, never filled like a part, because
     // it is room kept free, not room used.
@@ -690,20 +686,43 @@ fn context(t: &Theme, u: &ContextUsage) -> AnyElement {
     let hollow = |d: gpui::Div| d.border_1().border_color(reserved).bg(t.colors.surface);
     // The bar: each part in its colour from the left, the free space the
     // track, and the compaction buffer hollow at the window's far end.
+    let parts: Vec<(Hsla, f32, f32)> = u
+        .categories
+        .iter()
+        .filter(|(_, n)| *n > 0)
+        .map(|(name, n)| {
+            let to = (*n as f32 / window as f32).clamp(0.004, 1.);
+            let from = glide_from(&format!("ctx-share-{chat}-{name}"), to, ms);
+            (part_colour(name, t), from, to)
+        })
+        .collect();
+    let used = u.used();
+    let fill = div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .gap(px(1.))
+        .with_animation(
+            SharedString::from(format!("ctx-bar-{chat}-{used}")),
+            gpui::Animation::new(std::time::Duration::from_millis(super::motion::played(ms))),
+            move |d, k| {
+                let e = super::motion::ease_out(k);
+                d.children(parts.iter().map(|(colour, from, to)| {
+                    div().h_full().w(relative(from + (to - from) * e)).bg(*colour)
+                }))
+            },
+        );
     let bar = div()
+        .relative()
         .flex()
         .w_full()
         .h(px(6.))
-        .gap(px(1.))
         .rounded(t.radius.pill)
         .overflow_hidden()
         .bg(t.colors.border)
-        .children(
-            u.categories
-                .iter()
-                .filter(|(_, n)| *n > 0)
-                .map(|(name, n)| div().h_full().w(share(*n)).bg(part_colour(name, t))),
-        )
+        .child(fill)
         .when(u.buffer() > 0, |d| {
             d.child(div().flex_1())
                 .child(hollow(div().h_full().w(share(u.buffer())).rounded_r(t.radius.pill)))
@@ -711,6 +730,7 @@ fn context(t: &Theme, u: &ContextUsage) -> AnyElement {
     // A row: the swatch, the name, the tokens (the value that matters) and
     // their share, dimmer.
     let row = |swatch: gpui::Div, name: String, n: u64, quiet: bool| {
+        let key = format!("ctx-n-{chat}-{name}");
         div()
             .flex()
             .items_center()
@@ -744,7 +764,9 @@ fn context(t: &Theme, u: &ContextUsage) -> AnyElement {
                     } else {
                         t.colors.text_strong
                     })
-                    .child(crate::context::short(n)),
+                    .child(gliding(key.clone(), n as f32, ms, |v| {
+                        crate::context::short(v.round() as u64)
+                    })),
             )
             .child(
                 div()
@@ -754,7 +776,9 @@ fn context(t: &Theme, u: &ContextUsage) -> AnyElement {
                     .justify_end()
                     .text_size(t.text.caption)
                     .text_color(t.colors.text_subtle)
-                    .child(crate::context::percent(n, window)),
+                    .child(gliding(format!("{key}-pc"), n as f32, ms, move |v| {
+                        crate::context::percent(v.round() as u64, window)
+                    })),
             )
     };
     div()
@@ -800,7 +824,10 @@ fn changed(t: &Theme, state: &Entity<AppState>, files: &[Changed], pr: bool) -> 
         .gap(px(2.))
         .children(files.iter().enumerate().map(|(i, f)| {
             let (st, (m, b)) = (state.clone(), f.at);
-            div()
+            // A file changed meanwhile rises in at the top, as the rest
+            // make room.
+            let id = SharedString::from(format!("session-file-in-{}", f.label));
+            let row = div()
                 .id(("session-file", i))
                 .flex()
                 .items_center()
@@ -825,7 +852,8 @@ fn changed(t: &Theme, state: &Entity<AppState>, files: &[Changed], pr: bool) -> 
                 )
                 .child(super::message::diff_counts(f.adds, f.dels, t))
                 // To where it changed, in the conversation.
-                .on_click(move |_, _, cx| st.update(cx, |s, cx| s.jump_to_block(m, b, cx)))
+                .on_click(move |_, _, cx| st.update(cx, |s, cx| s.jump_to_block(m, b, cx)));
+            super::motion::row_in_full(row, id, i, t)
         }))
         // Create PR, across the card's foot, once the work is done.
         .when(pr, |d| {
@@ -899,17 +927,16 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
             gist
         }
     };
-    let v = super::variant();
     let cards = div()
         .flex()
         .flex_col()
-        .gap(if v == 3 { px(0.) } else { t.space.md })
         .child(card(
             t,
             state,
             ("icons/cpu.svg", "Environment"),
             Some(s.chat_remote(chat).map_or("This computer".to_string(), |r| r.target.short())),
             folded("Environment", false),
+            true,
             None,
             environment(t, state, s, chat, c.project),
         ))
@@ -922,9 +949,10 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
                 usage.map(|u| format!("{} / {}", crate::context::short(u.used()), crate::context::short(u.window))),
             ),
             folded("Context", context_empty),
+            false,
             None,
             match usage {
-                Some(u) => context(t, u),
+                Some(u) => context(t, u, chat),
                 None => div()
                     .text_size(t.text.body_sm)
                     .text_color(t.colors.text_muted)
@@ -938,6 +966,7 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
             ("icons/layers.svg", "Used in this chat"),
             none_yet(used_empty, Some(nodes.to_string())),
             folded("Used in this chat", used_empty),
+            false,
             None,
             used_card(t, state, s, c, &did, runs),
         ))
@@ -951,6 +980,7 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
                 Some(format!("{} file{}", files.len(), if files.len() == 1 { "" } else { "s" })),
             ),
             folded("Changes", changes_empty),
+            false,
             (!files.is_empty()).then(|| {
                 let (adds, dels) = files
                     .iter()
@@ -960,19 +990,173 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
             changed(t, state, &files, in_folder),
         ));
     div()
-        .p(t.space.md)
-        .child(if v == 3 {
-            // TEMPORARY variant 3: one lifted sheet.
-            crate::theme::card(t)
-                .p(px(0.))
-                .pt(px(0.))
+        .px(t.space.md)
+        .pt(t.space.xs)
+        .pb(t.space.md)
+        .children(live(t, s, c))
+        .child(cards)
+        .into_any_element()
+}
+
+/// How long the sheen takes to cross the live line's track.
+const SHEEN_MS: u64 = 1600;
+/// The sheen's length, as a share of the track.
+const SHEEN: f32 = 0.28;
+
+/// The live line atop the panel while the chat works: the ember mark, the
+/// step in words (as the chat's working line words it) and how long the
+/// turn has run, over a hairline track an ember sheen sweeps along. While
+/// the reply waits on you, the hand and "Waiting for you" in teal, and no
+/// sheen: nothing runs. At rest, nothing.
+fn live(t: &Theme, s: &AppState, c: &crate::state::Chat) -> Option<AnyElement> {
+    use super::activity::Activity;
+    use gpui::AnimationExt as _;
+    let status = s.status(c);
+    if !matches!(
+        status,
+        crate::state::ChatStatus::Working | crate::state::ChatStatus::NeedsYou
+    ) {
+        return None;
+    }
+    let (activity, words) = super::chat_view::step_of(c, s.mode)
+        .unwrap_or((Activity::Waiting, "Working".into()));
+    let waits = status == crate::state::ChatStatus::NeedsYou || activity == Activity::AwaitingYou;
+    let since = s
+        .turn_started(c.id)
+        .filter(|_| !waits)
+        .map(|at| super::chat_view::elapsed(at.elapsed().as_secs()));
+    let mark = if waits {
+        super::lead_icon("icons/hand.svg", t.extra.waits, t).into_any_element()
+    } else {
+        super::lead(
+            super::activity::heat(
+                t,
+                f32::from(t.size.icon_sm),
+                SharedString::from(format!("session-live-mark-{}", c.id)),
+            ),
+            t,
+        )
+        .into_any_element()
+    };
+    let line = div()
+        .flex()
+        .items_center()
+        .gap(t.space.tight)
+        .h(t.size.card_head)
+        .text_size(t.text.body_sm)
+        .child(mark)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
                 .overflow_hidden()
-                .shadow(t.elevation_grain())
-                .child(cards)
-                .into_any_element()
-        } else {
-            cards.into_any_element()
-        })
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(if waits { t.extra.waits } else { t.colors.text_strong })
+                .child(if waits { "Waiting for you".to_string() } else { words }),
+        )
+        .children(since.map(|e| {
+            div()
+                .flex_none()
+                .font_family(t.font_mono.clone())
+                .text_size(t.text.caption)
+                .text_color(t.colors.text_subtle)
+                .child(e)
+        }));
+    // The track: a hairline, the ember sheen gliding along it while work
+    // runs (still under reduced motion, where it rests as a short ember dash).
+    let ember = t.extra.ember;
+    let sheen = div()
+        .absolute()
+        .top_0()
+        .h_full()
+        .w(relative(SHEEN))
+        .rounded(t.radius.pill)
+        .bg(ember);
+    let sheen = if super::motion::reduced_motion() {
+        sheen.left_0().into_any_element()
+    } else {
+        sheen
+            .with_animation(
+                SharedString::from(format!("session-live-sheen-{}", c.id)),
+                gpui::Animation::new(std::time::Duration::from_millis(super::motion::played(
+                    SHEEN_MS,
+                )))
+                .repeat(),
+                move |d, k| {
+                    let at = super::motion::ease_move(k);
+                    // In from the left edge and out past the right, fading
+                    // at both ends so it never pops.
+                    d.left(relative(-SHEEN + (1. + SHEEN) * at))
+                        .opacity((at * (1. - at) * 4.).min(1.))
+                },
+            )
+            .into_any_element()
+    };
+    let track = div()
+        .relative()
+        .w_full()
+        .h(px(1.))
+        .overflow_hidden()
+        .bg(t.colors.border)
+        .when(!waits, |d| d.child(sheen));
+    Some(super::motion::row_in_full(
+        div().flex().flex_col().pb(t.space.sm).child(line).child(track),
+        SharedString::from(format!("session-live-{}", c.id)),
+        0,
+        t,
+    ))
+}
+
+thread_local! {
+    /// Each gliding value's last start, end and when it set off (`glide_from`).
+    static GLIDES: std::cell::RefCell<std::collections::HashMap<String, (f32, f32, std::time::Instant)>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Where a value drawn under `key` glides from as it moves to `to` over
+/// `ms`: what it showed when `to` changed (mid-glide, where it had got
+/// to), so a bar grows and a count climbs rather than jump. Its first sight
+/// is no change: it starts at `to`. View memory only.
+fn glide_from(key: &str, to: f32, ms: u64) -> f32 {
+    let now = std::time::Instant::now();
+    GLIDES.with(|m| {
+        let mut m = m.borrow_mut();
+        let e = m.entry(key.to_string()).or_insert((to, to, now));
+        if e.1 != to {
+            let k = (now.duration_since(e.2).as_secs_f32() * 1000.
+                / super::motion::played(ms).max(1) as f32)
+                .min(1.);
+            let at = e.0 + (e.1 - e.0) * super::motion::ease_out(k);
+            *e = (at, to, now);
+        } else if now.duration_since(e.2).as_millis() as u64 >= super::motion::played(ms) {
+            // Arrived: drawn anew (the panel reopened), it rests at `to`.
+            e.0 = to;
+        }
+        e.0
+    })
+}
+
+/// A value that glides from where it was to `to` as it changes, drawn by
+/// `show` at each step (a count climbing, a share filling).
+fn gliding(
+    key: String,
+    to: f32,
+    ms: u64,
+    show: impl Fn(f32) -> String + 'static,
+) -> AnyElement {
+    use gpui::AnimationExt as _;
+    let from = glide_from(&key, to, ms);
+    if from == to {
+        return div().child(show(to)).into_any_element();
+    }
+    div()
+        .with_animation(
+            SharedString::from(format!("{key}-{to}")),
+            gpui::Animation::new(std::time::Duration::from_millis(super::motion::played(ms))),
+            move |d, k| d.child(show(from + (to - from) * super::motion::ease_out(k))),
+        )
         .into_any_element()
 }
 
@@ -988,6 +1172,21 @@ pub fn context_readout(s: &AppState, chat: usize) -> Option<(f32, String)> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_value_glides_from_where_it_was() {
+        // First sight: no change, it rests where it is.
+        assert_eq!(super::glide_from("test-glide", 10., 200), 10.);
+        assert_eq!(super::glide_from("test-glide", 10., 200), 10.);
+        // It changes: it sets off from the old value.
+        assert_eq!(super::glide_from("test-glide", 30., 200), 10.);
+        // Changed again at once, it sets off from about where it had got to.
+        let from = super::glide_from("test-glide", 50., 200);
+        assert!((10. ..30.).contains(&from), "{from}");
+        // Arrived, drawn anew, it rests at the new value.
+        std::thread::sleep(std::time::Duration::from_millis(220));
+        assert_eq!(super::glide_from("test-glide", 50., 200), 50.);
+    }
 
     #[test]
     fn where_a_chat_runs_is_said_once() {

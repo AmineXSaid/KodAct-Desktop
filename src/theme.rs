@@ -1240,9 +1240,9 @@ pub struct Sizes {
     #[allow(dead_code)] // taken up by the Signal, live phases
     pub cool_ms: u64,               // 900: the cooling, a step landing hot and cooling to ink
     // The opening (`ui/intro.rs`), the one moment allowed to be a show.
-    pub opening_ms: u64,            // 1250: the whole opening, start to gone
-    pub opening_stagger_ms: u64,    // 35: each letter of the name rising after the one before
-    pub opening_flight_ms: u64,     // 330: the mark's flight to the title bar
+    pub opening_ms: u64,            // 900: the whole opening, start to gone
+    pub opening_stagger_ms: u64,    // 50: the name rising after the lead
+    pub opening_flight_ms: u64,     // 420: the dot's glide to its place after your name
     #[allow(dead_code)] // taken up by the Signal, live phases
     pub ribbon: Pixels,             // 18: the turn map's hit width
     #[allow(dead_code)] // taken up by the Signal, live phases
@@ -1289,7 +1289,7 @@ pub struct Sizes {
     pub switch_h: Pixels,  // 20
     pub switch_thumb: Pixels, // 14
     pub rail: Pixels,      // 52: the collapsed sidebar
-    pub compact_window: Pixels, // 1180: at or under it the window keeps the chat alone: the sidebar and the Session panel step aside
+    pub compact_window: Pixels, // 960: at or under it the sidebar folds to its rail and the Session panel steps aside
     pub edge_fade: Pixels, // 40: the transcript fading out where the composer meets it
     pub home_heading: Pixels, // 36: the home screen's heading, Anthropic Sans Display 600
     pub mark_home: Pixels, // 44: the mark above the home screen's greeting
@@ -1393,9 +1393,9 @@ impl Default for Sizes {
             toast_in_ms: 200,
             tap_ms: 100,
             cool_ms: 900,
-            opening_ms: 1250,
-            opening_stagger_ms: 35,
-            opening_flight_ms: 330,
+            opening_ms: 900,
+            opening_stagger_ms: 50,
+            opening_flight_ms: 420,
             ribbon: px(18.),
             inbox_width: px(400.),
             bench_label: px(52.),
@@ -1437,7 +1437,7 @@ impl Default for Sizes {
             switch_h: px(20.),
             switch_thumb: px(14.),
             rail: px(52.),
-            compact_window: px(1180.),
+            compact_window: px(960.),
             edge_fade: px(40.),
             home_heading: px(36.),
             mark_home: px(44.),
@@ -1814,11 +1814,6 @@ pub mod easing {
         1. - (1. - k.clamp(0., 1.)).powi(5)
     }
 
-    /// Exit acceleration (`cubic-bezier(.3, 0, 1, .3)`).
-    pub fn ease_leave(k: f32) -> f32 {
-        bezier(0.3, 0., 1., 0.3, k)
-    }
-
     /// Cubic in-out for panel slides and folds.
     pub fn ease_move(k: f32) -> f32 {
         let k = k.clamp(0., 1.);
@@ -1953,7 +1948,7 @@ mod signal_spec {
         assert_eq!((z.pop_in_ms, t.motion_ms, z.panel_in_ms), (120, 200, 280));
         // Signal, live: press feedback and the cooling (D4).
         assert_eq!((z.tap_ms, z.cool_ms), (100, 900));
-        assert_eq!((z.opening_ms, z.opening_stagger_ms, z.opening_flight_ms), (1250, 35, 330));
+        assert_eq!((z.opening_ms, z.opening_stagger_ms, z.opening_flight_ms), (900, 50, 420));
         assert_eq!([f(z.ribbon), f(z.inbox_width), f(z.bench_label), f(z.bench_value)], [18., 400., 52., 64.]);
         assert_eq!(
             [

@@ -33,12 +33,12 @@ pub struct Workspace {
     /// drawn, so a slow start never eats its beginning.
     intro: Option<std::time::Instant>,
     intro_armed: bool,
+    /// Whether the opening played this launch: once it has handed over,
+    /// the welcome's dot already sits in place and doesn't drop in again.
+    opened: bool,
     /// Whether the palette showed last frame: closed from outside (another
     /// layer opened over it), it still gives the keyboard back.
     palette_was_open: bool,
-    /// The screen drawn last frame: when it changes, the keyboard may sit
-    /// on something the new screen no longer draws.
-    screen_was: Option<crate::state::Screen>,
     /// The asks already told to the system (`notify.rs`).
     asks: crate::notify::Watch,
     state: Entity<AppState>,
@@ -207,8 +207,8 @@ impl Workspace {
             // Not over the first run's own welcome, which has its landing.
             intro: None,
             intro_armed: !first_run && super::intro::enabled(),
+            opened: false,
             palette_was_open: false,
-            screen_was: None,
             asks: Default::default(),
         };
         ws.watch_outside(window, cx);
@@ -335,11 +335,11 @@ impl Workspace {
         self.composer.update(cx, |c, cx| c.focus(window, cx));
     }
 
-    /// After Esc closes a layer, the keyboard may have gone back to
-    /// something this screen doesn't draw (the composer, on Documents or
-    /// Projects). Keys and clicks then find no one to act on them, so the
-    /// sidebar and every shortcut go dead: hand the keyboard to the
-    /// window itself instead.
+    /// The keyboard may sit on something this frame doesn't draw (the
+    /// composer, on Documents or Projects; a menu that closed). Keys and
+    /// clicks then find no one to act on them, so the sidebar and every
+    /// shortcut go dead: hand the keyboard to the window itself instead.
+    /// The window is the whole tree, so anything drawn is inside it.
     fn keep_keys_in_view(&self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.focus.contains_focused(window, cx) {
             window.focus(&self.focus, cx);
@@ -518,12 +518,12 @@ impl Workspace {
         });
         let s = self.state.read(cx);
         let hover = t.colors.hover;
-        let (tint, ink) = (t.colors.primary_tint, t.colors.primary);
+        let ink = t.colors.text_strong;
         let side = s.doc.is_none().then_some(s.panel).flatten();
         let menu = s.title_menu.map(|(m, _)| m);
         let share_on = menu == Some(TitleMenu::Share);
         let panel_on = s.doc.is_some() || side.is_some();
-        // A pane's button shows it is open: the accent's wash and ink.
+        // A pane's button shows it is open: raised, in full ink.
         let toggle = |id: &'static str, path: &'static str, tip: &'static str, on: bool| {
             div()
                 .id(id)
@@ -542,9 +542,11 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(t.radius.small)
+                .rounded(t.radius.button)
                 .cursor_pointer()
-                .when(on, |d| d.bg(tint))
+                // Open, it is raised like a selected row: neutral, so the
+                // burgundy stays for the brand and the main action.
+                .when(on, |d| crate::theme::selected(&t, d))
                 .when(!on, |d| d.hover(move |st| st.bg(hover)))
                 .on_hover(super::anim_icon::track(id))
                 // Its animated icon: the panel toggle replays as it is clicked
@@ -800,6 +802,11 @@ impl Workspace {
         let name = name.trim();
         let (lead, name) =
             crate::greeting::parts(name, crate::greeting::hour_now(), s.greeting_seed);
+        let welcome = match self.intro {
+            Some(since) => super::intro::Welcome::Opening(since),
+            None if self.opened => super::intro::Welcome::Handed,
+            None => super::intro::Welcome::Own,
+        };
         // Three cards a row; two when a panel narrows the column, so each
         // stays readable.
         let per_row = if self.composer.read(cx).narrow { 2 } else { 3 };
@@ -931,6 +938,7 @@ impl Workspace {
                                             // really narrows the column: a panel kept
                                             // aside in a compact window doesn't.
                                             per_row == 2,
+                                            welcome,
                                             &t,
                                         )),
                                     "welcome-greeting",
@@ -1021,16 +1029,14 @@ impl Render for Workspace {
         // and the chat's (laid out after it) both take part.
         super::select::begin_frame();
         let t = cx.theme().clone();
-        // Leaving a chat for Documents, Projects or Design takes the
-        // composer off screen while it still holds the keyboard; every
-        // click and key after that found no one to act on it.
-        let screen_now = self.state.read(cx).screen;
-        if self.screen_was.is_some_and(|was| was != screen_now) {
-            cx.on_next_frame(window, |this, window, cx| this.keep_keys_in_view(window, cx));
-        }
-        self.screen_was = Some(screen_now);
+        // Whatever took the keyboard last (the composer on a screen that
+        // was left, a menu or popover that closed) may no longer be drawn.
+        // Keys and clicks then found no one to act on them, so once this
+        // frame is drawn, check that the keyboard is still somewhere on it.
+        cx.on_next_frame(window, |this, window, cx| this.keep_keys_in_view(window, cx));
         if std::mem::take(&mut self.intro_armed) {
             self.intro = Some(std::time::Instant::now());
+            self.opened = true;
             let total = super::intro::total_ms(&t);
             // Gone when it ends: the curtain must not keep the mouse.
             cx.spawn(async move |this, cx| {
@@ -1068,11 +1074,6 @@ impl Render for Workspace {
             cx.on_next_frame(window, |this, window, cx| {
                 this.palette.update(cx, |p, cx| p.dismiss(window, cx));
             });
-        }
-        // However it closed (Esc, a click outside, a command run), the
-        // keyboard must land on something this screen draws.
-        if self.palette_was_open && palette_now.is_none() {
-            cx.on_next_frame(window, |this, window, cx| this.keep_keys_in_view(window, cx));
         }
         self.palette_was_open = palette_now.is_some();
         let shortcuts_f = p
@@ -1837,6 +1838,12 @@ impl Render for Workspace {
             .id("workspace")
             .key_context("Workspace")
             .track_focus(&self.focus)
+            // A press lands before its click: if the keyboard sits on
+            // something no longer drawn, take it back here first, so the
+            // button's action reaches the window's handlers.
+            .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+                this.keep_keys_in_view(window, cx)
+            }))
             // While a chat's menu shows, its letters run its rows, wherever
             // the focus is (Claude Code's session menu works the same).
             // Tab and Shift Tab walk the controls (rows, pills, buttons) when
@@ -2743,9 +2750,7 @@ impl Render for Workspace {
                         .bg(t.extra.pane)
                         .map(|d| {
                             // It slides out of its rail, and folds back into it.
-                            if compact && !sidebar_open {
-                                d
-                            } else if sidebar_open {
+                            if sidebar_open {
                                 d.child(super::motion::sidebar_slide(
                                     self.sidebar.clone().into_any_element(),
                                     t.size.rail,
@@ -2827,7 +2832,7 @@ impl Render for Workspace {
                         cx.notify();
                     }
                 }))
-                .child(super::intro::render(&t, since, window.viewport_size(), t.size.titlebar.into()))
+                .child(super::intro::render(&t, since, window.viewport_size()))
             })
     }
 }
@@ -2993,20 +2998,22 @@ impl Workspace {
 /// icons, the welcome's artifact cards to two a row.
 pub const NARROW_CHAT: f32 = 600.;
 
-/// At or under `Sizes::compact_window` the window keeps the chat alone, as
-/// the mock's narrow window does.
+/// At or under `Sizes::compact_window` the sidebar folds to its rail and
+/// the Session panel steps aside, so the chat keeps its room.
 fn is_compact(window: &Window, t: &crate::theme::Theme) -> bool {
     window.viewport_size().width <= t.size.compact_window
 }
 
 /// Whether the sidebar shows, and the width it (or its rail) takes: in a
-/// compact window it steps aside, rail and all, unless Ctrl+B asked for it.
+/// compact window it folds to its rail unless Ctrl+B (or a click on the
+/// rail) asked for it. The rail always stays, so the way around the app is
+/// never hidden in a window that isn't full screen.
 fn sidebar_room(s: &crate::state::AppState, compact: bool, t: &crate::theme::Theme) -> (bool, f32) {
     let open = if compact { s.compact_sidebar } else { s.sidebar_open };
-    let w = match (open, compact) {
-        (true, _) => f32::from(t.size.sidebar),
-        (false, true) => 0.,
-        (false, false) => f32::from(t.size.rail),
+    let w = if open {
+        f32::from(t.size.sidebar)
+    } else {
+        f32::from(t.size.rail)
     };
     (open, w)
 }
@@ -3043,8 +3050,18 @@ const DOT_PULSE_MS: u64 = 2600;
 /// page; under it a short lead ("Welcome back,") in muted text; then your
 /// name, large, ended by the burgundy dot, the one colour on the page.
 /// The dot drops into place as the page opens, then pulses softly like a
-/// status light; under reduced motion it simply sits there.
-fn welcome_hero(lead: &str, name: &str, split: bool, t: &crate::theme::Theme) -> impl IntoElement {
+/// status light; under reduced motion it simply sits there. While the
+/// app's opening plays (`welcome`), the dot is the opening's: this one
+/// stays hidden and notes its place, and the lead and the name rise in
+/// on the opening's clock.
+fn welcome_hero(
+    lead: &str,
+    name: &str,
+    split: bool,
+    welcome: super::intro::Welcome,
+    t: &crate::theme::Theme,
+) -> impl IntoElement {
+    use super::intro::Welcome;
     let k = if split { 0.78 } else { 1. };
     let mark_size = (f32::from(t.size.mark_home) * 1.25 * k).round();
     // A long name steps down to the heading's size, so it stays on one line.
@@ -3068,6 +3085,7 @@ fn welcome_hero(lead: &str, name: &str, split: bool, t: &crate::theme::Theme) ->
         .flex_none()
         .size(px(mark_size))
         .child(super::logo(mark_size).quiet(quiet))
+        .when(matches!(welcome, Welcome::Opening(_)), |d| d.child(super::intro::origin()))
         .child(
             div().absolute().top_0().left_0().size_full().bg(gpui::linear_gradient(
                 180.,
@@ -3105,14 +3123,19 @@ fn welcome_hero(lead: &str, name: &str, split: bool, t: &crate::theme::Theme) ->
             .into_any_element()
     };
     let drop_from = dot * DOT_DROP;
+    let opening = match welcome {
+        Welcome::Opening(since) => Some(since),
+        _ => None,
+    };
     let dot_slot = div()
         .flex_none()
         .relative()
         // On the name's baseline: its line box keeps room under the
         // letters for descenders, and the dot sits on the letters.
         .mb(px(name_size * 0.2))
-        .child(light);
-    let dot_slot = if reduced {
+        .child(div().opacity(if opening.is_some() { 0. } else { 1. }).child(light))
+        .when(opening.is_some(), |d| d.child(super::intro::place()));
+    let dot_slot = if reduced || welcome != Welcome::Own {
         dot_slot.into_any_element()
     } else {
         dot_slot
@@ -3120,6 +3143,25 @@ fn welcome_hero(lead: &str, name: &str, split: bool, t: &crate::theme::Theme) ->
                 "welcome-dot-drop",
                 Animation::new(Duration::from_millis(DOT_DROP_MS)).with_easing(dot_landing),
                 move |d, k| d.top(px(-drop_from * (1. - k))).opacity(k.clamp(0., 1.) * 3.),
+            )
+            .into_any_element()
+    };
+
+    // While the opening plays, line `i` rises into place on its clock.
+    let rising = move |el: gpui::Div, i: usize| -> gpui::AnyElement {
+        let Some(since) = opening else {
+            return el.into_any_element();
+        };
+        let t2 = t.clone();
+        let left = super::intro::total_ms(t).saturating_sub(since.elapsed().as_millis() as u64).max(1);
+        el.relative()
+            .with_animation(
+                SharedString::from(format!("welcome-rise-{i}")),
+                Animation::new(Duration::from_millis(left)),
+                move |d, _| {
+                    let k = super::intro::rise_at(&t2, super::intro::elapsed_ms(since), i);
+                    d.top(px(super::intro::RISE * (1. - k))).opacity(k)
+                },
             )
             .into_any_element()
     };
@@ -3133,7 +3175,7 @@ fn welcome_hero(lead: &str, name: &str, split: bool, t: &crate::theme::Theme) ->
         .flex_col()
         .items_center()
         .child(mark)
-        .child(
+        .child(rising(
             div()
                 .mt(if split { t.space.md } else { t.space.loose })
                 .text_size(if split { t.text.subheading } else { t.text.heading_sm })
@@ -3141,7 +3183,8 @@ fn welcome_hero(lead: &str, name: &str, split: bool, t: &crate::theme::Theme) ->
                 .line_height(gpui::relative(1.2))
                 .whitespace_nowrap()
                 .child(lead.to_string()),
-        )
+            0,
+        ))
         .child(
             div()
                 .mt(t.space.xs)
@@ -3149,7 +3192,7 @@ fn welcome_hero(lead: &str, name: &str, split: bool, t: &crate::theme::Theme) ->
                 .flex()
                 .items_end()
                 .gap(px((name_size * 0.08).round()))
-                .child(
+                .child(rising(
                     div()
                         .min_w_0()
                         .font_family(t.font_display.clone())
@@ -3161,7 +3204,8 @@ fn welcome_hero(lead: &str, name: &str, split: bool, t: &crate::theme::Theme) ->
                         .overflow_hidden()
                         .text_ellipsis()
                         .child(name.to_string()),
-                )
+                    1,
+                ))
                 .child(dot_slot),
         )
 }

@@ -121,9 +121,7 @@ pub fn measured(key: &str) -> Option<f32> {
     MEASURED.with(|m| m.borrow().get(key).copied())
 }
 
-pub use crate::theme::easing::{
-    ease_leave, ease_move, ease_out,
-};
+pub use crate::theme::easing::{ease_move, ease_out};
 
 /// Returns `reduced_ms` when reduced motion is active, otherwise `normal_ms`
 /// (scaled by slow-motion factor).

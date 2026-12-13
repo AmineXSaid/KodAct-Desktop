@@ -1,5 +1,6 @@
 //! Everything the app ships inside its binary: the icons (Lucide, ISC
-//! licence, `assets/icons/LICENSE`), the animated icons (useAnimations,
+//! licence, `assets/icons/LICENSE`, plus `tool` from Tabler, MIT,
+//! `assets/icons/LICENSE-tabler`), the animated icons (useAnimations,
 //! MIT, `assets/anim/LICENSE`), the file icons (Material Icon Theme, MIT,
 //! `assets/file-icons/LICENSE`). No font: Anthropic Sans is read from disk
 //! (`fonts.rs`).
@@ -123,6 +124,7 @@ icons!(
     "loader-circle",
     "map",
     "cpu",
+    "tool",
     "maximize-2",
     "minimize-2",
     "model",
