@@ -360,7 +360,7 @@ fn section(
         .gap(px(2.))
         .cursor_pointer()
         .hover(|s| s.bg(t.colors.hover))
-        .child(super::button::disclosure(!shut, px(14.), t.colors.text))
+        .child(super::button::disclosure(!shut, t.size.chevron, t.colors.text))
         .child(
             div()
                 .flex_1()
@@ -437,7 +437,7 @@ fn row(r: Row, state: &Entity<AppState>, t: &Theme) -> AnyElement {
                 .flex()
                 .justify_center()
                 .children(folder.map(|shown| {
-                    super::button::disclosure(shown, px(14.), t.colors.text_muted)
+                    super::button::disclosure(shown, t.size.chevron, t.colors.text_muted)
                 })),
         )
         .child(gpui::img(glyph).flex_none().size(px(16.)).mr(px(6.)))

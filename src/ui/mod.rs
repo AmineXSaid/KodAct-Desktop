@@ -105,6 +105,7 @@ pub mod side_chat;
 pub mod sidebar;
 pub mod skeleton;
 pub mod spinner;
+pub mod step_state;
 pub mod skill_install;
 pub mod skills_editor;
 pub mod slash_commands;

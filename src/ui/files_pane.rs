@@ -211,8 +211,8 @@ impl FilesPane {
                     .cursor_pointer()
                     .text_size(t.text.body_sm)
                     .text_color(t.colors.text)
-                    .child(div().flex_none().w(t.size.icon_sm).when(r.dir, |d| {
-                        d.child(super::button::disclosure(chevron_open, t.size.icon_xs, t.colors.text_subtle))
+                    .child(div().flex_none().w(t.size.chevron).when(r.dir, |d| {
+                        d.child(super::button::disclosure(chevron_open, t.size.chevron, t.colors.text_subtle))
                     }))
                     .child(gpui::img(glyph).flex_none().size(t.size.icon))
                     .child(

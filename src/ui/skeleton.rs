@@ -49,7 +49,7 @@ pub fn bar(
                 )))
                 .with_animation(
                     id.into(),
-                    Animation::new(Duration::from_millis(1500))
+                    Animation::new(Duration::from_millis(t.motion.skeleton_ms))
                         .repeat()
                         .with_easing(gpui::ease_in_out),
                     |d, delta| d.left(relative(-0.6 + delta * 1.6)),

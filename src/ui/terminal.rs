@@ -410,7 +410,7 @@ pub fn block(call: &ToolCall, at: &Where, t: &Theme) -> AnyElement {
     if running {
         out = out.child(div().w(px(7.)).h(px(14.)).bg(t.extra.live).with_animation(
             SharedString::from(format!("cursor-{key}")),
-            Animation::new(Duration::from_millis(1000)).repeat(),
+            Animation::new(Duration::from_millis(t.motion.cursor_blink_ms)).repeat(),
             |d, delta| d.opacity(if delta < 0.5 { 1. } else { 0. }),
         ));
     } else if call.status == ToolStatus::Declined {

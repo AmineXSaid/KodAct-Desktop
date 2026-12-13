@@ -311,7 +311,7 @@ pub fn render(
             .child(if checking {
                 spin.with_animation(
                     "models-refresh-spin",
-                    Animation::new(Duration::from_millis(900)).repeat(),
+                    Animation::new(Duration::from_millis(t.motion.spin_ms)).repeat(),
                     |svg, d| svg.with_transformation(Transformation::rotate(gpui::percentage(d))),
                 )
                 .into_any_element()
@@ -425,7 +425,8 @@ pub fn render(
                     .rounded(t.radius.button)
                     .when(row.disabled || row.failed.is_some(), |d| d.opacity(0.5))
                     .when(!row.disabled, |d| d.cursor_pointer())
-                    .when(is_active, |d| d.bg(active_bg))
+                    .when(row.current, |d| d.bg(t.extra.selected))
+                    .when(!row.current && is_active, |d| d.bg(active_bg))
                     .when(row.current, |d| {
                         d.child(
                             div()
@@ -435,7 +436,7 @@ pub fn render(
                                 .bottom(px(4.))
                                 .w(px(2.))
                                 .rounded(t.radius.line)
-                                .bg(brand),
+                                .bg(t.colors.text),
                         )
                     })
                     .relative()
@@ -462,12 +463,13 @@ pub fn render(
                                     )
                                     .child(div().ml(px(2.)).flex().gap(px(4.)).children(
                                         row.chips.into_iter().map(|c| {
-                                            let fg = if c == "Fast" {
-                                                t.extra.mode_plan
-                                            } else {
-                                                brand
-                                            };
-                                            chip(t, c, fg.opacity(0.1), fg, Some(fg.opacity(0.4)))
+                                            chip(
+                                                t,
+                                                c,
+                                                t.colors.hover,
+                                                t.colors.text_muted,
+                                                Some(t.colors.border),
+                                            )
                                         }),
                                     ))
                                     .children(ping),

@@ -109,7 +109,7 @@ fn chip(a: &Attachment, id: SharedString, t: &Theme, remove: Option<OnRemove>) -
                 )
                 .with_animation(
                     SharedString::from(format!("{id}-spin")),
-                    gpui::Animation::new(std::time::Duration::from_millis(900)).repeat(),
+                    gpui::Animation::new(std::time::Duration::from_millis(t.motion.spin_ms)).repeat(),
                     |svg, d| {
                         svg.with_transformation(gpui::Transformation::rotate(gpui::percentage(d)))
                     },

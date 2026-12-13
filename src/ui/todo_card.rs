@@ -145,7 +145,7 @@ pub fn mark(state: TodoState, hot: bool, key: SharedString, t: &Theme) -> AnyEle
                 .flex_none()
                 .with_animation(
                     key,
-                    gpui::Animation::new(std::time::Duration::from_millis(1100)).repeat(),
+                    gpui::Animation::new(std::time::Duration::from_millis(t.motion.todo_pulse_ms)).repeat(),
                     move |d, k| d.child(super::context_ring::arc(size, stroke, k, 0.3, track, ember)),
                 )
                 .into_any_element()

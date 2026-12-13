@@ -237,7 +237,7 @@ fn row(
             .size(px(7.))
             .mx(px(2.5))
             .rounded_full()
-            .bg(t.extra.accent)
+            .bg(t.extra.waits)
             .into_any_element(),
     };
     let who = div()

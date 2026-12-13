@@ -296,7 +296,7 @@ impl Render for ReportWindow {
                         ],
                     ),
                     "report",
-                    t.extra.accent,
+                    t.colors.primary,
                     leaving,
                     &t,
                 )),

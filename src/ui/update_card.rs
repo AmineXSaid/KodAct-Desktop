@@ -48,7 +48,7 @@ fn says(s: &AppState) -> Option<Says> {
 pub fn render(t: &Theme, state: &Entity<AppState>, cx: &App) -> Option<AnyElement> {
     let says = says(state.read(cx))?;
     let (path, tint, wash) = match &says {
-        Says::Ready { .. } => ("icons/refresh-cw.svg", t.extra.accent, t.extra.accent_soft),
+        Says::Ready { .. } => ("icons/refresh-cw.svg", t.colors.primary, t.colors.primary_tint),
         Says::Updated { .. } => ("icons/check.svg", t.extra.success, t.extra.success_tint),
         Says::Failed(_) => ("icons/triangle-alert.svg", t.extra.warning, t.extra.warning_tint),
     };

@@ -23,7 +23,7 @@ colors:
   accent: "#7a1f3d"
   accent-dark: "#e0889f"
   link: "#1a1816"
-  link-dark: "#edeae6"
+  link-dark: "#f5f5f5"
   success: "#2f6b2b"
   success-dark: "#9fd39a"
   danger: "#b82a1a"
@@ -119,4 +119,4 @@ Corners from the tokens above; one radius per role. No coloured edge over 1px on
 - Don't put a kicker or eyebrow above a heading.
 - Don't use mono as a technical costume: mono is for code, paths in changes, and data.
 - Don't use colour for what isn't primary, selected or a state.
-- Don't add motion that isn't a state change; transitions take 120, 200 or 280ms; outside the three, only press feedback (100ms), the cooling of a step that lands (900ms) and the opening (1250ms: letters 35ms apart, a 330ms flight to the title bar).
+- Don't add motion that isn't a state change; transitions take 120, 200 or 280ms; outside the three, only press feedback (100ms), the cooling of a step that lands (900ms) and the opening (900ms: your name 50ms after the lead, a 420ms glide of the dot to its place).

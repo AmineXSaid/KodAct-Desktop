@@ -109,10 +109,9 @@ impl Look {
     fn form(self) -> Form {
         Form {
             display_weight: FontWeight::SEMIBOLD,
-            // (button, card, field, composer, pressed: buttons and chips)
             // (button, card, field, composer, pressed): Signal's controls are
-            // rounded rectangles (8), cards 12, the composer 16.
-            corners: (8., 12., 12., 16., 8.),
+            // rounded rectangles (8), cards/fields/composer 12.
+            corners: (8., 12., 12., 12., 8.),
             row: 30.,
             titlebar: 40.,
             // A reply as the mock sets it: 15 on 23 (`.p`).
@@ -147,16 +146,15 @@ impl Look {
             link_hover,
             mark_top,
         };
-        // KodAct burgundy: neutral greys (after Postman's) and one colour.
-        // Burgundy (`#7a1f3d` on paper; `#e0889f` on ink) is the mark, Send,
-        // the one decisive action and what waits on you. Links (underlined),
-        // focus, selection and a switch that is on are ink (`#1a1816`;
-        // `#edeae6` at night), as are all other buttons and work in progress.
+        // KodAct burgundy: neutral greys and one accent.
+        // Burgundy (`#7a1f3d` on paper; `#e0889f` on ink) is reserved strictly
+        // for the brand mark and the single primary action. Links, focus,
+        // selection and active switches are ink (`#18181b` / `#f5f5f5`).
         if dark {
             t(
                 // T3 Code desktop dark: true black (#000000) canvas/sidebar/chrome/panel,
-                // #111111 cards/surfaces, with KodAct burgundy accent.
-                0x000000, 0x000000, 0x111111, 0x000000, 0xe0889f, 0xffffff, 0x3a1a24, 0xedeae6,
+                // #111111 cards/surfaces, with KodAct burgundy accent and #f5f5f5 ink.
+                0x000000, 0x000000, 0x111111, 0x000000, 0xe0889f, 0xf5f5f5, 0x3a1a24, 0xf5f5f5,
                 0xffffff, 0xe0889f,
             )
             .with_chrome(0x000000)
@@ -244,6 +242,7 @@ pub struct Theme {
     pub terminal: TerminalColors,
     pub code: CodeColors,
     pub size: Sizes,
+    pub motion: MotionTokens,
 }
 
 impl Global for Theme {}
@@ -281,7 +280,7 @@ impl Theme {
                 line: px(1.),
                 small: px(4.),
                 // Buttons, chips and icon buttons are pills; cards, rows,
-                // menus and fields are rounded (12; rows 8; the composer 16): the contrast is the system.
+                // menus, fields, and composer share 12px/8px corners.
                 segment: px(9999.),
                 compact: px(9999.),
                 button: px(4.),
@@ -301,6 +300,7 @@ impl Theme {
             terminal: TerminalColors::for_mode(is_dark),
             code: CodeColors::for_mode(is_dark),
             size: Sizes::default(),
+            motion: MotionTokens::default(),
         }
     }
 
@@ -318,10 +318,10 @@ impl Theme {
         (self.extra.chrome, self.extra.pane, self.colors.sidebar) =
             (c(k.chrome), c(k.canvas), c(k.canvas));
         (self.extra.stage, self.colors.canvas) = (c(k.stage), c(k.stage));
-        self.extra.selected = c(if self.is_dark { 0x111111 } else { 0xffffff });
+        self.extra.selected = c(if self.is_dark { 0x1d1d1d } else { 0xffffff });
         self.colors.surface = c(k.card);
-        // The side panel: its own ground at night (a quiet step above the
-        // chat), the sidebar's by day.
+        // The side panel: flat black at night (same ground as the chat),
+        // the sidebar's by day.
         self.extra.panel = c(k.panel);
         self.extra.sunk = c(k.sunk);
         self.extra.accent = c(k.accent);
@@ -408,10 +408,10 @@ impl Theme {
                 // The mock's 8% (spec `line`).
                 border: hsla(0., 0., 1., 0.08),
                 hover: hsla(0., 0., 1., 0.035),
-                primary: rgb(0xedeae6).into(),
+                primary: rgb(0xf5f5f5).into(),
                 primary_hover: rgb(0xffffff).into(),
                 primary_fg: rgb(0x0a0b0d).into(),
-                primary_tint: Hsla::from(rgb(0xedeae6)).opacity(0.12),
+                primary_tint: Hsla::from(rgb(0xf5f5f5)).opacity(0.12),
                 marigold: rgb(0xffb110).into(),
                 coral: rgb(0xd8646d).into(),
                 sky: rgb(0x62aef0).into(),
@@ -476,11 +476,12 @@ impl Theme {
         )
     }
 
-    /// The backdrops of the welcome page's artifact cards: the palette's
-    /// hues (burgundy, Pajamas purple and blue, lime, orange, marigold),
-    /// deep at night and pastel by day, so a page reads on each. A card
-    /// takes one by its file's name (`artifact_well`).
+    /// The backdrops of the welcome page's artifact cards: quiet `#111111` surface
+    /// at night (with `artifact_accent` for a small subtle detail) and pastel by day.
     pub fn artifact_wells(&self) -> [Hsla; 6] {
+        if self.is_dark {
+            return [self.colors.surface; 6];
+        }
         let hues = [
             self.extra.accent,
             self.code.keyword,
@@ -489,13 +490,26 @@ impl Theme {
             self.code.number,
             self.colors.marigold,
         ];
-        hues.map(|c| {
-            if self.is_dark {
-                hsla(c.h, 0.42, 0.30, 1.)
-            } else {
-                hsla(c.h, 0.55, 0.84, 1.)
-            }
-        })
+        hues.map(|c| hsla(c.h, 0.55, 0.84, 1.))
+    }
+
+    /// A subtle accent stripe/pip color for an artifact card's file `name`.
+    pub fn artifact_accent(&self, name: &str) -> Hsla {
+        let hues = [
+            self.extra.accent,
+            self.code.keyword,
+            self.code.function,
+            self.code.type_,
+            self.code.number,
+            self.colors.marigold,
+        ];
+        let n = name.bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
+        let c = hues[n as usize % hues.len()];
+        if self.is_dark {
+            hsla(c.h, 0.32, 0.48, 0.45)
+        } else {
+            hsla(c.h, 0.45, 0.42, 0.40)
+        }
     }
 
     /// The backdrop for the card of the file `name`: the same one each time.
@@ -503,6 +517,11 @@ impl Theme {
         let n = name.bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
         let wells = self.artifact_wells();
         wells[n as usize % wells.len()]
+    }
+
+    /// OpenType tabular numerals so right-aligned durations and +/- counts stay vertically aligned.
+    pub fn tabular_nums() -> gpui::FontFeatures {
+        gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".to_string(), 1)]))
     }
 
     /// What lifts a card off its ground (Signal's depth): a 1px highlight
@@ -522,12 +541,11 @@ impl Theme {
     }
 
     /// What lifts a card that waits on your answer (a permission, a
-    /// question): the grain, and a soft halo of the accent's wash round it.
-    /// Its edge is the accent at half strength (`waiting_edge`).
+    /// question): the grain, and a soft halo in the unified "needs you" teal.
     pub fn waiting_lift(&self) -> Vec<BoxShadow> {
         let mut lift = self.elevation_grain();
         lift.push(BoxShadow {
-            color: self.extra.accent_soft,
+            color: self.extra.waits_tint,
             offset: point(px(0.), px(0.)),
             blur_radius: px(0.),
             spread_radius: px(4.),
@@ -536,9 +554,9 @@ impl Theme {
         lift
     }
 
-    /// The edge of a card that waits on your answer.
+    /// The edge of a card that waits on your answer (unified teal).
     pub fn waiting_edge(&self) -> Hsla {
-        self.extra.accent.opacity(0.45)
+        self.extra.waits.opacity(0.45)
     }
 
     #[allow(dead_code)] // spec token, taken up by the component steps
@@ -748,6 +766,7 @@ pub struct ExtraColors {
     // How strong a coloured wash is (a callout's ground, a nudge's ring): a
     // colour at this opacity. Light enough at night that only the callout's
     // bar carries its hue, and Important and Note sit at one weight.
+    #[allow(dead_code)]
     pub wash: f32,
     // A table's header row: a pale blue by day; a neutral step at night,
     // where a blue band over black read as a bar floating over lines.
@@ -797,13 +816,18 @@ pub struct ExtraColors {
     #[allow(dead_code)] // spec token, taken up by the component steps
     pub on_fill: Hsla,          // text and icons on the burgundy fill
     #[allow(dead_code)] // spec token, taken up by the component steps
-    pub badge_source: Hsla,     // a source file's badge (RS)
-    #[allow(dead_code)] // spec token, taken up by the component steps
-    pub badge_tests: Hsla,      // a test file's badge
-    #[allow(dead_code)] // spec token, taken up by the component steps
-    pub badge_markdown: Hsla,   // a Markdown file's badge (MD)
-    #[allow(dead_code)] // spec token, taken up by the component steps
     pub close_hover: Hsla,      // the window's close button under the pointer
+    // Neutral callout surface & muted left border (replacing crimson Important).
+    pub callout_bg: Hsla,
+    pub callout_border: Hsla,
+    // Paper surface & dimming scrim for bright previews/thumbnails in dark mode.
+    pub preview_paper: Hsla,
+    pub preview_scrim: Hsla,
+    // Drag handles, specular highlight & annotation tokens centralized from views.
+    pub handle_fill: Hsla,
+    pub mark_white: Hsla,
+    pub annot_white: Hsla,
+    pub annot_ink: Hsla,
     // A model's ping chip: answered fast, fair, slow (never red).
     pub ping_fast_bg: Hsla,
     pub ping_fast_fg: Hsla,
@@ -835,22 +859,20 @@ impl ExtraColors {
                 diff_add: exact(159, 211, 154, 0.09),
                 diff_del: exact(240, 146, 138, 0.09),
                 scrim: ink(0.60),
-                selected: rgb(0x111111).into(),
+                selected: rgb(0x1d1d1d).into(),
                 chrome: rgb(0x000000).into(),
                 pane: rgb(0x000000).into(),
                 stage: rgb(0x000000).into(),
                 panel: rgb(0x000000).into(),
-                // The filled action is paper on ink, as ink on paper in light.
-                // The filled action is the burgundy, lifted for the night,
-                // under a dark label.
+                // The filled action is the burgundy, lifted for the night.
                 fill: rgb(0xa8324f).into(),
                 fill_hover: rgb(0xb94563).into(),
                 // Brick, lifted for the night, under the dark label.
                 fill_danger: rgb(0xff8a7a).into(),
-                fill_fg: rgb(0xffffff).into(),
+                fill_fg: rgb(0xf5f5f5).into(),
                 accent: rgb(0xe0889f).into(),
                 accent_soft: exact(224, 136, 159, 0.10),
-                accent_fg: rgb(0xffffff).into(),
+                accent_fg: rgb(0xf5f5f5).into(),
                 accent_fill: rgb(0xa8324f).into(),
                 mark_top: rgb(0xe0889f).into(),
                 page_ink: rgb(0x7a1f3d).into(),
@@ -861,7 +883,7 @@ impl ExtraColors {
                 mark_heat_iron: rgb(0x2a0d17).into(),
                 border_strong: rgb(0x2a2a2a).into(),
                 sunk: rgb(0x000000).into(),
-                toggle_on: rgb(0xedeae6).into(),
+                toggle_on: rgb(0xf5f5f5).into(),
                 live: rgb(0xb0b0b0).into(),
                 ember: rgb(0xe9a35c).into(),
                 ember_wash: exact(233, 163, 92, 0.10),
@@ -878,8 +900,8 @@ impl ExtraColors {
                 wash: 0.09,
                 table_head: rgb(0x1d1d1d).into(),
                 composer_bg: rgb(0x111111).into(),
-                composer_edge: rgb(0x191919).into(),
-                reply_link: rgb(0xeb9cb0).into(),
+                composer_edge: hsla(0., 0., 1., 0.08),
+                reply_link: rgb(0xf5f5f5).into(),
                 user_bubble: rgb(0x1d1d1d).into(),
                 thought: rgb(0x7cc0f5).into(),
                 nudge: rgb(0xffc85a).into(),
@@ -895,13 +917,18 @@ impl ExtraColors {
                 press: exact(255, 255, 255, 0.06),
                 line3: exact(255, 255, 255, 0.18),
                 perm_bar: rgb(0x000000).into(),
-                ping_start: exact(224, 136, 159, 0.55),
+                ping_start: exact(92, 208, 192, 0.55),
                 composer_running: exact(237, 179, 120, 0.421),
-                on_fill: rgb(0xffffff).into(),
-                badge_source: rgb(0xb7410e).into(),
-                badge_tests: rgb(0x4a6b8a).into(),
-                badge_markdown: rgb(0x6b6b72).into(),
+                on_fill: rgb(0xf5f5f5).into(),
                 close_hover: rgb(0xc42b1c).into(),
+                callout_bg: rgb(0x111111).into(),
+                callout_border: rgb(0x2a2a2a).into(),
+                preview_paper: rgb(0x1d1d1d).into(),
+                preview_scrim: hsla(0., 0., 0., 0.5),
+                handle_fill: rgb(0xf5f5f5).into(),
+                mark_white: rgb(0xffffff).into(),
+                annot_white: rgb(0xffffff).into(),
+                annot_ink: rgb(0x1e1c1a).into(),
                 ping_fast_bg: hsla(148. / 360., 0.78, 0.29, 0.22),
                 ping_fast_fg: rgb(0x91d4a8).into(),
                 ping_fair_bg: hsla(30. / 360., 0.04, 0.92, 0.1),
@@ -982,7 +1009,7 @@ impl ExtraColors {
                 table_head: Hsla::from(rgb(0x2a7fc9)).opacity(0.10),
                 composer_bg: rgb(0xffffff).into(),
                 composer_edge: ink(0.12),
-                reply_link: rgb(0x7a1f3d).into(),
+                reply_link: rgb(0x18181b).into(),
                 user_bubble: rgb(0xececee).into(),
                 thought: rgb(0x2f7cc0).into(),
                 nudge: rgb(0x9a6400).into(),
@@ -998,13 +1025,18 @@ impl ExtraColors {
                 press: exact(0, 0, 0, 0.06),
                 line3: exact(0, 0, 0, 0.20),
                 perm_bar: rgb(0xfcfcfc).into(),
-                ping_start: exact(122, 31, 61, 0.55),
+                ping_start: exact(11, 117, 105, 0.55),
                 composer_running: exact(137, 74, 15, 0.428),
                 on_fill: rgb(0xffffff).into(),
-                badge_source: rgb(0xb7410e).into(),
-                badge_tests: rgb(0x4a6b8a).into(),
-                badge_markdown: rgb(0x6b6b72).into(),
                 close_hover: rgb(0xc42b1c).into(),
+                callout_bg: rgb(0xffffff).into(),
+                callout_border: rgb(0xd4d4d8).into(),
+                preview_paper: rgb(0xffffff).into(),
+                preview_scrim: hsla(0., 0., 0., 0.),
+                handle_fill: rgb(0xffffff).into(),
+                mark_white: rgb(0xffffff).into(),
+                annot_white: rgb(0xffffff).into(),
+                annot_ink: rgb(0x1e1c1a).into(),
                 ping_fast_bg: rgb(0xc3e6cd).into(),
                 ping_fast_fg: rgb(0x306440).into(),
                 ping_fair_bg: rgb(0xdcdbd9).into(),
@@ -1208,13 +1240,11 @@ pub struct Sizes {
     #[allow(dead_code)] // taken up by the Signal, live phases
     pub cool_ms: u64,               // 900: the cooling, a step landing hot and cooling to ink
     // The opening (`ui/intro.rs`), the one moment allowed to be a show.
-    pub opening_ms: u64,            // 1250: the whole opening, start to gone
-    pub opening_stagger_ms: u64,    // 35: each letter of the name rising after the one before
-    pub opening_flight_ms: u64,     // 330: the mark's flight to the title bar
+    pub opening_ms: u64,            // 900: the whole opening, start to gone
+    pub opening_stagger_ms: u64,    // 50: the name rising after the lead
+    pub opening_flight_ms: u64,     // 420: the dot's glide to its place after your name
     #[allow(dead_code)] // taken up by the Signal, live phases
     pub ribbon: Pixels,             // 18: the turn map's hit width
-    #[allow(dead_code)] // taken up by the Signal, live phases
-    pub rail_dot: Pixels,           // 7: a step's dot on the heat rail
     #[allow(dead_code)] // taken up by the Signal, live phases
     pub inbox_width: Pixels,        // 400: the Needs you popover
     #[allow(dead_code)] // taken up by the Signal, live phases
@@ -1304,6 +1334,19 @@ pub struct Sizes {
     pub tool_btn: Pixels,      // 28: a toolbar button
     #[allow(dead_code)] // in the design tokens; the file view's thumbnails use it
     pub thumb_rail: Pixels, // 112: the thumbnail rail
+    // Calm UI pass additions: step activity, consistent leading chevrons,
+    // model selector floor, inline code chip padding, Jump-to-latest clearance.
+    pub step_indent: Pixels,        // 20: child step rows indentation
+    pub step_icon: Pixels,          // 16: aligned step icon column
+    pub step_spinner: f32,          // 12: active step spinner arc diameter
+    pub step_spinner_stroke: f32,   // 1.5: active step spinner arc stroke
+    pub chevron: Pixels,            // 14: uniform leading disclosure chevron
+    pub model_name_narrow: Pixels,  // 96: model name cap when side panel is open
+    pub model_name_max: Pixels,     // 220: model name cap in full-width composer
+    pub code_chip_reach: f32,       // 3.5: horizontal reach of inline code chip paint
+    pub code_chip_inset: f32,       // 0.0: extra vertical inset fraction on top of rows()
+    pub code_chip_icon_shift: Pixels, // 0.5: left shift for file icon inside chip reach
+    pub jump_clearance: Pixels,     // 64: bottom clearance above composer for Jump-to-latest
 }
 
 impl Default for Sizes {
@@ -1350,11 +1393,10 @@ impl Default for Sizes {
             toast_in_ms: 200,
             tap_ms: 100,
             cool_ms: 900,
-            opening_ms: 1250,
-            opening_stagger_ms: 35,
-            opening_flight_ms: 330,
+            opening_ms: 900,
+            opening_stagger_ms: 50,
+            opening_flight_ms: 420,
             ribbon: px(18.),
-            rail_dot: px(7.),
             inbox_width: px(400.),
             bench_label: px(52.),
             bench_value: px(64.),
@@ -1422,6 +1464,87 @@ impl Default for Sizes {
             panel_footer: px(32.),
             tool_btn: px(28.),
             thumb_rail: px(112.),
+            step_indent: px(20.),
+            step_icon: px(16.),
+            step_spinner: 12.,
+            step_spinner_stroke: 1.5,
+            chevron: px(14.),
+            model_name_narrow: px(96.),
+            model_name_max: px(220.),
+            code_chip_reach: 3.5,
+            code_chip_inset: 0.0,
+            code_chip_icon_shift: px(0.5),
+            jump_clearance: px(64.),
+        }
+    }
+}
+
+/// Centralized animation durations and motion parameters so no inline `ms`
+/// literals appear in UI views.
+#[derive(Clone, Copy)]
+pub struct MotionTokens {
+    // Step activity view timings
+    pub step_spinner_ms: u64,
+    pub step_shimmer_ms: u64,
+    pub step_done_fade_ms: u64,
+    pub step_row_in_ms: u64,
+    pub step_row_stagger_ms: u64,
+    pub step_row_stagger_cap: usize,
+    pub step_row_slide_px: f32,
+    pub step_expand_ms: u64,
+    pub step_chevron_ms: u64,
+    pub step_expand_fade_start: f32,
+    pub step_hover_ms: u64,
+    pub reduced_fade_ms: u64,
+    // Shared view timings
+    pub flash_ms: u64,
+    pub pulse_ms: u64,
+    pub spin_ms: u64,
+    pub todo_pulse_ms: u64,
+    pub doc_pulse_ms: u64,
+    pub skeleton_ms: u64,
+    pub cursor_blink_ms: u64,
+    pub browser_pulse_ms: u64,
+    pub onboard_pulse_ms: u64,
+    pub onboard_swap_ms: u64,
+    pub onboard_loop_ms: u64,
+    pub double_click_ms: u64,
+}
+
+impl MotionTokens {
+    pub const DEFAULT_SPIN_MS: u64 = 900;
+    pub const ONBOARD_SLIDE_MS: u64 = 520;
+    pub const ONBOARD_STRIKE_MS: u64 = 700;
+    pub const SAVE_DEBOUNCE_MS: u64 = 500;
+}
+
+impl Default for MotionTokens {
+    fn default() -> Self {
+        Self {
+            step_spinner_ms: 900,
+            step_shimmer_ms: 1600,
+            step_done_fade_ms: 120,
+            step_row_in_ms: 160,
+            step_row_stagger_ms: 30,
+            step_row_stagger_cap: 5,
+            step_row_slide_px: 4.0,
+            step_expand_ms: 180,
+            step_chevron_ms: 140,
+            step_expand_fade_start: 0.6,
+            step_hover_ms: 80,
+            reduced_fade_ms: 100,
+            flash_ms: 1600,
+            pulse_ms: 1000,
+            spin_ms: Self::DEFAULT_SPIN_MS,
+            todo_pulse_ms: 1100,
+            doc_pulse_ms: 1200,
+            skeleton_ms: 1500,
+            cursor_blink_ms: 1000,
+            browser_pulse_ms: 1100,
+            onboard_pulse_ms: 2400,
+            onboard_swap_ms: 260,
+            onboard_loop_ms: 4200,
+            double_click_ms: 700,
         }
     }
 }
@@ -1651,6 +1774,72 @@ pub fn menu_row(
     }
 }
 
+/// Centralized easing curves so views never hardcode cubic-bezier parameters.
+pub mod easing {
+    /// A CSS `cubic-bezier(x1, y1, x2, y2)` at normalized time `k` (`0..=1`).
+    pub fn bezier(x1: f32, y1: f32, x2: f32, y2: f32, k: f32) -> f32 {
+        let k = k.clamp(0., 1.);
+        let at = |a: f32, b: f32, t: f32| {
+            let u = 1. - t;
+            3. * u * u * t * a + 3. * u * t * t * b + t * t * t
+        };
+        let slope = |a: f32, b: f32, t: f32| {
+            let u = 1. - t;
+            3. * u * u * a + 6. * u * t * (b - a) + 3. * t * t * (1. - b)
+        };
+        let mut t = k;
+        for _ in 0..5 {
+            let d = slope(x1, x2, t);
+            if d.abs() < 1e-6 {
+                break;
+            }
+            t = (t - (at(x1, x2, t) - k) / d).clamp(0., 1.);
+        }
+        if (at(x1, x2, t) - k).abs() > 1e-4 {
+            let (mut lo, mut hi) = (0_f32, 1_f32);
+            for _ in 0..30 {
+                t = (lo + hi) / 2.;
+                if at(x1, x2, t) < k {
+                    lo = t;
+                } else {
+                    hi = t;
+                }
+            }
+        }
+        at(y1, y2, t)
+    }
+
+    /// Out quintic deceleration (`ease_out`).
+    pub fn ease_out(k: f32) -> f32 {
+        1. - (1. - k.clamp(0., 1.)).powi(5)
+    }
+
+    /// Cubic in-out for panel slides and folds.
+    pub fn ease_move(k: f32) -> f32 {
+        let k = k.clamp(0., 1.);
+        if k < 0.5 {
+            4. * k * k * k
+        } else {
+            1. - (-2. * k + 2.).powi(3) / 2.
+        }
+    }
+
+    /// Standard CSS `ease-in-out` (`cubic-bezier(0.42, 0, 0.58, 1)`).
+    pub fn ease_in_out(k: f32) -> f32 {
+        bezier(0.42, 0.0, 0.58, 1.0, k)
+    }
+
+    /// Step row arrival (`cubic-bezier(0.2, 0, 0, 1)`).
+    pub fn step_arrive(k: f32) -> f32 {
+        bezier(0.2, 0.0, 0.0, 1.0, k)
+    }
+
+    /// Step group expand/collapse deceleration (`cubic-bezier(0.2, 0, 0, 1)`).
+    pub fn step_expand(k: f32) -> f32 {
+        bezier(0.2, 0.0, 0.0, 1.0, k)
+    }
+}
+
 #[cfg(test)]
 mod look_tests {
     use super::*;
@@ -1705,7 +1894,7 @@ mod signal_spec {
     #[test]
     fn surfaces_inks_and_signal_are_the_specs() {
         for (dark, want) in [
-            (true, [0x000000, 0x000000, 0x000000, 0x111111, 0x111111, 0x000000, 0xf5f5f5, 0xf5f5f5, 0xa1a1a1, 0xa1a1a1, 0xe0889f, 0xa8324f, 0xfff7ef, 0x9fd39a, 0xff8a7a]),
+            (true, [0x000000, 0x000000, 0x000000, 0x111111, 0x1d1d1d, 0x000000, 0xf5f5f5, 0xf5f5f5, 0xa1a1a1, 0xa1a1a1, 0xe0889f, 0xa8324f, 0xfff7ef, 0x9fd39a, 0xff8a7a]),
             (false, [0xfcfcfc, 0xfafafa, 0xfcfcfc, 0xffffff, 0xffffff, 0xf4f4f5, 0x18181b, 0x18181b, 0x696972, 0x71717b, 0x7a1f3d, 0x7a1f3d, 0xf08a1c, 0x2f6b2b, 0xb82a1a]),
         ] {
             let t = Theme::of(Look::Calm, dark);
@@ -1734,23 +1923,24 @@ mod signal_spec {
             assert_eq!(e.code_inline_fg, t.colors.text_body, "inline code takes the body's ink");
             assert_eq!(e.code_inline_bg.s, 0., "inline code's pill is neutral");
             assert_eq!(solid(e.perm_bar), if dark { 0x000000 } else { 0xfcfcfc });
-            assert_eq!(rgba8(t.waiting_edge()), if dark { (224, 136, 159, 450) } else { (122, 31, 61, 450) });
+            assert_eq!(rgba8(t.waiting_edge()), if dark { (92, 208, 192, 450) } else { (11, 117, 105, 450) });
             assert_eq!(rgba8(e.composer_running), if dark { (237, 179, 120, 421) } else { (137, 74, 15, 428) });
             assert_eq!(
                 (solid(e.ctx_tools), solid(e.ctx_mcp)),
                 (0x8ab0d6, if dark { 0x5f7fa3 } else { 0x4f6f94 })
             );
-            assert_eq!((solid(e.badge_source), solid(e.badge_tests), solid(e.badge_markdown)), (0xb7410e, 0x4a6b8a, 0x6b6b72));
-            assert_eq!((solid(e.close_hover), solid(e.on_fill)), (0xc42b1c, 0xffffff));
+            assert_eq!(solid(e.callout_bg), if dark { 0x111111 } else { 0xffffff });
+            assert_eq!(solid(e.reply_link), if dark { 0xf5f5f5 } else { 0x18181b });
+            assert_eq!((solid(e.close_hover), solid(e.on_fill)), (0xc42b1c, if dark { 0xf5f5f5 } else { 0xffffff }));
         }
     }
 
     #[test]
     fn radii_type_and_motion_are_the_specs() {
         let t = Theme::of(Look::Calm, true);
-        let (r, z) = (&t.radius, &t.size);
+        let (r, z, m) = (&t.radius, &t.size, &t.motion);
         let f = |p: Pixels| f32::from(p);
-        assert_eq!([f(r.card), f(z.composer_radius), f(z.radius_bubble), f(z.radius_well), f(r.button), f(z.radius_row), f(z.radius_tag), f(r.small)], [12., 16., 14., 9., 8., 7., 5., 4.]);
+        assert_eq!([f(r.card), f(z.composer_radius), f(z.radius_bubble), f(z.radius_well), f(r.button), f(z.radius_row), f(z.radius_tag), f(r.small)], [12., 12., 14., 9., 8., 7., 5., 4.]);
         assert!(f(r.pill) >= 999.);
         assert_eq!([f(t.text.body_sm), f(z.chat_text), f(z.text_small), f(z.code_text), f(z.text_meta), f(z.key_text), f(z.text_tiny), f(z.text_micro), f(z.text_ui_plus), f(z.text_lead)], [13., 15., 12.5, 12., 11.5, 10.5, 11., 10., 13.5, 14.]);
         assert_eq!(f(z.chat_text) * z.line_height_chat, 23.);
@@ -1758,8 +1948,34 @@ mod signal_spec {
         assert_eq!((z.pop_in_ms, t.motion_ms, z.panel_in_ms), (120, 200, 280));
         // Signal, live: press feedback and the cooling (D4).
         assert_eq!((z.tap_ms, z.cool_ms), (100, 900));
-        assert_eq!((z.opening_ms, z.opening_stagger_ms, z.opening_flight_ms), (1250, 35, 330));
-        assert_eq!([f(z.ribbon), f(z.rail_dot), f(z.inbox_width), f(z.bench_label), f(z.bench_value)], [18., 7., 400., 52., 64.]);
+        assert_eq!((z.opening_ms, z.opening_stagger_ms, z.opening_flight_ms), (900, 50, 420));
+        assert_eq!([f(z.ribbon), f(z.inbox_width), f(z.bench_label), f(z.bench_value)], [18., 400., 52., 64.]);
+        assert_eq!(
+            [
+                f(z.step_indent),
+                f(z.step_icon),
+                z.step_spinner,
+                z.step_spinner_stroke,
+                f(z.chevron),
+                f(z.jump_clearance),
+            ],
+            [20., 16., 12., 1.5, 14., 64.]
+        );
+        assert_eq!(
+            (
+                m.step_spinner_ms,
+                m.step_shimmer_ms,
+                m.step_done_fade_ms,
+                m.step_row_in_ms,
+                m.step_row_stagger_ms,
+                m.step_row_stagger_cap,
+                m.step_expand_ms,
+                m.step_chevron_ms,
+                m.step_hover_ms,
+                m.reduced_fade_ms,
+            ),
+            (900, 1600, 120, 160, 30, 5, 180, 140, 80, 100)
+        );
     }
 
     #[test]
