@@ -306,6 +306,19 @@ fn environment(
             .child(words)
             .into_any_element()
     };
+    // A branch in mono like the folder, cut in the middle: worktree
+    // branches differ at their end.
+    let branch_text = |words: SharedString| {
+        div()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis_middle()
+            .font_family(t.font_mono.clone())
+            .text_size(t.text.caption)
+            .child(words)
+            .into_any_element()
+    };
     let runs_on = s.chat_remote(chat).map_or("This computer".to_string(), |r| r.target.dotted());
     // The folder in full (what a click copies), and as the row shows it:
     // its end, which names the place, rather than its start.
@@ -322,12 +335,12 @@ fn environment(
         },
     };
     let shown = match &full {
-        Some(f) if far => super::paths::tail(f, 3),
-        Some(f) => super::paths::folder_line(std::path::Path::new(f)),
+        Some(f) if far => f.clone(),
+        Some(f) => super::paths::home_short(std::path::Path::new(f)),
         None => NO_FOLDER.to_string(),
     };
     let folder_tip: SharedString = match &full {
-        Some(f) => format!("{f}\nClick to copy").into(),
+        Some(f) => f.clone().into(),
         None => "Move the chat to another project".into(),
     };
     // How far the branch is from its upstream, when the repository has been
@@ -379,6 +392,12 @@ fn environment(
                 .child(
                     div()
                         .id("session-folder")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label(if full.is_some() {
+                            "Copy the folder's path"
+                        } else {
+                            "Move the chat to another project"
+                        })
                         .min_w_0()
                         .cursor_pointer()
                         // One face per kind of value: a path in mono, words
@@ -390,7 +409,15 @@ fn environment(
                         .tooltip(move |w, cx| {
                             gpui::component::tooltip::Tooltip::new(folder_tip.clone()).build(w, cx)
                         })
-                        .child(text(shown.into()))
+                        // Cut from the start: a folder's end names it.
+                        .child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis_start()
+                                .child(SharedString::from(shown)),
+                        )
                         .when_some(full.clone(), |d, full| {
                             let st = st.clone();
                             d.on_click(move |_, _, cx| {
@@ -408,7 +435,7 @@ fn environment(
                     d.child(
                         super::button::Button::icon(
                             "session-move",
-                            "icons/folder-open.svg",
+                            "icons/folder-input.svg",
                             "Move the chat to another project",
                         )
                         .compact()
@@ -426,7 +453,7 @@ fn environment(
                     .gap(t.space.tight)
                     .min_w_0()
                     .child(icon("icons/git-branch.svg", t.size.icon_xs, t.colors.text_subtle))
-                    .child(text(w.branch.clone().into()))
+                    .child(branch_text(w.branch.clone().into()))
                     .into_any_element(),
             ))
         })
@@ -439,7 +466,7 @@ fn environment(
                     .gap(t.space.tight)
                     .min_w_0()
                     .child(icon("icons/git-branch.svg", t.size.icon_xs, t.colors.text_subtle))
-                    .child(text(s.branch.clone().into()))
+                    .child(branch_text(s.branch.clone()))
                     .children(drift.map(|d| {
                         div()
                             .flex_none()

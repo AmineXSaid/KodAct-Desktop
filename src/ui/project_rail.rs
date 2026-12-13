@@ -538,7 +538,7 @@ impl Render for ProjectRail {
                         .text_right()
                         .overflow_hidden()
                         .whitespace_nowrap()
-                        .text_ellipsis()
+                        .text_ellipsis_middle()
                         .text_size(t.text.body_sm)
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(if on {

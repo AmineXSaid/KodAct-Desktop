@@ -30,16 +30,6 @@ fn under_home(path: &Path, home: Option<&Path>) -> String {
     }
 }
 
-/// A project folder as one line: from the home, then its last three parts
-/// ("~/src/kodact", "…/work/clients/acme-api").
-pub fn folder_line(path: &Path) -> String {
-    let short = home_short(path);
-    if short.starts_with('~') && short.matches(['/', '\\']).count() <= 3 {
-        return short;
-    }
-    tail(&short, 3)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,11 +51,5 @@ mod tests {
         assert_eq!(under_home(home, Some(home)), "/home/me");
         assert_eq!(under_home(Path::new("/opt/elsewhere"), Some(home)), "/opt/elsewhere");
         assert_eq!(under_home(Path::new("/opt/elsewhere"), None), "/opt/elsewhere");
-    }
-
-    #[test]
-    fn a_deep_folder_keeps_its_end() {
-        assert_eq!(folder_line(Path::new("/srv/work/clients/acme/api")), "…/clients/acme/api");
-        assert_eq!(folder_line(Path::new("/srv")), "/srv");
     }
 }
