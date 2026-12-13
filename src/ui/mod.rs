@@ -77,6 +77,7 @@ pub mod office_editor;
 pub mod onboarding;
 pub mod page_field;
 pub mod panel_chrome;
+pub mod paths;
 pub mod permissions_editor;
 pub mod pet;
 pub mod planned;

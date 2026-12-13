@@ -16530,6 +16530,16 @@ impl AppState {
         self.edit_project(self.current_project, cx, |p| p.worktree_default = on);
     }
 
+    /// The branch the status bar names: the open chat's own worktree
+    /// branch when it works in one, else the project's. True for a worktree.
+    pub fn shown_branch(&self) -> (SharedString, bool) {
+        let open = (self.screen == Screen::Chat).then_some(self.current).flatten();
+        match open.and_then(|id| self.chat_worktree(id)) {
+            Some(w) => (w.branch.clone().into(), true),
+            None => (self.branch.clone(), false),
+        }
+    }
+
     /// The worktree of chat `id`, when it has one.
     pub fn chat_worktree(&self, id: usize) -> Option<&crate::worktree::Worktree> {
         self.chats.iter().find(|c| c.id == id)?.worktree.as_ref()
@@ -20323,6 +20333,30 @@ mod tests {
         // Without a worktree, the project's folder as before.
         s.chats.push(Chat::new(902, 901, "Plain".into()));
         assert_eq!(s.chat_remote(902), Some(project));
+    }
+
+    #[test]
+    fn the_status_bar_names_the_open_chats_worktree_branch() {
+        let mut s = AppState::new();
+        s.branch = "main".into();
+        s.chats.push(Chat {
+            worktree: Some(crate::worktree::Worktree {
+                branch: "kodact/fix-0003".into(),
+                path: "/w/app/fix-0003".into(),
+                base: "main".into(),
+            }),
+            ..Chat::new(930, 0, "In a worktree".into())
+        });
+        s.chats.push(Chat::new(931, 0, "Plain".into()));
+        s.screen = Screen::Chat;
+        s.current = Some(930);
+        assert_eq!(s.shown_branch(), ("kodact/fix-0003".into(), true));
+        s.current = Some(931);
+        assert_eq!(s.shown_branch(), ("main".into(), false));
+        // Away from the chat, the project's branch.
+        s.current = Some(930);
+        s.screen = Screen::Projects;
+        assert_eq!(s.shown_branch(), ("main".into(), false));
     }
 
     #[test]

@@ -51,6 +51,7 @@ pub fn render(
             .child(div().size(px(6.)).rounded_full().bg(dot))
             .child(words)
     });
+    let (branch, in_worktree) = s.shown_branch();
     div()
         .relative()
         .flex_none()
@@ -62,7 +63,7 @@ pub fn render(
         .text_size(t.text.caption)
         .text_color(t.colors.text_muted)
         .child(super::remote_menu::indicator(s, state.clone(), t))
-        .when(!s.branch.is_empty(), |d| {
+        .when(!branch.is_empty(), |d| {
             d.child(
                 div()
                     .flex()
@@ -73,9 +74,11 @@ pub fn render(
                         t.size.icon_xs,
                         t.colors.text_muted,
                     ))
-                    .child(s.branch.clone())
-                    // How far it is from its upstream: "↑1".
-                    .children(drift(s)),
+                    .child(branch.clone())
+                    // How far it is from its upstream: "↑1". A worktree's
+                    // branch has no upstream of its own: the drift is the
+                    // project's, so it isn't shown there.
+                    .when(!in_worktree, |d| d.children(drift(s))),
             )
         })
         .child(div().flex_1())
