@@ -285,7 +285,12 @@ impl ChatView {
         } else {
             None
         };
-        // One timer for the turn, whatever the line says meanwhile.
+        // One timer for the turn, whatever the line says meanwhile: the
+        // turn's own start, so the side panel's live line reads the same.
+        let turn_at = {
+            let s = self.state.read(cx);
+            s.chat().and_then(|c| s.turn_started(c.id))
+        };
         match (step, &mut self.step) {
             (Some((activity, label, detail)), Some((a, shown, d, _))) => {
                 *a = activity;
@@ -293,7 +298,7 @@ impl ChatView {
                 *d = detail;
             }
             (Some((activity, label, detail)), _) => {
-                self.step = Some((activity, label, detail, Instant::now()))
+                self.step = Some((activity, label, detail, turn_at.unwrap_or_else(Instant::now)))
             }
             (None, _) => self.step = None,
         }

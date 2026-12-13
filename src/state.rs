@@ -96,7 +96,7 @@ impl ToolKind {
             ToolKind::Bash => "icons/terminal.svg",
             ToolKind::Search => "icons/search.svg",
             ToolKind::Web | ToolKind::WebSearch => "icons/globe.svg",
-            ToolKind::Other => "icons/cpu.svg",
+            ToolKind::Other => "icons/tool.svg",
         }
     }
 }
