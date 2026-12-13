@@ -385,19 +385,18 @@ fn environment(
         .child(line(
             "Folder",
             div()
+                .group("session-folder-row")
                 .flex()
                 .items_center()
                 .gap(t.space.tight)
                 .min_w_0()
                 .child(
+                    // A click moves the chat to another project, as it
+                    // always has; the whole path is in the tooltip.
                     div()
                         .id("session-folder")
                         .role(gpui::accesskit::Role::Button)
-                        .aria_label(if full.is_some() {
-                            "Copy the folder's path"
-                        } else {
-                            "Move the chat to another project"
-                        })
+                        .aria_label("Move the chat to another project")
                         .min_w_0()
                         .cursor_pointer()
                         // One face per kind of value: a path in mono, words
@@ -418,28 +417,35 @@ fn environment(
                                 .text_ellipsis_start()
                                 .child(SharedString::from(shown)),
                         )
-                        .when_some(full.clone(), |d, full| {
+                        .on_click({
                             let st = st.clone();
-                            d.on_click(move |_, _, cx| {
-                                cx.write_to_clipboard(gpui::ClipboardItem::new_string(full.clone()));
-                                st.update(cx, |s, cx| s.show_toast("Copied the folder's path", cx));
-                            })
-                        })
-                        .when(full.is_none(), |d| {
-                            let st = st.clone();
-                            d.on_click(move |ev, _, cx| move_chat(&st, chat, ev.position(), cx))
+                            move |ev, _, cx| move_chat(&st, chat, ev.position(), cx)
                         }),
                 )
-                .when(full.is_some(), |d| {
+                // Copying the whole path is this small button, shown while
+                // the line is hovered.
+                .when_some(full.clone(), |d, full| {
                     let st = st.clone();
                     d.child(
-                        super::button::Button::icon(
-                            "session-move",
-                            "icons/folder-input.svg",
-                            "Move the chat to another project",
-                        )
-                        .compact()
-                        .on_click(move |ev, _, cx| move_chat(&st, chat, ev.position(), cx)),
+                        div()
+                            .flex_none()
+                            .invisible()
+                            .group_hover("session-folder-row", |d| d.visible())
+                            .child(
+                                super::button::Button::icon(
+                                    "session-copy-folder",
+                                    "icons/copy.svg",
+                                    "Copy the folder's path",
+                                )
+                                .compact()
+                                .on_click(move |_, _, cx| {
+                                    cx.stop_propagation();
+                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                        full.clone(),
+                                    ));
+                                    st.update(cx, |s, cx| s.show_toast("Path copied", cx));
+                                }),
+                            ),
                     )
                 })
                 .into_any_element(),

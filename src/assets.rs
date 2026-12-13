@@ -113,7 +113,6 @@ icons!(
     "file-archive",
     "network",
     "database",
-    "folder-input",
     "folder-open",
     "git-branch",
     "globe",
