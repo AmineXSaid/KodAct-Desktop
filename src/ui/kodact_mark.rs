@@ -175,12 +175,22 @@ pub struct Mark {
     shift: [f32; 3],
     /// Optional uniform/live tint overriding the default lime + ink pair.
     color: Option<Hsla>,
+    /// With `color`: every stroke in it, the `/` too (`quiet`).
+    uniform: bool,
 }
 
 impl Mark {
     /// Draw the mark in this colour instead of the default sprite palette.
     pub fn color(mut self, color: Hsla) -> Self {
         self.color = Some(color);
+        self
+    }
+
+    /// Draw every stroke in one colour, the `/` included: the home screen's
+    /// mark, set back in grey so the burgundy dot is the only colour.
+    pub fn quiet(mut self, color: Hsla) -> Self {
+        self.color = Some(color);
+        self.uniform = true;
         self
     }
 }
@@ -201,6 +211,7 @@ impl RenderOnce for Mark {
         for stroke in Stroke::ALL {
             let idx = stroke.index();
             let base = match (self.color, stroke) {
+                (Some(c), _) if self.uniform => c,
                 (Some(c), Stroke::Slash) => mix(c, ink, 0.55),
                 (Some(c), _) => c,
                 (None, Stroke::Slash) => ink,
@@ -311,6 +322,7 @@ pub fn mark(size: f32) -> Mark {
         lit: [1., 1., 1.],
         shift: [0.; 3],
         color: None,
+        uniform: false,
     }
 }
 

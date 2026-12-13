@@ -1292,7 +1292,8 @@ pub struct Sizes {
     pub compact_window: Pixels, // 1180: at or under it the window keeps the chat alone: the sidebar and the Session panel step aside
     pub edge_fade: Pixels, // 40: the transcript fading out where the composer meets it
     pub home_heading: Pixels, // 36: the home screen's heading, Anthropic Sans Display 600
-    pub mark_home: Pixels, // 44: the mark beside the home screen's greeting
+    pub mark_home: Pixels, // 44: the mark above the home screen's greeting
+    pub home_name: Pixels, // 56: your name under the home screen's greeting, ended by the burgundy dot
     // The right side's shared chrome (`ui/panel_chrome.rs`). Type: a panel's
     // title 14 semibold, toolbar labels 12 medium, body 13.
     pub title_commands: Pixels, // 272: the title bar's commands field
@@ -1442,6 +1443,7 @@ impl Default for Sizes {
             edge_fade: px(40.),
             home_heading: px(36.),
             mark_home: px(44.),
+            home_name: px(56.),
             title_commands: px(272.),
             key_text: px(10.5),
             radius_row: px(7.),
