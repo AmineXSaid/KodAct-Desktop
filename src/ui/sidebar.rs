@@ -458,7 +458,17 @@ impl Render for Sidebar {
                 None => "Recents".into(),
             };
             let active_project = project.is_some_and(|id| s.screen == Screen::Project(id));
-            let lead = group_lead(&t, project.map(|_| name.as_ref()), in_pinned);
+            // Two projects can share initials ("KD" and "KD"): a remote one
+            // shows its machine's icon instead, and hovering names the folder.
+            let path = project.and_then(|id| s.project(id)).map(|p| p.path.clone());
+            let remote_icon = path
+                .as_deref()
+                .and_then(crate::remote::Remote::parse)
+                .map(|r| r.target.icon());
+            let lead = group_lead(&t, project.map(|_| (name.as_ref(), remote_icon)), in_pinned);
+            let tip: Option<SharedString> = path
+                .as_deref()
+                .map(|p| project_tip(p, crate::rules::home_dir().as_deref()).into());
             let gk = gkey.clone();
             let state_proj = self.state.clone();
             list = list.child(
@@ -485,6 +495,11 @@ impl Render for Sidebar {
                     .cursor_pointer()
                     .when(active_project, |d| crate::theme::selected(&t, d))
                     .when(!active_project, |d| d.hover(move |st| st.bg(hover)))
+                    .when_some(tip, |d, tip| {
+                        d.tooltip(move |w, cx| {
+                            gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
+                        })
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(pid) = project {
                             state_proj.update(cx, |s, cx| s.show_project(pid, cx));
@@ -1554,9 +1569,35 @@ fn part_captions(is_project: impl Iterator<Item = bool>) -> Vec<Option<&'static 
         .collect()
 }
 
-/// A part's lead in the list: a project's initials on a small tile, the
-/// pin for what you pinned, a speech mark for plain chats.
-fn group_lead(t: &crate::theme::Theme, project: Option<&str>, pinned: bool) -> gpui::AnyElement {
+/// A project's initials: the first letters of its first two words, so
+/// "KodAct-Desktop" reads "KD".
+fn initials(name: &str) -> String {
+    name.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .take(2)
+        .filter_map(|w| w.chars().next())
+        .flat_map(char::to_uppercase)
+        .collect()
+}
+
+/// Where a project lives, for its tooltip: the machine and its path for a
+/// remote one ("WSL · Ubuntu-24.04 · ~/code/kodact"), the folder with `~`
+/// for home for a local one.
+fn project_tip(path: &std::path::Path, home: Option<&std::path::Path>) -> String {
+    match crate::remote::Remote::parse(path) {
+        Some(r) => format!("{} · {}", r.target.dotted(), r.path),
+        None => crate::rules::display_path(path, home),
+    }
+}
+
+/// A part's lead in the list: a project's initials on a small tile (its
+/// machine's icon when it is remote), the pin for what you pinned, a
+/// speech mark for plain chats.
+fn group_lead(
+    t: &crate::theme::Theme,
+    project: Option<(&str, Option<&'static str>)>,
+    pinned: bool,
+) -> gpui::AnyElement {
     let slot = div()
         .size(px(18.))
         .flex_none()
@@ -1564,23 +1605,21 @@ fn group_lead(t: &crate::theme::Theme, project: Option<&str>, pinned: bool) -> g
         .items_center()
         .justify_center();
     match project {
-        Some(name) => {
-            let letters: String = name
-                .split(|c: char| !c.is_alphanumeric())
-                .filter(|w| !w.is_empty())
-                .take(2)
-                .filter_map(|w| w.chars().next())
-                .flat_map(char::to_uppercase)
-                .collect();
-            slot.rounded(t.radius.small)
+        Some((name, remote)) => {
+            let tile = slot
+                .rounded(t.radius.small)
                 .bg(t.extra.selected)
                 .border_1()
-                .border_color(t.extra.border_strong)
-                .text_size(px(9.))
-                .font_weight(FontWeight::BOLD)
-                .text_color(t.colors.text_muted)
-                .child(letters)
-                .into_any_element()
+                .border_color(t.extra.border_strong);
+            match remote {
+                Some(glyph) => tile.child(icon(glyph, t.size.icon_xs, t.colors.text_muted)),
+                None => tile
+                    .text_size(px(9.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(t.colors.text_muted)
+                    .child(initials(name)),
+            }
+            .into_any_element()
         }
         None => slot
             .child(icon(
@@ -1780,6 +1819,28 @@ impl TopNav {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_project_tile_takes_two_initials() {
+        assert_eq!(super::initials("KodAct-Desktop"), "KD");
+        assert_eq!(super::initials("kodact desktop app"), "KD");
+        assert_eq!(super::initials("api"), "A");
+        assert_eq!(super::initials("--"), "");
+    }
+
+    #[test]
+    fn a_project_tooltip_names_its_folder_and_machine() {
+        use std::path::Path;
+        let home = Path::new("/home/me");
+        assert_eq!(
+            super::project_tip(Path::new("/home/me/code/kodact"), Some(home)),
+            "~/code/kodact"
+        );
+        assert_eq!(super::project_tip(Path::new("/srv/kodact"), Some(home)), "/srv/kodact");
+        let ssh = super::project_tip(Path::new("ssh://box/~/code/kodact"), Some(home));
+        assert!(ssh.ends_with(" · ~/code/kodact"), "{ssh}");
+        assert!(ssh.contains("box"), "{ssh}");
+    }
+
     #[test]
     fn the_projects_have_a_header_like_chats() {
         // Pinned, two projects, then plain chats.
