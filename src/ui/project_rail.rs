@@ -520,15 +520,22 @@ impl Render for ProjectRail {
                 .when(on, |d| d.bg(hover))
                 .hover(move |st| st.bg(hover))
                 .child(icon(glyph, t.size.icon_sm, t.colors.text_muted))
+                // The title never gives way: a long action (a branch name
+                // on Repository) shortens with an ellipsis instead of
+                // squeezing the title into a mid-word wrap.
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
+                        .flex_none()
+                        .whitespace_nowrap()
                         .text_color(t.colors.text_strong)
                         .child(title),
                 )
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_right()
                         .text_size(t.text.body_sm)
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(if on {
@@ -536,8 +543,15 @@ impl Render for ProjectRail {
                         } else {
                             t.colors.text
                         })
-                        .child(if on { "Close".to_string() } else { action }),
+                        .child(if on { "Close".to_string() } else { action.clone() }),
                 )
+                // The branch may be cut short above; its full name on hover.
+                .when(part == Part::Repository && !on && !action.is_empty(), |d| {
+                    let tip = SharedString::from(action.clone());
+                    d.tooltip(move |w, cx| {
+                        gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
+                    })
+                })
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle(part, cx)))
         };
         let rows = div()
