@@ -250,10 +250,15 @@ pub fn render(
             .and_then(|sh| sh.get(sheet))
             .map(|sh| {
                 format!(
-                    "{} · {} rows × {} columns{}",
+                    "{} · {} rows × {} columns{}{}",
                     sh.name,
                     sh.total_rows,
                     sh.total_cols,
+                    match sh.charts {
+                        0 => String::new(),
+                        1 => " · 1 chart".to_string(),
+                        n => format!(" · {n} charts"),
+                    },
                     if sheet_edits.is_empty() {
                         String::new()
                     } else {

@@ -346,6 +346,18 @@ impl Workspace {
         }
     }
 
+    /// The composer is on screen and nothing sits over it: a chat (or the
+    /// welcome screen), with no settings, palette, chat menu or first-run
+    /// sheet open.
+    fn composer_takes_keys(&self, cx: &App) -> bool {
+        let s = self.state.read(cx);
+        s.screen == Screen::Chat
+            && !s.onboarding
+            && !s.settings_open
+            && !s.palette_open
+            && s.chat_menu.is_none()
+    }
+
     /// Ctrl+`: show the dock (starting a shell when it has none) and give
     /// it the keyboard, or hide it and hand the keyboard back.
     /// A key came within 700ms of another typed one: a word is being typed.
@@ -1847,13 +1859,38 @@ impl Render for Workspace {
             .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
                 this.keep_keys_in_view(window, cx)
             }))
+            // A click on blank space of a chat leaves the keyboard with no
+            // one (or on the window): give it back to the composer once the
+            // click is done, so typing goes on in the box and Shift Tab
+            // still turns the mode. A click that focused something (a
+            // button, a menu, the transcript's find bar) keeps it.
+            .on_any_mouse_down(cx.listener(|_, _, window, cx| {
+                cx.on_next_frame(window, |this, window, cx| {
+                    let nobody = this.focus.is_focused(window) || window.focused(cx).is_none();
+                    if nobody && this.composer_takes_keys(cx) {
+                        this.focus_composer(window, cx);
+                    }
+                });
+            }))
             // While a chat's menu shows, its letters run its rows, wherever
             // the focus is (Claude Code's session menu works the same).
             // Tab and Shift Tab walk the controls (rows, pills, buttons) when
             // the focused one doesn't take the key itself; Enter or Space
             // presses it.
-            .on_key_down(cx.listener(|_, ev: &gpui::KeyDownEvent, window, cx| {
+            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
                 let m = &ev.keystroke.modifiers;
+                // Nothing has the keyboard (a menu that closed gave it to
+                // the window): on a chat the composer takes it back, so
+                // typed words start the message instead of vanishing.
+                let nobody = this.focus.is_focused(window) || window.focused(cx).is_none();
+                let bare = nobody && this.composer_takes_keys(cx);
+                if bare && !m.control && !m.alt && !m.platform {
+                    if let Some(text) = ev.keystroke.key_char.as_deref().filter(|c| typed_char(c)) {
+                        cx.stop_propagation();
+                        this.composer.update(cx, |c, cx| c.type_in(text, window, cx));
+                        return;
+                    }
+                }
                 if ev.keystroke.key == "tab" && !m.control && !m.alt && !m.platform {
                     cx.stop_propagation();
                     if m.shift {
@@ -3003,6 +3040,12 @@ pub const NARROW_CHAT: f32 = 600.;
 
 /// At or under `Sizes::compact_window` the sidebar folds to its rail and
 /// the Session panel steps aside, so the chat keeps its room.
+/// A key that types a character into a text box: printable, not a
+/// control code (Enter, Escape and Backspace carry those).
+fn typed_char(c: &str) -> bool {
+    !c.is_empty() && c.chars().all(|ch| !ch.is_control())
+}
+
 fn is_compact(window: &Window, t: &crate::theme::Theme) -> bool {
     window.viewport_size().width <= t.size.compact_window
 }
@@ -3465,6 +3508,13 @@ pub fn switcher_menu(
 #[cfg(test)]
 mod tests {
     use super::share_out;
+
+    #[test]
+    fn only_printable_keys_go_to_the_composer() {
+        use super::typed_char;
+        assert!(typed_char("a") && typed_char(" ") && typed_char("é") && typed_char("?"));
+        assert!(!typed_char("") && !typed_char("\n") && !typed_char("\u{1b}") && !typed_char("\u{8}"));
+    }
 
     #[test]
     fn the_welcome_dot_lands_on_its_place() {

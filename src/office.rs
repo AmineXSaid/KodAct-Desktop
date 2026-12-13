@@ -66,6 +66,8 @@ pub struct Sheet {
     pub widths: Vec<Option<f32>>,
     /// Rows frozen at the top.
     pub frozen_rows: usize,
+    /// Charts on the sheet, which the grid does not draw (Pages does).
+    pub charts: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -73,6 +75,8 @@ pub struct CellText {
     /// As the workbook shows it: its number format applied.
     pub text: String,
     pub numeric: bool,
+    /// Its number, for the rules that compare it (`xlsx_rules.rs`).
+    pub value: Option<f64>,
     /// How it looks and what it computes (`xlsx_style.rs`).
     pub look: crate::xlsx_style::Look,
 }
@@ -99,6 +103,8 @@ pub struct Doc {
     pub notes: Vec<String>,
     /// Its pages are being drawn (LibreOffice is at work).
     pub drawing: bool,
+    /// A workbook as it prints: the page (from 0) each sheet starts on.
+    pub sheet_starts: Vec<usize>,
 }
 
 /// One PDF page as a picture, and its size in pixels.
@@ -330,6 +336,79 @@ pub fn draw(name: &str, bytes: &[u8]) -> Result<(Vec<Page>, usize), String> {
         .unwrap_or_else(|_| Err("the pages could not be drawn".into()))
 }
 
+/// A workbook's pages as they print, and the page each sheet starts on
+/// (`sheet_starts`), so Pages can open where a sheet prints.
+pub fn draw_workbook(name: &str, bytes: &[u8]) -> Result<Doc, String> {
+    let pdf = crate::office_render::to_pdf(name, bytes)?;
+    let (pages, total) = std::panic::catch_unwind(|| pages(&pdf))
+        .unwrap_or_else(|_| Err("the pages could not be drawn".into()))?;
+    let texts = page_texts(&pdf);
+    let sheets = sheets(bytes).unwrap_or_default();
+    let sheet_starts = sheet_starts(&sheets, &texts, pages.len());
+    Ok(Doc {
+        pages,
+        total,
+        sheet_starts,
+        ..Default::default()
+    })
+}
+
+/// Each page's text, in order (empty where none could be read).
+fn page_texts(pdf: &[u8]) -> Vec<String> {
+    let Ok(doc) = lopdf::Document::load_mem(pdf) else {
+        return vec![];
+    };
+    let pages: Vec<u32> = doc.get_pages().keys().copied().take(MAX_PAGES).collect();
+    pages
+        .into_iter()
+        .map(|n| doc.extract_text(&[n]).unwrap_or_default())
+        .collect()
+}
+
+/// Letters and digits alone, lower case: PDF text loses spacing and breaks
+/// lines where a cell wrapped, so words are compared without them.
+fn squash(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// The page each sheet starts on. Sheets print in order, each from a page
+/// of its own: a sheet starts on the first page after the last sheet's
+/// start that holds the words of its first filled cells; one with no words
+/// to look for, or not found, on the next page.
+fn sheet_starts(sheets: &[Sheet], texts: &[String], pages: usize) -> Vec<usize> {
+    let pages_text: Vec<String> = texts.iter().map(|t| squash(t)).collect();
+    let last = pages.saturating_sub(1);
+    let mut out = Vec::with_capacity(sheets.len());
+    // Where the next sheet may start: a sheet never shares a page.
+    let mut from = 0usize;
+    for sheet in sheets {
+        let words: Vec<String> = sheet
+            .rows
+            .iter()
+            .flatten()
+            .map(|c| squash(&c.text))
+            .filter(|w| w.len() >= 3)
+            .take(3)
+            .collect();
+        let found = if words.is_empty() {
+            None
+        } else {
+            (from..pages_text.len())
+                .find(|&p| words.iter().all(|w| pages_text[p].contains(w.as_str())))
+        };
+        // Not found: the next page, or, for the last sheet, the last page
+        // (a sheet of charts alone prints at the end).
+        let fallback = if out.len() + 1 == sheets.len() { last } else { from };
+        let start = found.unwrap_or(fallback).min(last);
+        out.push(start);
+        from = (start + 1).min(last);
+    }
+    out
+}
+
 /// A deck's speaker notes, slide by slide (empty where a slide has none).
 fn notes(bytes: &[u8]) -> Vec<String> {
     let Ok(mut zip) = open_zip(bytes) else {
@@ -525,10 +604,13 @@ fn sheets(bytes: &[u8]) -> Result<Vec<Sheet>, String> {
                 rows[at.0][at.1] = CellText {
                     text,
                     numeric: value.is_some(),
+                    value,
                     look: style,
                 };
             }
         }
+        // What Excel draws over the cells: Table styles, conditional formats.
+        crate::xlsx_rules::apply(&look.tables, &look.rules, &mut rows);
         let widths = (0..total_cols.min(MAX_COLS))
             .map(|c| look.widths.get(&c).copied())
             .collect();
@@ -539,6 +621,7 @@ fn sheets(bytes: &[u8]) -> Result<Vec<Sheet>, String> {
             total_cols,
             widths,
             frozen_rows: look.frozen_rows,
+            charts: look.charts,
         });
     }
     Ok(out)
@@ -900,7 +983,7 @@ fn attr(e: &BytesStart, key: &[u8]) -> Option<String> {
 }
 
 /// Text from a `&…;` reference.
-fn entity(name: &str) -> String {
+pub(crate) fn entity(name: &str) -> String {
     match name {
         "amp" => "&".into(),
         "lt" => "<".into(),
@@ -1288,6 +1371,39 @@ fn pdf(bytes: &[u8]) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn each_sheet_starts_on_the_page_that_holds_its_first_words() {
+        let sheet = |words: &[&str]| super::Sheet {
+            name: String::new(),
+            rows: vec![words
+                .iter()
+                .map(|w| super::CellText { text: w.to_string(), ..Default::default() })
+                .collect()],
+            total_rows: 1,
+            total_cols: words.len(),
+            widths: vec![],
+            frozen_rows: 0,
+            charts: 0,
+        };
+        let sheets = [
+            sheet(&["Test ID", "ECU", "Protocol"]),
+            sheet(&["Summary", "KPIs"]),
+            sheet(&[]),
+        ];
+        let texts: Vec<String> = [
+            "Test ID ECU Protocol TLS-001",
+            "TLS-090 more rows",
+            "Summary KPIs Planned 120",
+            "Summary, continued",
+            "",
+        ]
+        .map(String::from)
+        .to_vec();
+        assert_eq!(super::sheet_starts(&sheets, &texts, 5), [0, 2, 4]);
+        // The same words further on don't move a sheet back.
+        assert_eq!(super::sheet_starts(&sheets[..2], &texts[..1], 1), [0, 0]);
+    }
+
     use super::*;
 
     // Written by the office-documents skill's own tools (see SKILL.md):

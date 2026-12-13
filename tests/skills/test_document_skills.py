@@ -313,6 +313,48 @@ def test_recalculation_computes_values_and_the_audit_names_formula_errors(tmp_pa
     assert "-160" in out
 
 
+@needs_office
+def test_recalculation_keeps_what_libreoffice_would_drop(tmp_path):
+    # LibreOffice's save lost the Table's style (header and banding) on 2026-12-13: only the
+    # values it computed go back into the file.
+    import openpyxl
+    import zipfile
+    from openpyxl.worksheet.table import Table, TableStyleInfo
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Item", "Q2", "Q3"])
+    ws.append(["A", 800, 640])
+    t = Table(displayName="Costs", ref="A1:C2")
+    t.tableStyleInfo = TableStyleInfo(name="TableStyleMedium2", showRowStripes=True)
+    ws.add_table(t)
+    ws["E2"], ws["F2"] = "=C2-B2", '=IF(E2<0,"down","up")'
+    wb.save(tmp_path / "b.xlsx")
+    run("xlsx", "recalc_and_verify.py", "b.xlsx", "--in-place", cwd=tmp_path)
+    with zipfile.ZipFile(tmp_path / "b.xlsx") as z:
+        assert 'name="TableStyleMedium2"' in z.read("xl/tables/table1.xml").decode()
+    got = openpyxl.load_workbook(tmp_path / "b.xlsx", data_only=True).active
+    assert (got["E2"].value, got["F2"].value) == (-160, "down")
+    assert openpyxl.load_workbook(tmp_path / "b.xlsx").active["E2"].value == "=C2-B2"
+
+
+def test_read_shows_values_as_the_workbook_formats_them(tmp_path):
+    # A reply quoted a pass rate as "0.833333333333333" read back from a 0.0% cell (2026-12-13).
+    import openpyxl
+    from datetime import datetime
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    for ref, value, fmt in [("A1", 5 / 6, "0.0%"), ("B1", 5081, "#,##0"), ("C1", 44.57, "0"),
+                            ("D1", datetime(2026, 10, 3), "yyyy-mm-dd"), ("E1", 1 / 3, "General"),
+                            ("F1", "Pass", "General"), ("G1", -0.02, "+0.0%;-0.0%;0.0%")]:
+        ws[ref] = value
+        ws[ref].number_format = fmt
+    wb.save(tmp_path / "f.xlsx")
+    _, out = run("xlsx", "xlsx_tool.py", "read", "f.xlsx", cwd=tmp_path)
+    assert "| 1 | 83.3% | 5,081 | 45 | 2026-10-03 | 0.3333333333 | Pass | -2.0% |" in out, out
+    _, out = run("xlsx", "xlsx_tool.py", "read", "f.xlsx", "--range", "Sheet!A1:B1", cwd=tmp_path)
+    assert "| A1 | 83.3% |" in out and "| B1 | 5,081 |" in out, out
+
+
 def test_a_designed_workbook_builds(tmp_path):
     run("xlsx", "xlsx_tool.py", "init", "w.xlsx", "--title", "Budget", cwd=tmp_path)
     _, out = run("xlsx", "xlsx_tool.py", "add", "w.xlsx", "--json", json.dumps([
@@ -631,7 +673,7 @@ def test_a_big_csv_becomes_a_workbook_in_linear_time(tmp_path):
     assert "(20,001 rows × 3 columns)" in out and "19,951 more row(s) not shown" in out
     assert len(out) < 5_000
     _, out = run("xlsx", "xlsx_tool.py", "read", "b.xlsx", "--range", "'Sheet1'!A20001:C20001", cwd=tmp_path)
-    assert "19999" in out
+    assert "19,999" in out  # as its #,##0 format shows it
 
 
 def _long_pdf(path, pages):

@@ -436,6 +436,10 @@ fn coloured_text_reads_on_its_tint() {
             ),
             // "1 needs you", and the words beside the hand.
             ("waits", x.waits, card),
+            // A workbook's card: its words on the violet wash, its mark on the tile.
+            ("file card title", t.colors.text_strong, x.file_card_bg),
+            ("file card detail", t.colors.text_muted, x.file_card_bg),
+            ("file mark", x.file_mark_fg, x.file_mark_bg),
             ("waits on its wash", x.waits, Hsla::from(over(x.waits_tint, card))),
         ];
         for (name, fg, bg) in pairs {
@@ -636,6 +640,8 @@ fn every_hue_means_one_thing() {
             ("blue", "mode_plan", x.mode_plan),
             ("violet", "skill", x.skill),
             ("violet", "mode_auto", x.mode_auto),
+            ("violet", "file_card_edge", x.file_card_edge),
+            ("violet", "file_mark_bg", x.file_mark_bg),
         ];
         for (family, name, c) in &tokens {
             let h = hue_of(*c);

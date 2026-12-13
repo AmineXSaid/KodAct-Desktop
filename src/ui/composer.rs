@@ -273,6 +273,18 @@ impl Composer {
         self.input.update(cx, |i, cx| i.focus(window, cx));
     }
 
+    /// Focus the box and type `text` at its caret: a key that reached no
+    /// one (the keyboard on the window after a click on blank space) is
+    /// the start of a message, not a key to drop.
+    pub fn type_in(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.input.update(cx, |i, cx| {
+            i.focus(window, cx);
+            i.insert(text.to_string(), window, cx);
+        });
+        self.restyle(cx);
+        cx.notify();
+    }
+
     /// Put text in the box (a suggestion chip) and focus it.
     pub fn fill(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.input.update(cx, |i, cx| {
@@ -380,6 +392,15 @@ impl Composer {
         let m = &k.modifiers;
         if m.control || m.alt || m.platform || m.function || !self.text(cx).is_empty() {
             return false;
+        }
+        // A tool waiting on you: the hint under it offers Y and N, and they
+        // work from the empty box too (it has the keyboard right after you
+        // send). Not A: Always is a lasting grant, too much to hang on the
+        // first letter of a word; its card and the keys outside the box keep it.
+        if let Some(verdict) = waiting_key(&k.key, m.shift) {
+            if self.state.read(cx).waiting_tool().is_some() {
+                return self.state.update(cx, |s, cx| s.answer_waiting(verdict, cx));
+            }
         }
         let Some((chat, msg, b, step, qs)) = super::ask_panel::waiting(self.state.read(cx)) else {
             return false;
@@ -1551,8 +1572,28 @@ enum Menu {
     Context,
 }
 
+/// The answer a bare key gives a waiting tool from the empty composer:
+/// Y allows it once, N denies it; nothing else (A included) answers.
+fn waiting_key(key: &str, shift: bool) -> Option<crate::state::Verdict> {
+    match (key, shift) {
+        ("y", false) => Some(crate::state::Verdict::Allowed),
+        ("n", false) => Some(crate::state::Verdict::Denied),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn y_and_n_answer_a_waiting_tool_from_the_box() {
+        use super::waiting_key;
+        use crate::state::Verdict;
+        assert_eq!(waiting_key("y", false), Some(Verdict::Allowed));
+        assert_eq!(waiting_key("n", false), Some(Verdict::Denied));
+        assert_eq!(waiting_key("a", false), None);
+        assert_eq!(waiting_key("y", true), None);
+    }
+
     #[test]
     fn a_narrow_composer_still_names_the_model() {
         // Room for a short name like "Sonnet 4" before the cut, and less
