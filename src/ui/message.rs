@@ -1317,10 +1317,6 @@ fn toggle(
     move |_, _, app| state.update(app, |s, cx| s.toggle_block(chat, msg, b, cx))
 }
 
-fn chevron(open: bool, t: &Theme) -> gpui::Svg {
-    super::button::disclosure(open, t.size.icon_sm, t.colors.text_subtle)
-}
-
 /// The model's reasoning, folded to one quiet line: "Thinking" (a soft
 /// pulsing sparkle) while it runs, "Thought for 12s" after. Opened, it is
 /// set small and muted, as Markdown, under a rule, and a long one scrolls
@@ -1334,7 +1330,6 @@ fn thinking(
     t: &Theme,
 ) -> AnyElement {
     let streaming = cx.busy && cx.last && newest;
-    let strong = t.colors.text;
     let label = match (streaming, cx.thoughts.iter().find(|(i, _)| *i == b)) {
         (true, _) => "Thinking".to_string(),
         (false, Some((_, s))) if *s >= 1 => {
@@ -1343,34 +1338,49 @@ fn thinking(
         _ => "Thought".to_string(),
     };
     let key = format!("{}-{}-{b}", cx.chat, cx.index);
+    let hover_key = format!("think-hv-{key}");
     let long = text.len() > 900;
     let (st_click, chat, msg) = (cx.state.clone(), cx.chat, cx.index);
-    let header_inner = div()
+    let header_row = div()
         .flex()
         .items_center()
         .gap(t.space.xs + px(2.))
         .min_h(t.size.quiet_line)
-        .pr(px(2.))
+        .px(t.space.xs)
         .text_size(t.text.body_sm)
         .text_color(t.colors.text_muted)
-        .hover(move |s| s.text_color(strong))
         .child(
-            if streaming {
-                super::lead(
+            div()
+                .w(t.size.chevron)
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(super::button::animated_disclosure(
+                    &format!("think-chev-{key}"),
+                    open,
+                    t.colors.text_muted,
+                    t,
+                )),
+        )
+        .child(
+            div()
+                .size(t.size.step_icon)
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(if streaming {
                     super::activity::heat(
                         t,
                         f32::from(t.size.icon_sm),
                         SharedString::from(format!("think-strike-{key}")),
-                    ),
-                    t,
-                )
-            } else {
-                super::lead_icon("icons/lightbulb.svg", t.extra.thought, t)
-            }
-            .mr(px(2.)),
+                    )
+                } else {
+                    icon("icons/lightbulb.svg", t.size.step_icon, t.extra.thought).into_any_element()
+                }),
         )
-        .child(label.clone())
-        .child(super::button::disclosure(open, t.size.icon_xs, t.colors.text_subtle));
+        .child(label.clone());
 
     div()
         .flex()
@@ -1382,9 +1392,18 @@ fn thinking(
                     "{label}, {}",
                     if open { "expanded" } else { "collapsed" }
                 )),
-                header_inner,
+                super::work_group::hover_bg_fill(&hover_key, header_row, t),
             )
+            .w_full()
             .expanded(open)
+            .on_hover({
+                let k = hover_key.clone();
+                move |h, window, _| {
+                    if super::step_state::set_hovered(&k, h) {
+                        window.refresh();
+                    }
+                }
+            })
             .on_activate(move |_, app| {
                 st_click.update(app, |s, cx| s.toggle_block(chat, msg, b, cx));
             }),
@@ -1628,34 +1647,6 @@ fn diff_review(
     rows
 }
 
-fn status_icon(status: ToolStatus, t: &Theme) -> AnyElement {
-    match status {
-        ToolStatus::Running => super::activity::heat(t, f32::from(t.size.icon_sm), "tool-running"),
-        ToolStatus::Done => {
-            icon("icons/check.svg", t.size.icon_sm, t.colors.text_muted).into_any_element()
-        }
-        ToolStatus::Failed => div()
-            .size(t.size.icon_sm)
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(div().size(px(6.)).rounded(px(3.)).bg(t.extra.danger))
-            .into_any_element(),
-        ToolStatus::Declined => icon(
-            "icons/minus.svg",
-            t.size.icon_sm,
-            t.colors.text_subtle,
-        )
-        .into_any_element(),
-        // Stopped mid-way: neither failed nor done; it may have taken effect.
-        // Muted, not amber: a stop you asked for is not a fault.
-        ToolStatus::Interrupted => {
-            icon("icons/circle-pause.svg", t.size.icon_sm, t.colors.text_muted).into_any_element()
-        }
-    }
-}
-
 /// The first line of a failed call's error, for its header.
 /// A call stopped mid-way gives its reason too: it may have taken effect.
 pub(super) fn failure_line(call: &ToolCall) -> Option<SharedString> {
@@ -1688,6 +1679,7 @@ pub(super) fn diff_counts(adds: usize, dels: usize, t: &Theme) -> gpui::Div {
         .items_center()
         .gap(t.space.xs)
         .font_family(t.font_mono.clone())
+        .font_features(Theme::tabular_nums())
         .text_size(t.size.text_meta)
         .when(adds > 0, |d| d.child(div().text_color(t.extra.success).child(format!("+{adds}"))))
         .when(dels > 0, |d| d.child(div().text_color(t.extra.danger).child(format!("−{dels}"))))
@@ -2045,6 +2037,72 @@ fn file_label(label: gpui::Div, call: &ToolCall, key: &str, cx: &ItemContext) ->
         .into_any_element()
 }
 
+fn shimmer_text(
+    id: impl Into<gpui::ElementId>,
+    text: String,
+    mono: bool,
+    bold: bool,
+    t: &Theme,
+) -> AnyElement {
+    let muted = t.colors.text_muted;
+    let main = t.colors.text;
+    let base = div()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .when(mono, |d| {
+            d.font_family(t.font_mono.clone())
+                .text_size(t.text.caption + px(0.5))
+        })
+        .when(!mono, |d| d.text_size(t.text.body_sm))
+        .when(bold, |d| d.font_weight(FontWeight::MEDIUM))
+        .text_color(muted);
+    if super::motion::reduced_motion() || text.is_empty() {
+        return base.text_ellipsis().child(text).into_any_element();
+    }
+    let ms = super::motion::played(t.motion.step_shimmer_ms).max(1);
+    let full_text: SharedString = text.clone().into();
+    let total_chars = text.chars().count().max(1);
+    let char_bytes: Vec<usize> = text
+        .char_indices()
+        .map(|(b, _)| b)
+        .chain(std::iter::once(text.len()))
+        .collect();
+    base.with_animation(
+        id,
+        Animation::new(Duration::from_millis(ms)).repeat(),
+        move |d, phase| {
+            let buckets = total_chars.min(24).max(1);
+            let mut runs = Vec::with_capacity(buckets);
+            for bi in 0..buckets {
+                let c0 = bi * total_chars / buckets;
+                let c1 = (bi + 1) * total_chars / buckets;
+                if c0 >= c1 {
+                    continue;
+                }
+                let b0 = char_bytes[c0];
+                let b1 = char_bytes[c1];
+                let frac = ((c0 + c1) as f32 * 0.5) / (total_chars as f32);
+                let m = super::step_state::shimmer_mix(frac, phase);
+                let color = if m > 0.01 {
+                    super::activity::blend(muted, main, m)
+                } else {
+                    muted
+                };
+                runs.push((
+                    b0..b1,
+                    gpui::HighlightStyle {
+                        color: Some(color),
+                        ..Default::default()
+                    },
+                ));
+            }
+            d.child(gpui::StyledText::new(full_text.clone()).with_highlights(runs))
+        },
+    )
+    .into_any_element()
+}
+
 pub(super) fn tool_header(
     call: &ToolCall,
     b: usize,
@@ -2055,7 +2113,6 @@ pub(super) fn tool_header(
     if crate::state::is_agent_tool(&call.target) {
         return super::agent_row::render(call, b, blocks, cx, t);
     }
-    let strong = t.colors.text;
     let failed = call.status == ToolStatus::Failed;
     let unknown = call.status == ToolStatus::Interrupted;
     let adds = call
@@ -2071,9 +2128,14 @@ pub(super) fn tool_header(
     let shell = call.kind == ToolKind::Bash;
     let has_body = has_body(call);
     let shown_open = has_body && tool_is_open(call, b, blocks, cx);
-    let why = failure_line(call).filter(|_| !shell);
     let outcome = tool_outcome(call);
     let waiting = call.status == ToolStatus::Running && awaits_you(blocks, b);
+    let live = cx.busy && cx.last;
+    let visual = super::step_state::map_step_state(call.status, waiting, live);
+    let why = failure_line(call)
+        .filter(|_| !shell && super::step_state::shows_failure_reason(visual));
+    let icon_spec = super::step_state::step_icon_spec(visual);
+    let shimmer = super::step_state::step_label_style(visual) == super::step_state::StepLabelStyle::Shimmer;
     let verb = if call.status == ToolStatus::Declined
         && call.output.starts_with(crate::state::AGENT_STOPPED)
     {
@@ -2093,49 +2155,181 @@ pub(super) fn tool_header(
     };
     let is_recovered = failed && recovered(blocks, b);
     let key = format!("{}-{}-{b}", cx.chat, cx.index);
+    let hover_key = format!("tool-hv-{key}");
     let in_panel = opens_in_panel(call);
-    let inner = div()
+
+    let leading_chev: AnyElement = if has_body && !in_panel {
+        super::button::animated_disclosure(
+            &format!("tool-chev-{key}"),
+            shown_open,
+            t.colors.text_muted,
+            t,
+        )
+    } else if has_body && in_panel {
+        let (st, chat, msg) = (cx.state.clone(), cx.chat, cx.index);
+        let tip = if shown_open {
+            "Hide the change here"
+        } else {
+            "Show the change here"
+        };
+        div()
+            .id(SharedString::from(format!("tool-fold-{key}")))
+            .size(t.size.chevron)
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .rounded(t.radius.small)
+            .hover({
+                let bg = t.colors.hover;
+                move |s| s.bg(bg)
+            })
+            .child(super::button::animated_disclosure(
+                &format!("tool-pchev-{key}"),
+                shown_open,
+                t.colors.text_muted,
+                t,
+            ))
+            .tooltip(move |w, cx| gpui::component::tooltip::Tooltip::new(tip).build(w, cx))
+            .on_click(move |_, _, app| {
+                app.stop_propagation();
+                st.update(app, |s, cx| s.toggle_block(chat, msg, b, cx));
+            })
+            .into_any_element()
+    } else {
+        div().into_any_element()
+    };
+
+    let step_icon: AnyElement = match icon_spec {
+        super::step_state::StepIconSpec::Spinner => {
+            super::spinner::step_spinner(t, SharedString::from(format!("step-spin-{key}")))
+        }
+        super::step_state::StepIconSpec::ToolIcon { danger: false } => {
+            let settled_path = if call.status == ToolStatus::Interrupted {
+                "icons/circle-pause.svg"
+            } else {
+                call.kind.icon()
+            };
+            match super::step_state::done_crossfade_at(&key, visual, t.motion.step_done_fade_ms) {
+                Some(at) => {
+                    let fade_ms = super::motion::fade_only_ms(
+                        t.motion.step_done_fade_ms,
+                        t.motion.reduced_fade_ms,
+                    )
+                    .max(1);
+                    let gone = at.elapsed().as_millis() as u64;
+                    let start = (gone as f32 / fade_ms as f32).clamp(0., 1.);
+                    let left = fade_ms.saturating_sub(gone).max(1);
+                    let muted = t.colors.text_muted;
+                    let sz = t.size.step_icon;
+                    let t_clone = t.clone();
+                    let reduced = super::motion::reduced_motion();
+                    div()
+                        .size(sz)
+                        .flex_none()
+                        .with_animation(
+                            SharedString::from(format!("step-xf-{key}")),
+                            Animation::new(Duration::from_millis(left)),
+                            move |d, k| {
+                                let e = start + (1. - start) * k;
+                                if reduced {
+                                    d.child(div().opacity(e).child(icon(settled_path, sz, muted)))
+                                } else {
+                                    d.child(
+                                        div()
+                                            .relative()
+                                            .size(sz)
+                                            .child(
+                                                div()
+                                                    .absolute()
+                                                    .inset_0()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .opacity(1. - e)
+                                                    .child(super::spinner::step_spinner_frame(
+                                                        &t_clone,
+                                                    )),
+                                            )
+                                            .child(
+                                                div()
+                                                    .absolute()
+                                                    .inset_0()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .opacity(e)
+                                                    .child(icon(settled_path, sz, muted)),
+                                            ),
+                                    )
+                                }
+                            },
+                        )
+                        .into_any_element()
+                }
+                None => icon(settled_path, t.size.step_icon, t.colors.text_muted).into_any_element(),
+            }
+        }
+        super::step_state::StepIconSpec::ToolIcon { danger: true } => {
+            let full = SharedString::from(call.output.trim().to_string());
+            let tint = if is_recovered {
+                t.colors.text_muted
+            } else {
+                t.extra.danger
+            };
+            div()
+                .id(SharedString::from(format!("tool-why-{key}")))
+                .size(t.size.step_icon)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon(call.kind.icon(), t.size.step_icon, tint))
+                .when(!full.is_empty(), |d| {
+                    d.tooltip(move |w, cx| {
+                        gpui::component::tooltip::Tooltip::new(full.clone()).build(w, cx)
+                    })
+                })
+                .into_any_element()
+        }
+        super::step_state::StepIconSpec::HandWaiting => {
+            icon("icons/hand.svg", t.size.step_icon, t.extra.waits).into_any_element()
+        }
+    };
+
+    let row_content = div()
         .flex()
         .items_center()
         .gap(t.space.xs + px(2.))
         .min_h(t.size.quiet_line)
-        .pr(px(2.))
+        .px(t.space.xs)
         .text_size(t.text.body_sm)
         .text_color(t.colors.text_muted)
-        .when(has_body, |d| d.hover(move |s| s.text_color(strong)))
         .child(
-            match call.status {
-                _ if waiting => super::lead_icon("icons/hand.svg", t.extra.waits, t),
-                // Running: its own icon, as when done. The rail's ember dot
-                // and the working line say it is working (SPEC §1), not the row.
-                ToolStatus::Done | ToolStatus::Running => {
-                    super::lead_icon(call.kind.icon(), t.colors.text_subtle, t)
-                }
-                ToolStatus::Failed => {
-                    let full = SharedString::from(call.output.trim().to_string());
-                    let tint = if is_recovered {
-                        t.colors.text_subtle
-                    } else {
-                        t.extra.danger
-                    };
-                    super::lead(
-                        div()
-                            .id(SharedString::from(format!("tool-why-{key}")))
-                            .child(icon(call.kind.icon(), t.size.icon_sm, tint))
-                            .when(!full.is_empty(), |d| {
-                                d.tooltip(move |w, cx| {
-                                    gpui::component::tooltip::Tooltip::new(full.clone())
-                                        .build(w, cx)
-                                })
-                            }),
-                        t,
-                    )
-                }
-                s => super::lead(status_icon(s, t), t),
-            }
-            .mr(px(2.)),
+            div()
+                .w(t.size.chevron)
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(leading_chev),
+        )
+        .child(
+            div()
+                .size(t.size.step_icon)
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(step_icon),
         )
         .map(|d| match (&call.note, shell) {
+            (Some(note), true) if shimmer => d.child(shimmer_text(
+                SharedString::from(format!("shim-note-{key}")),
+                note.to_string(),
+                false,
+                !is_recovered,
+                t,
+            )),
             (Some(note), true) => d.child(
                 one_line(div())
                     .text_color(if is_recovered {
@@ -2150,14 +2344,23 @@ pub(super) fn tool_header(
                     })
                     .child(note.clone()),
             ),
+            _ if shimmer => d.child({
+                let label_box = div()
+                    .min_w_0()
+                    .when(call.note.is_some() || why.is_some(), |d| {
+                        d.flex_none().max_w(px(300.))
+                    })
+                    .child(shimmer_text(
+                        SharedString::from(format!("shim-call-{key}")),
+                        format!("{verb} {}", target_label(call)),
+                        mono_target,
+                        !is_recovered,
+                        t,
+                    ));
+                file_label(label_box, call, &key, cx)
+            }),
             _ => d
-                .when(!failed, |d| {
-                    d.child(
-                        div()
-                            .flex_none()
-                            .child(verb),
-                    )
-                })
+                .when(!failed, |d| d.child(div().flex_none().child(verb)))
                 .child({
                     let label = one_line(div())
                         .when(call.note.is_some() || why.is_some(), |d| {
@@ -2192,103 +2395,63 @@ pub(super) fn tool_header(
         .children(why.as_ref().map(|w| {
             one_line(div())
                 .text_size(t.text.caption)
-                .text_color(if unknown {
-                    t.colors.text_muted
-                } else if is_recovered {
+                .text_color(if is_recovered {
                     t.colors.text_subtle
                 } else {
-                    t.extra.danger
+                    t.colors.text_muted
                 })
                 .child(format!("· {w}"))
         }))
         .children(outcome.as_ref().map(|out| {
-            if failed {
-                div()
-                    .flex_none()
-                    .px(px(6.))
-                    .py(px(1.))
-                    .rounded(t.radius.small)
-                    .bg(if is_recovered {
-                        t.extra.inset
-                    } else {
-                        t.extra.danger_tint
-                    })
-                    .text_size(t.text.caption)
-                    .text_color(if is_recovered {
-                        t.colors.text_subtle
-                    } else {
-                        t.extra.danger
-                    })
-                    .child(if shell {
-                        "exit 1".to_string()
-                    } else {
-                        out.clone()
-                    })
-                    .into_any_element()
+            let reason = if failed && shell {
+                "exit 1".to_string()
             } else {
-                div()
-                    .flex_none()
-                    .text_size(t.text.caption)
-                    .text_color(t.colors.text_subtle)
-                    .child(format!("· {out}"))
-                    .into_any_element()
-            }
+                out.clone()
+            };
+            one_line(div())
+                .flex_none()
+                .text_size(t.text.caption)
+                .text_color(if failed {
+                    t.colors.text_muted
+                } else {
+                    t.colors.text_subtle
+                })
+                .child(format!("· {reason}"))
+                .into_any_element()
         }))
-        .when(has_body && !in_panel, |d| d.child(chevron(shown_open, t)))
-        .when(has_body && in_panel, |d| {
-            // Its own button: the line opens the change beside the chat,
-            // this opens it here, with Keep and Revert.
-            let (st, chat, msg) = (cx.state.clone(), cx.chat, cx.index);
-            d.child(
-                super::button::Button::icon(
-                    SharedString::from(format!("tool-fold-{key}")),
-                    if shown_open {
-                        "icons/chevron-down.svg"
-                    } else {
-                        "icons/chevron-right.svg"
-                    },
-                    if shown_open {
-                        "Hide the change here"
-                    } else {
-                        "Show the change here"
-                    },
-                )
-                .compact()
-                .on_click(move |_, _, app| {
-                    app.stop_propagation();
-                    st.update(app, |s, cx| s.toggle_block(chat, msg, b, cx));
-                }),
-            )
-        })
-        // At the row's end, on one right edge with its neighbours (the
-        // mock's `.r`): the change it made, else how long it took.
         .when(adds + dels > 0, |d| {
             d.child(div().flex_1()).child(diff_counts(adds, dels, t))
         })
-        .when_some(call.took.map(took_words).filter(|_| adds + dels == 0), |d, w| {
-            d.child(div().flex_1()).child(
-                div()
-                    .flex_none()
-                    .font_family(t.font_mono.clone())
-                    .text_size(t.text.caption)
-                    .text_color(t.colors.text_subtle)
-                    .child(w),
-            )
-        });
+        .when_some(
+            call.took.map(took_words).filter(|_| adds + dels == 0),
+            |d, w| {
+                d.child(div().flex_1()).child(super::work_group::hover_meta(
+                    &hover_key,
+                    div()
+                        .flex_none()
+                        .font_family(t.font_mono.clone())
+                        .text_size(t.text.caption)
+                        .child(w),
+                    t,
+                ))
+            },
+        );
 
-    // Its pictures under the line, lined up with its words (the lead is the
-    // icon's size and its 2px margin, as drawn above); opened, the body
-    // shows them whole instead.
     let pictures = step_pictures(
         call.images.iter(),
-        t.size.icon + px(2.),
+        t.size.step_icon + t.size.chevron,
         t.space.xs + px(2.),
         &key,
         cx,
         t,
     )
     .filter(|_| !shown_open);
-    let inner = div().flex().flex_col().min_w_0().child(inner).children(pictures);
+    let inner = div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .child(super::work_group::hover_bg_fill(&hover_key, row_content, t))
+        .children(pictures);
     let aria = format!(
         "{verb} {}{}{}",
         call.shown_target(),
@@ -2305,31 +2468,22 @@ pub(super) fn tool_header(
             ", collapsed"
         }
     );
-    // A step that has just landed: its label flashes to strong ink and cools
-    // back with its dot (MOTION.md), once.
-    let inner: AnyElement = match super::heat_rail::cooling_since(&key, t) {
-        Some(at) if call.status == ToolStatus::Done => {
-            let (from, to, start, left) = super::heat_rail::label_ink(at, t);
-            inner
-                .with_animation(
-                    gpui::ElementId::Name(format!("cool-ink-{key}").into()),
-                    gpui::Animation::new(std::time::Duration::from_millis(left)),
-                    move |d, k| {
-                        let k = super::motion::ease_out(start + (1. - start) * k);
-                        d.text_color(super::activity::blend(from, to, k))
-                    },
-                )
-                .into_any_element()
-        }
-        _ => inner.into_any_element(),
-    };
     let aria = if in_panel {
         format!("{aria}, opens the change beside the chat")
     } else {
         aria
     };
     let mut row =
-        super::button::KeyRow::new(SharedString::from(format!("tool-{key}")), aria, inner).w_full();
+        super::button::KeyRow::new(SharedString::from(format!("tool-{key}")), aria, inner)
+            .w_full()
+            .on_hover({
+                let k = hover_key.clone();
+                move |h, window, _| {
+                    if super::step_state::set_hovered(&k, h) {
+                        window.refresh();
+                    }
+                }
+            });
     if in_panel {
         let (st, chat, msg) = (cx.state.clone(), cx.chat, cx.index);
         let path = call.target.to_string();
@@ -2658,7 +2812,7 @@ pub(super) fn flash(row: gpui::Div, b: usize, cx: &ItemContext, t: &Theme) -> An
     if cx.flash != Some(b) {
         return row.into_any_element();
     }
-    let ring = t.extra.accent;
+    let ring = t.colors.primary;
     // The ring sits just outside the row, so nothing moves when it shows.
     row.rounded(t.radius.button)
         .mx(-t.space.sm)
@@ -2667,7 +2821,7 @@ pub(super) fn flash(row: gpui::Div, b: usize, cx: &ItemContext, t: &Theme) -> An
         .border_color(ring)
         .with_animation(
             SharedString::from(format!("flash-{}-{}-{b}", cx.chat, cx.index)),
-            Animation::new(Duration::from_millis(1600)).with_easing(gpui::ease_in_out),
+            Animation::new(Duration::from_millis(t.motion.flash_ms)).with_easing(gpui::ease_in_out),
             move |d, delta| d.border_color(ring.opacity(1. - delta)),
         )
         .into_any_element()
@@ -3151,26 +3305,48 @@ fn answer_group(
         meta.push(format!("on {label}"));
     }
     meta.extend(last.map(super::versions::ago));
-    let strong = t.colors.text;
     let title_words = format!("{} {n} {noun}", verdict_word(verdict));
-    let header = div()
+    let perm_key = format!("perm-group-{}-{}-{b}", cx.chat, cx.index);
+    let perm_hover_key = format!("perm-group-hv-{}-{}-{b}", cx.chat, cx.index);
+    let header_row = div()
         .flex()
         .items_center()
         .gap(t.space.xs + px(2.))
         .min_h(t.size.quiet_line)
-        .px(px(2.))
+        .px(t.space.xs)
         .text_size(t.text.body_sm)
         .text_color(t.colors.text_muted)
-        .hover(move |s| s.text_color(strong))
-        .child(icon(
-            if denied {
-                "icons/minus.svg"
-            } else {
-                "icons/check.svg"
-            },
-            t.size.icon_sm,
-            tone,
-        ))
+        .child(
+            div()
+                .w(t.size.chevron)
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(super::button::animated_disclosure(
+                    &format!("perm-chev-{}-{}-{b}", cx.chat, cx.index),
+                    open,
+                    t.colors.text_muted,
+                    t,
+                )),
+        )
+        .child(
+            div()
+                .size(t.size.step_icon)
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon(
+                    if denied {
+                        "icons/minus.svg"
+                    } else {
+                        "icons/check.svg"
+                    },
+                    t.size.step_icon,
+                    tone,
+                )),
+        )
         .child(
             div()
                 .flex_none()
@@ -3203,26 +3379,35 @@ fn answer_group(
                             .flex_none()
                             .text_size(t.text.caption)
                             .text_color(t.colors.text_muted)
+                            .font_features(Theme::tabular_nums())
                             .child(format!("+{}", n - 1)),
                     )
                 }),
         )
-        .child(
+        .child(super::work_group::hover_meta(
+            &perm_hover_key,
             div()
                 .flex_none()
                 .text_size(t.text.caption)
-                .text_color(t.colors.text_muted)
                 .child(meta.join(" · ")),
-        )
-        .child(chevron(open, t));
+            t,
+        ));
     let (st, chat, msg) = (cx.state.clone(), cx.chat, cx.index);
     let header = super::button::KeyRow::new(
-        SharedString::from(format!("perm-group-{}-{}-{b}", cx.chat, cx.index)),
+        SharedString::from(perm_key),
         SharedString::from(title_words),
-        header,
+        super::work_group::hover_bg_fill(&perm_hover_key, header_row, t),
     )
     .w_full()
     .expanded(open)
+    .on_hover({
+        let k = perm_hover_key.clone();
+        move |h, window, _| {
+            if super::step_state::set_hovered(&k, h) {
+                window.refresh();
+            }
+        }
+    })
     .on_activate(move |_, app| st.update(app, |s, cx| s.toggle_block(chat, msg, b, cx)));
     div()
         .flex()
@@ -3581,7 +3766,7 @@ fn permission_card(
             "shield",
             SharedString::from(format!("perm-shield-{}-{}-{b}", cx.chat, cx.index)),
             t.size.icon_xs,
-            t.extra.accent,
+            t.extra.waits,
             super::anim_icon::Play::Replay { n: 0, first: true },
         ))
         .child(
@@ -3589,7 +3774,7 @@ fn permission_card(
                 .flex_none()
                 .font_weight(FontWeight::MEDIUM)
                 .text_size(t.text.caption)
-                .text_color(t.extra.accent)
+                .text_color(t.extra.waits)
                 .child(format!("Permission · {verb}")),
         )
         .children(target.map(|path| {
@@ -3878,11 +4063,11 @@ fn permission_card(
                 // asked), or keep planning; as KodAct for VS Code has it.
                 .when(is_plan, |d| {
                     d.child(
-                        Button::primary(id("plan-auto"), "Yes, edit automatically")
+                        Button::accent(id("plan-auto"), "Yes, edit automatically")
                             .on_click(answer(Verdict::PlanAutoAccept)),
                     )
                     .child(
-                        Button::secondary(id("plan-manual"), "Yes, ask before edits")
+                        Button::ghost(id("plan-manual"), "Yes, ask before edits")
                             .on_click(answer(Verdict::PlanApprove)),
                     )
                     .child(div().flex_1())
@@ -3891,9 +4076,8 @@ fn permission_card(
                             .on_click(answer(Verdict::KeepPlanning)),
                     )
                 })
-                // A tool: allow it this once (the one filled action, Enter),
-                // always (named for what it allows, Shift Enter), or deny it
-                // (a quiet way out, Esc). Each key works from an empty composer.
+                // A tool: allow it this once (single burgundy primary action),
+                // always (quiet ghost), or deny (quiet ghost).
                 .when(!is_plan, |d| {
                     d.child(
                         Button::accent(id("allow"), "Allow once")
@@ -3902,7 +4086,7 @@ fn permission_card(
                     )
                     .when(!info.every_time, |d| {
                         d.child(
-                            Button::secondary(id("always"), always)
+                            Button::ghost(id("always"), always)
                                 .note(always_rule.unwrap_or_default())
                                 .hint(ASK_KEYS.1)
                                 .describe(always_tip)
@@ -3918,8 +4102,6 @@ fn permission_card(
                     )
                 }),
         );
-    // A lifted card that waits on you (Signal): a rose edge and a soft halo
-    // of the accent's wash round it, its one accent button.
     let key = format!("perm-{}-{}-{b}", cx.chat, cx.index);
     let card = div()
         .relative()
@@ -3939,14 +4121,12 @@ fn permission_card(
         .children(facts)
         .child(footer)
         .child(actions);
-    // Arriving (once, when it is first drawn): it rises 8px and fades in
-    // while the rose ring draws in from 12px out to its 4px (280ms, out).
     let arrive = super::motion::played(t.size.panel_in_ms);
     match super::motion::first_seen(&key, arrive) {
         Some(at) if measured && !super::motion::reduced_motion() => {
             let gone = (at.elapsed().as_millis() as u64).min(arrive);
             let start = gone as f32 / arrive as f32;
-            let (edge, wash, mut lift) = (t.waiting_edge(), t.extra.accent_soft, t.waiting_lift());
+            let (edge, wash, mut lift) = (t.waiting_edge(), t.extra.waits_tint, t.waiting_lift());
             let ring = lift.pop();
             card.with_animation(
                 gpui::ElementId::Name(format!("{key}-in").into()),
@@ -3982,9 +4162,10 @@ fn waiting_clock(since: std::time::SystemTime, id: SharedString, t: &Theme) -> A
         .font_family(t.font_mono.clone())
         .text_size(t.size.text_tiny)
         .text_color(t.colors.text_subtle)
+        .font_features(Theme::tabular_nums())
         .with_animation(
             id,
-            Animation::new(Duration::from_millis(1000)).repeat(),
+            Animation::new(Duration::from_millis(t.motion.pulse_ms)).repeat(),
             move |d, _| d.child(words()),
         )
         .into_any_element()

@@ -269,7 +269,7 @@ pub fn render(
             Kind::You => (t.colors.text_muted, false),
             Kind::Done => (t.extra.border_strong, false),
             Kind::Live => (t.heat(), true),
-            Kind::Needs => (t.extra.accent, true),
+            Kind::Needs => (t.extra.waits, true),
         };
         let go = on_scroll.clone();
         let label = tick.label.clone();

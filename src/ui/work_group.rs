@@ -466,6 +466,125 @@ fn cut_short(c: &ToolCall) -> bool {
         || (c.status == ToolStatus::Declined && crate::state::is_agent_tool(&c.target))
 }
 
+/// Animated 80ms hover wash (white at 3.5% in dark mode) for step activity rows.
+pub(super) fn hover_bg_fill(key: &str, base: gpui::Div, t: &Theme) -> AnyElement {
+    use gpui::AnimationExt as _;
+    let rounded = base.rounded(t.radius.button);
+    let fill = t.colors.hover;
+    let (hovered, anim) = super::step_state::hover_state(key, t.motion.step_hover_ms);
+    match anim {
+        Some((target, at)) => {
+            let ms = super::motion::fade_only_ms(t.motion.step_hover_ms, t.motion.reduced_fade_ms).max(1);
+            let gone = at.elapsed().as_millis() as u64;
+            let start = (gone as f32 / ms as f32).clamp(0., 1.);
+            let left = ms.saturating_sub(gone).max(1);
+            rounded
+                .with_animation(
+                    SharedString::from(format!("{key}-hv-{target}")),
+                    gpui::Animation::new(std::time::Duration::from_millis(left)),
+                    move |d, k| {
+                        let u = start + (1. - start) * k;
+                        let p = if target { u } else { 1. - u };
+                        d.bg(fill.opacity(fill.a * p))
+                    },
+                )
+                .into_any_element()
+        }
+        None => {
+            if hovered {
+                rounded.bg(fill).into_any_element()
+            } else {
+                rounded.into_any_element()
+            }
+        }
+    }
+}
+
+/// Animated 80ms right-side meta color transition from muted (`#a1a1a1`) to main (`#f5f5f5`) with tabular numerals.
+pub(super) fn hover_meta(key: &str, base: gpui::Div, t: &Theme) -> AnyElement {
+    use gpui::AnimationExt as _;
+    let muted = t.colors.text_muted;
+    let main = t.colors.text;
+    let styled = base.font_features(Theme::tabular_nums());
+    let (hovered, anim) = super::step_state::hover_state(key, t.motion.step_hover_ms);
+    match anim {
+        Some((target, at)) => {
+            let ms = super::motion::fade_only_ms(t.motion.step_hover_ms, t.motion.reduced_fade_ms).max(1);
+            let gone = at.elapsed().as_millis() as u64;
+            let start = (gone as f32 / ms as f32).clamp(0., 1.);
+            let left = ms.saturating_sub(gone).max(1);
+            styled
+                .with_animation(
+                    SharedString::from(format!("{key}-hm-{target}")),
+                    gpui::Animation::new(std::time::Duration::from_millis(left)),
+                    move |d, k| {
+                        let u = start + (1. - start) * k;
+                        let p = if target { u } else { 1. - u };
+                        d.text_color(super::activity::blend(muted, main, p))
+                    },
+                )
+                .into_any_element()
+        }
+        None => styled
+            .text_color(if hovered { main } else { muted })
+            .into_any_element(),
+    }
+}
+
+fn wrap_row_appear(row_key: &str, index: usize, row: AnyElement, t: &Theme) -> AnyElement {
+    use gpui::AnimationExt as _;
+    let delay = super::step_state::stagger_delay_ms(
+        index,
+        t.motion.step_row_stagger_ms,
+        t.motion.step_row_stagger_cap,
+    );
+    let reduced = super::motion::reduced_motion();
+    let base_dur = if reduced {
+        t.motion.reduced_fade_ms
+    } else {
+        t.motion.step_row_in_ms
+    };
+    let effective_delay = if reduced { 0 } else { delay };
+    let Some(at) = super::step_state::row_appear_at(row_key, effective_delay, base_dur) else {
+        return row;
+    };
+    let gone = at.elapsed().as_millis() as u64;
+    if reduced {
+        let dur = super::motion::played(t.motion.reduced_fade_ms).max(1);
+        let start = (gone as f32 / dur as f32).clamp(0., 1.);
+        let left = dur.saturating_sub(gone).max(1);
+        return div()
+            .with_animation(
+                SharedString::from(format!("{row_key}-in-r")),
+                gpui::Animation::new(std::time::Duration::from_millis(left)),
+                move |d, k| d.opacity(start + (1. - start) * k),
+            )
+            .child(row)
+            .into_any_element();
+    }
+    let total = super::motion::played(effective_delay.saturating_add(base_dur)).max(1);
+    let dur_f = super::motion::played(base_dur).max(1) as f32;
+    let dly_f = super::motion::played(effective_delay) as f32;
+    let left = total.saturating_sub(gone).max(1);
+    let gone_f = gone as f32;
+    let left_f = left as f32;
+    let slide_px = t.motion.step_row_slide_px;
+    div()
+        .relative()
+        .with_animation(
+            SharedString::from(format!("{row_key}-in")),
+            gpui::Animation::new(std::time::Duration::from_millis(left)),
+            move |d, k| {
+                let now_ms = gone_f + k * left_f;
+                let u = ((now_ms - dly_f) / dur_f).clamp(0., 1.);
+                let e = crate::theme::easing::step_arrive(u);
+                d.opacity(e).top(px(slide_px * (1. - e)))
+            },
+        )
+        .child(row)
+        .into_any_element()
+}
+
 pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) -> AnyElement {
     let streaming = cx.busy && cx.last;
     let calls = calls(blocks, &run, streaming);
@@ -484,8 +603,6 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
         .iter()
         .filter(|(i, c)| c.status == ToolStatus::Failed && !message::recovered(blocks, *i))
         .count();
-    // Cut short: an interrupted step, or a sub-agent you stopped (as the
-    // Agents panel counts it, `agent_roster::Counts::of_calls`).
     let stopped = all.iter().filter(|c| cut_short(c)).count();
     let (adds, dels) = all
         .iter()
@@ -496,20 +613,16 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
             DiffKind::Del => (a, d + 1),
             DiffKind::Same => (a, d),
         });
-    // Still growing: the reply runs and nothing has come after it yet.
     let live = streaming && run.end == blocks.len();
     let running = all.iter().rev().find(|c| c.status == ToolStatus::Running);
     let words = summary(&all);
     let (state, chat, msg, start) = (cx.state.clone(), cx.chat, cx.index, run.start);
-    let strong = t.colors.text;
     let live_step = running.filter(|_| live);
     let agents_running = all
         .iter()
         .filter(|c| c.status == ToolStatus::Running && crate::state::is_agent_tool(&c.target))
         .count();
     let touched = (!open && live_step.is_none()).then(|| touched_paths(&all)).flatten();
-    // Closed, the run's pictures sit under its line, lined up with its
-    // words (the chevron's width stands in for it).
     let pictures = (!open)
         .then(|| {
             message::step_pictures(
@@ -519,7 +632,7 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                         _ => None,
                     })
                     .flatten(),
-                t.size.icon_sm,
+                t.size.step_icon,
                 t.space.xs + px(2.),
                 &format!("wg-{chat}-{msg}-{start}"),
                 cx,
@@ -528,69 +641,40 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
         })
         .flatten();
 
-    // A run of sub-agents is counted as the Agents panel counts them
-    // (`agent_roster`): "3 agents working", then "Ran 10 agents" with its
-    // failures beside it, every agent included.
     let roster = super::agent_roster::Counts::of_calls(&all);
     let only_agents = roster.total > 0 && roster.total == all.len();
     let header_title = match live_step {
         Some(c) if crate::state::is_agent_tool(&c.target) && agents_running > 0 => {
             super::agent_roster::Counts { running: agents_running, ..roster }.run_line()
         }
-        // A live run names its kinds of work ("Editing, testing"); the step
-        // itself is on the rail, and the working line says what runs now.
         Some(c) => live_words(&all).unwrap_or_else(|| step_label(c)),
         None if only_agents => roster.run_line(),
-        // The newest run at work says what it is doing, not what it did.
         None if newest => live_words(&all).unwrap_or_else(|| words.clone()),
         None => words.clone(),
     };
-    // The chevron leads, and turns a quarter when the group opens (200ms,
-    // out). No status mark: "working" shows on the working line and the
-    // sidebar row only (SPEC §1); a failure or a stop has its count chip.
-    use gpui::AnimationExt as _;
-    let chevron: AnyElement = {
-        let key = format!("wg-chev-{chat}-{msg}-{start}");
-        let to = if open { 0.25 } else { 0. };
-        let base = icon("icons/chevron-right.svg", t.size.icon_sm, t.colors.text_subtle);
-        match super::motion::changed_at(&key, open as u64, t.motion_ms) {
-            Some(_) if !super::motion::reduced_motion() => {
-                let from = 0.25 - to;
-                base.with_animation(
-                    SharedString::from(format!("{key}-{open}")),
-                    gpui::Animation::new(std::time::Duration::from_millis(super::motion::played(
-                        t.motion_ms,
-                    )))
-                    .with_easing(gpui::ease_out_quint()),
-                    move |s, k| {
-                        s.with_transformation(gpui::Transformation::rotate(gpui::percentage(
-                            from + (to - from) * k,
-                        )))
-                    },
-                )
-                .into_any_element()
-            }
-            _ => base
-                .with_transformation(gpui::Transformation::rotate(gpui::percentage(to)))
-                .into_any_element(),
-        }
-    };
-    // Its size on the right in the data face: the change it made, else how
-    // long it took.
+    let chev_key = format!("wg-chev-{chat}-{msg}-{start}");
+    let chevron = super::button::animated_disclosure(&chev_key, open, t.colors.text_muted, t);
     let took: u64 = all.iter().filter_map(|c| c.took).map(|d| d.as_secs()).sum();
+    let wg_hover_key = format!("wg-hdr-{chat}-{msg}-{start}");
 
-    let header_inner = div()
+    let header_row = div()
         .flex()
         .items_center()
         .gap(t.space.xs + px(2.))
         .min_h(t.size.quiet_line)
+        .px(t.space.xs)
         .text_size(t.text.body_sm)
         .text_color(t.colors.text_muted)
-        .hover(move |s| s.text_color(strong))
-        .child(chevron)
         .child(
-            // The summary keeps its words; the paths after it give way first
-            // ("Looked at 4 images, ran a com…" lost them to the paths).
+            div()
+                .w(t.size.chevron)
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(chevron),
+        )
+        .child(
             div()
                 .flex_shrink_0()
                 .max_w(relative(0.7))
@@ -616,7 +700,6 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                     .child(format!("· {paths}")),
             )
         })
-        // What it came to sits on the row's right edge, as on each step.
         .child(div().flex_1())
         .when(failed > 0, |d| {
             d.child(
@@ -628,6 +711,7 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                     .bg(t.extra.danger_tint)
                     .text_size(t.text.caption)
                     .text_color(t.extra.danger)
+                    .font_features(Theme::tabular_nums())
                     .child(format!("{failed} failed")),
             )
         })
@@ -641,28 +725,28 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                     .bg(t.extra.warning_tint)
                     .text_size(t.text.caption)
                     .text_color(t.extra.warning)
+                    .font_features(Theme::tabular_nums())
                     .child(format!("{stopped} stopped")),
             )
         })
         .when(adds + dels > 0, |d| d.child(message::diff_counts(adds, dels, t)))
         .when(adds + dels == 0 && took > 0 && !live, |d| {
-            d.child(
+            d.child(hover_meta(
+                &wg_hover_key,
                 div()
                     .flex_none()
                     .font_family(t.font_mono.clone())
                     .text_size(t.size.text_meta)
-                    .text_color(t.colors.text_subtle)
                     .child(super::chat_view::elapsed(took)),
-            )
+                t,
+            ))
         });
 
     let header_inner = div()
         .flex()
         .flex_col()
         .min_w_0()
-        // Its inset holds both lines, so the pictures line up with the words.
-        .px(px(2.))
-        .child(header_inner)
+        .child(hover_bg_fill(&wg_hover_key, header_row, t))
         .children(pictures);
     let header = super::button::KeyRow::new(
         SharedString::from(format!("work-{chat}-{msg}-{start}")),
@@ -684,6 +768,14 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
     )
     .w_full()
     .expanded(open)
+    .on_hover({
+        let k = wg_hover_key.clone();
+        move |h, window, _| {
+            if super::step_state::set_hovered(&k, h) {
+                window.refresh();
+            }
+        }
+    })
     .on_activate(move |_, app| {
         state.update(app, |s, cx| s.toggle_group(chat, msg, start, cx));
     });
@@ -716,13 +808,12 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
         div()
             .flex()
             .flex_col()
+            .pl(t.size.step_indent)
             .gap(t.space.xs)
             .mt(t.space.xs)
             .children(problem_rows)
     });
 
-    // While a step works, the finished ones before it fold to one line,
-    // "4 steps done", that opens to them; the step at work stays open.
     let folded = if open { done_before_work(blocks, &shown) } else { 0 };
     let fold_key = format!("done-fold-{chat}-{msg}-{start}");
     let fold_open = cx.ui_toggles.contains(&fold_key);
@@ -730,26 +821,50 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
         let label = steps_done_label(blocks, &shown[..folded]);
         let st = cx.state.clone();
         let key = fold_key.clone();
-        let hover = t.colors.text;
+        let fold_hover_key = format!("done-fold-hv-{chat}-{msg}-{start}");
+        let inner_row = div()
+            .flex()
+            .items_center()
+            .gap(t.space.xs + px(2.))
+            .min_h(t.size.quiet_line)
+            .px(t.space.xs)
+            .text_size(t.text.body_sm)
+            .text_color(t.colors.text_muted)
+            .child(
+                div()
+                    .w(t.size.chevron)
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(super::button::animated_disclosure(&fold_key, fold_open, t.colors.text_muted, t)),
+            )
+            .child(
+                div()
+                    .size(t.size.step_icon)
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icon("icons/layers.svg", t.size.step_icon, t.colors.text_muted)),
+            )
+            .child(div().font_weight(gpui::FontWeight::MEDIUM).text_color(t.colors.text).child(label.clone()))
+            .child(div().flex_1());
         super::button::KeyRow::new(
             SharedString::from(format!("done-fold-btn-{chat}-{msg}-{start}")),
-            SharedString::from(label.clone()),
-            div()
-                .flex()
-                .items_center()
-                .gap(t.space.xs + px(2.))
-                .min_h(t.size.quiet_line)
-                .px(px(2.))
-                .text_size(t.text.body_sm)
-                .text_color(t.colors.text_muted)
-                .hover(move |s| s.text_color(hover))
-                .child(super::lead_icon("icons/check.svg", t.colors.text_subtle, t))
-                .child(div().font_weight(gpui::FontWeight::MEDIUM).child(label))
-                .child(div().flex_1())
-                .child(super::button::disclosure(fold_open, t.size.icon_sm, t.colors.text_subtle)),
+            SharedString::from(label),
+            hover_bg_fill(&fold_hover_key, inner_row, t),
         )
         .w_full()
         .expanded(fold_open)
+        .on_hover({
+            let k = fold_hover_key.clone();
+            move |h, window, _| {
+                if super::step_state::set_hovered(&k, h) {
+                    window.refresh();
+                }
+            }
+        })
         .on_activate(move |_, app| {
             st.update(app, |s, cx| s.toggle_ui(key.clone(), Some(chat), cx));
         })
@@ -761,37 +876,22 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
         shown.clone()
     };
     let grouped = group_steps(blocks, &shown_now);
-    // Each step's node, and when it landed while it cools: a step is noted
-    // under its own key, so one that lands and joins a run of done steps
-    // ("Read 4 files") still cools on that row.
-    let node_of = |i: usize| match &blocks[i] {
-        Block::Tool(c) if c.status == ToolStatus::Running && message::awaits_you(blocks, i) => {
-            super::heat_rail::Node::Waiting
-        }
-        Block::Tool(c) => super::heat_rail::Node::of(c.status),
-        _ => super::heat_rail::Node::Done,
-    };
-    let landed_of = |i: usize| super::heat_rail::landed(&format!("{chat}-{msg}-{i}"), node_of(i), t);
-    let mut step_rows: Vec<(super::heat_rail::Node, usize, Option<std::time::Instant>, AnyElement)> =
-        Vec::new();
+    let mut step_rows: Vec<(usize, AnyElement)> = Vec::new();
     if let Some(row) = done_row {
-        let landed = shown[..folded].iter().filter_map(|&i| landed_of(i)).max();
-        step_rows.push((super::heat_rail::Node::Done, shown[0], landed, row));
+        step_rows.push((shown[0], row));
     }
     for entry in grouped {
         match entry {
             GroupedStep::Single(i) => {
-                // Noted before the row draws, so its label cools from the
-                // first frame too.
-                let landed = landed_of(i);
                 if let Some(el) = render_step_row(blocks, i, cx, t) {
-                    step_rows.push((node_of(i), i, landed, el));
+                    step_rows.push((i, el));
                 }
             }
             GroupedStep::Group { kind, indices } => {
                 let first_i = indices[0];
                 let count = indices.len();
                 let sub_key = format!("subgrp-{chat}-{msg}-{start}-{first_i}");
+                let sub_hover_key = format!("subgrp-hv-{chat}-{msg}-{start}-{first_i}");
                 let sub_open = cx.ui_toggles.contains(&sub_key);
                 let pictures: Vec<&crate::state::ToolImage> = indices
                     .iter()
@@ -830,63 +930,91 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
 
                 let st_sub = cx.state.clone();
                 let sub_toggle = sub_key.clone();
-                let sub_hover = t.colors.text;
+                let sub_row = div()
+                    .flex()
+                    .items_center()
+                    .gap(t.space.xs + px(2.))
+                    .min_h(t.size.quiet_line)
+                    .px(t.space.xs)
+                    .text_size(t.text.body_sm)
+                    .text_color(t.colors.text_muted)
+                    .child(
+                        div()
+                            .w(t.size.chevron)
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(super::button::animated_disclosure(&sub_key, sub_open, t.colors.text_muted, t)),
+                    )
+                    .child(
+                        div()
+                            .size(t.size.step_icon)
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icon(kind.icon(), t.size.step_icon, t.colors.text_muted)),
+                    )
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(t.colors.text)
+                            .child(label.clone()),
+                    )
+                    .child(div().flex_1())
+                    .when(
+                        total_lines > 0 && adds + dels == 0 && kind != SubKind::Look,
+                        |d| {
+                            d.child(hover_meta(
+                                &sub_hover_key,
+                                div()
+                                    .flex_none()
+                                    .font_family(t.font_mono.clone())
+                                    .text_size(t.text.caption)
+                                    .child(format!("· {total_lines} lines")),
+                                t,
+                            ))
+                        },
+                    )
+                    .when(adds + dels > 0, |d| d.child(message::diff_counts(adds, dels, t)));
+
                 let group_header = super::button::KeyRow::new(
                     SharedString::from(format!("subgrp-btn-{chat}-{msg}-{start}-{first_i}")),
                     SharedString::from(format!(
                         "{label}, {}",
                         if sub_open { "expanded" } else { "collapsed" }
                     )),
-                    div().flex().flex_col().min_w_0().px(px(2.)).child(
                     div()
                         .flex()
-                        .items_center()
-                        .gap(t.space.xs + px(2.))
-                        .min_h(t.size.quiet_line)
-                        .text_size(t.text.body_sm)
-                        .text_color(t.colors.text_muted)
-                        .hover(move |s| s.text_color(sub_hover))
-                        .child(super::lead_icon(kind.icon(), t.colors.text_subtle, t))
-                        .child(
-                            div()
-                                .font_weight(gpui::FontWeight::MEDIUM)
-                                .text_color(t.colors.text)
-                                .child(label),
-                        )
-                        .child(div().flex_1())
-                        .when(
-                            total_lines > 0 && adds + dels == 0 && kind != SubKind::Look,
-                            |d| {
-                                d.child(
-                                    div()
-                                        .flex_none()
-                                        .text_size(t.text.caption)
-                                        .text_color(t.colors.text_subtle)
-                                        .child(format!("· {total_lines} lines")),
-                                )
-                            },
-                        )
-                        .when(adds + dels > 0, |d| d.child(message::diff_counts(adds, dels, t)))
-                        .child(super::button::disclosure(sub_open, t.size.icon_sm, t.colors.text_subtle)),
-                    )
-                    // Closed, its pictures sit under the line, under its words.
-                    .children(
-                        (!sub_open)
-                            .then(|| {
-                                message::step_pictures(
-                                    pictures.iter().copied(),
-                                    t.size.icon,
-                                    t.space.xs + px(2.),
-                                    &sub_key,
-                                    cx,
-                                    t,
-                                )
-                            })
-                            .flatten(),
-                    ),
+                        .flex_col()
+                        .min_w_0()
+                        .child(hover_bg_fill(&sub_hover_key, sub_row, t))
+                        .children(
+                            (!sub_open)
+                                .then(|| {
+                                    message::step_pictures(
+                                        pictures.iter().copied(),
+                                        t.size.step_icon + t.size.chevron,
+                                        t.space.xs + px(2.),
+                                        &sub_key,
+                                        cx,
+                                        t,
+                                    )
+                                })
+                                .flatten(),
+                        ),
                 )
                 .w_full()
                 .expanded(sub_open)
+                .on_hover({
+                    let k = sub_hover_key.clone();
+                    move |h, window, _| {
+                        if super::step_state::set_hovered(&k, h) {
+                            window.refresh();
+                        }
+                    }
+                })
                 .on_activate(move |_, app| {
                     st_sub.update(app, |s, cx| s.toggle_ui(sub_toggle.clone(), Some(chat), cx));
                 });
@@ -900,74 +1028,136 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                             div()
                                 .flex()
                                 .flex_col()
-                                .pl(t.space.md)
+                                .pl(t.size.step_indent)
                                 .mt(px(2.))
-                                .border_l_1()
-                                .border_color(t.colors.border)
-                                .children(indices.iter().filter_map(|&i| render_step_row(blocks, i, cx, t))),
+                                .children(
+                                    indices
+                                        .iter()
+                                        .enumerate()
+                                        .filter_map(|(k, &i)| {
+                                            render_step_row(blocks, i, cx, t).map(|row| {
+                                                wrap_row_appear(
+                                                    &format!("wg-row-{chat}-{msg}-{i}"),
+                                                    k,
+                                                    row,
+                                                    t,
+                                                )
+                                            })
+                                        }),
+                                ),
                         )
                     })
                     .into_any_element();
-                let landed = indices.iter().filter_map(|&i| landed_of(i)).max();
-                step_rows.push((super::heat_rail::Node::Done, first_i, landed, el));
+                step_rows.push((first_i, el));
             }
         }
     }
-    let count = step_rows.len();
-    let steps = open.then(|| {
-        div()
+
+    let exp_key = format!("wg-exp-{chat}-{msg}-{start}");
+    let reduced = super::motion::reduced_motion();
+    let frame = super::step_state::group_expand_frame(&exp_key, open, t.motion.step_expand_ms);
+    let show_steps = if reduced { open } else { frame.open || frame.animating };
+    // Before the group has ever been laid out open there is no measured
+    // height to animate to: the first open grows a height cap from 0 to a
+    // generous estimate (a row and its spacing per step) instead.
+    let first_open_cap = f32::from(t.size.row + t.space.xs) * step_rows.len() as f32
+        + f32::from(t.space.xs);
+    let steps = show_steps.then(|| {
+        let mut inner = div()
             .flex()
             .flex_col()
-            // Steps hang on the bare rail: no box round them.
+            .pl(t.size.step_indent)
             .mt(t.space.xs)
             .relative()
-            .children({
-                // The group's glow: live while it runs, then cooling off the
-                // line once it ends (`landed` remembers it was live).
-                let node = if live {
-                    super::heat_rail::Node::Working
-                } else {
-                    super::heat_rail::Node::Done
-                };
-                let ending = super::heat_rail::landed(&format!("group-{chat}-{msg}-{start}"), node, t);
-                (live || ending.is_some())
-                    .then(|| {
-                        super::heat_rail::live_line(
-                            t.space.sm,
-                            ending,
-                            SharedString::from(format!("rail-line-{chat}-{msg}")),
-                            t,
-                        )
-                    })
-                    .flatten()
-            })
-            .children(step_rows.into_iter().enumerate().map(|(n, (node, i, landed, row))| {
-                div()
-                    .flex()
-                    .pl(t.space.sm)
-                    .child(super::heat_rail::gutter(
-                        node,
-                        n == 0,
-                        n + 1 == count,
-                        live,
-                        landed,
-                        &format!("{chat}-{msg}-{i}"),
-                        t,
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .pl(t.space.sm)
-                            .pr(t.space.md)
-                            .py(px(3.))
-                            // The step at work stands out on a soft fill.
-                            .when(node == super::heat_rail::Node::Working && live, |d| {
-                                d.rounded(t.radius.compact).bg(t.colors.hover)
-                            })
-                            .child(row),
-                    )
+            .child(
+                gpui::canvas(
+                    {
+                        let k = exp_key.clone();
+                        move |b, _, _| {
+                            super::step_state::set_measured_height(&k, f32::from(b.size.height));
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .children(step_rows.into_iter().enumerate().map(|(n, (i, row))| {
+                let appeared = wrap_row_appear(&format!("wg-row-{chat}-{msg}-{i}"), n, row, t);
+                div().py(px(1.)).child(appeared)
             }))
+            .into_any_element();
+
+        use gpui::AnimationExt as _;
+        if reduced {
+            if let Some(_) = super::motion::changed_at(&exp_key, open as u64, t.motion.reduced_fade_ms) {
+                let ms = super::motion::played(t.motion.reduced_fade_ms).max(1);
+                inner = div()
+                    .with_animation(
+                        SharedString::from(format!("{exp_key}-r")),
+                        gpui::Animation::new(std::time::Duration::from_millis(ms)),
+                        move |d, k| d.opacity(k),
+                    )
+                    .child(inner)
+                    .into_any_element();
+            }
+            return inner;
+        }
+
+        if frame.animating {
+            let ms = super::motion::played(frame.remaining_ms).max(1);
+            let start_p = frame.progress;
+            let from_h = frame.from_height;
+            let to_h = frame.to_height;
+            let fade_start = t.motion.step_expand_fade_start;
+            let expanding = to_h > from_h;
+            return div()
+                .overflow_hidden()
+                .with_animation(
+                    SharedString::from(format!("{exp_key}-anim-{open}")),
+                    gpui::Animation::new(std::time::Duration::from_millis(ms)),
+                    move |d, k| {
+                        let p = (start_p + (1. - start_p) * k).clamp(0., 1.);
+                        let e = crate::theme::easing::step_expand(p);
+                        let h = (from_h + (to_h - from_h) * e).max(0.);
+                        let alpha = if expanding {
+                            super::step_state::expand_content_opacity(e, fade_start)
+                        } else {
+                            super::step_state::expand_content_opacity(1. - e, fade_start)
+                        };
+                        d.h(px(h)).opacity(alpha)
+                    },
+                )
+                .child(inner)
+                .into_any_element();
+        }
+
+        if open && super::motion::changed_at(&exp_key, 1, t.motion.step_expand_ms).is_some() {
+            let ms = super::motion::played(t.motion.step_expand_ms).max(1);
+            let fade_start = t.motion.step_expand_fade_start;
+            return div()
+                .with_animation(
+                    SharedString::from(format!("{exp_key}-first-open")),
+                    gpui::Animation::new(std::time::Duration::from_millis(ms)),
+                    move |d, k| {
+                        let e = crate::theme::easing::step_expand(k);
+                        let d = d
+                            .opacity(super::step_state::expand_content_opacity(e, fade_start));
+                        // Done: no cap, so nothing is clipped at rest.
+                        if k >= 1. {
+                            d
+                        } else {
+                            d.overflow_hidden().max_h(px(first_open_cap * e))
+                        }
+                    },
+                )
+                .child(inner)
+                .into_any_element();
+        }
+
+        inner
     });
 
     div()

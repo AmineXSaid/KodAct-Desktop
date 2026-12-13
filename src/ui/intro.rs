@@ -23,7 +23,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{div, prelude::*, px, AnimationExt as _, AnyElement, Pixels, Size};
 
-use super::motion::{bezier, ease_move, ease_out};
+use super::motion::{ease_move, ease_out};
+use crate::theme::easing::bezier;
 use crate::theme::Theme;
 
 /// The dot grows in over this long (ms).

@@ -28,7 +28,7 @@ use crate::state::{AppState, DocMenu};
 use crate::theme::{ActiveTheme, Theme};
 
 /// How long after the last keystroke the page is written to the file.
-const SAVE_AFTER: Duration = Duration::from_millis(500);
+const SAVE_AFTER: Duration = Duration::from_millis(crate::theme::MotionTokens::SAVE_DEBOUNCE_MS);
 
 /// One block on the page, with its field (or a table's cell fields).
 struct Row {

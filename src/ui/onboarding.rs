@@ -32,7 +32,7 @@ enum Step {
 }
 
 /// How long one step takes to slide out and the next to slide in.
-const SLIDE: Duration = Duration::from_millis(520);
+const SLIDE: Duration = Duration::from_millis(crate::theme::MotionTokens::ONBOARD_SLIDE_MS);
 /// How far the steps travel as they cross.
 const TRAVEL: f32 = 56.;
 /// The avatar picker: each choice, and the one you're looking at.
@@ -52,7 +52,7 @@ const HEADING_MS: f32 = 1300.;
 const FIELD_MS: f32 = 1750.;
 const INTRO_MS: f32 = 3400.;
 /// Enter's strike: the hot quarter turn before the avatars come in.
-const STRIKE: Duration = Duration::from_millis(700);
+const STRIKE: Duration = Duration::from_millis(crate::theme::MotionTokens::ONBOARD_STRIKE_MS);
 
 pub struct Onboarding {
     state: Entity<AppState>,
@@ -305,7 +305,7 @@ impl Onboarding {
             field
                 .with_animation(
                     "onboarding-charge",
-                    Animation::new(Duration::from_millis(2400)).repeat(),
+                    Animation::new(Duration::from_millis(t.motion.onboard_pulse_ms)).repeat(),
                     move |d, k| {
                         let w = 0.5 + 0.5 * (k * std::f32::consts::TAU).sin();
                         d.border_color(accent.opacity(0.45 + 0.55 * w)).shadow(vec![
@@ -381,13 +381,13 @@ impl Onboarding {
         let frame = div().relative().size(px(HERO)).flex_none();
         if still(cx) {
             return frame
-                .child(halo(glow, 1.))
+                .child(halo(glow, 1., t.motion.onboard_loop_ms))
                 .child(placed(kodact_mark::mark(CUBE)))
                 .into_any_element();
         }
         if self.strike > 0 {
             return frame
-                .child(halo(glow, 1.))
+                .child(halo(glow, 1., t.motion.onboard_loop_ms))
                 .child(div().absolute().inset_0().with_animation(
                     ("onboarding-strike", self.strike),
                     Animation::new(STRIKE),
@@ -398,6 +398,7 @@ impl Onboarding {
                 ))
                 .into_any_element();
         }
+        let loop_ms = t.motion.onboard_loop_ms;
         frame
             .with_animation(
                 SharedString::from(format!("onboarding-forge-{}", self.intro)),
@@ -407,7 +408,7 @@ impl Onboarding {
                     // After the lock: the halo settles in.
                     let after = smooth((ms - LOCK_MS) / 700.);
                     let heat = 1. - smooth((ms - LOCK_MS) / (COOL_MS - LOCK_MS));
-                    d.child(halo(glow, after))
+                    d.child(halo(glow, after, loop_ms))
                         .child(radiance(glow, heat))
                         .child(flash(glow, (ms - LOCK_MS + 60.) / 800.))
                         .child(placed(kodact_mark::landing(CUBE, ms / LAND_MS, heat)))
@@ -486,7 +487,7 @@ impl Onboarding {
                     .child(super::avatar_image(&self.selected, PREVIEW, window))
                     .with_animation(
                         SharedString::from(format!("preview-{}", self.selected)),
-                        Animation::new(Duration::from_millis(260))
+                        Animation::new(Duration::from_millis(t.motion.onboard_swap_ms))
                             .with_easing(gpui::ease_out_quint()),
                         |d, k| d.opacity(0.4 + 0.6 * k).mt(px(6. * (1. - k))),
                     ),
@@ -541,7 +542,7 @@ fn placed(cube: kodact_mark::Mark) -> impl IntoElement {
 }
 
 /// The soft glow the cube floats over, breathing; `a` fades it in.
-fn halo(g: Glow, a: f32) -> impl IntoElement {
+fn halo(g: Glow, a: f32, loop_ms: u64) -> impl IntoElement {
     let (w, h) = (112., 22.);
     div()
         .absolute()
@@ -551,7 +552,7 @@ fn halo(g: Glow, a: f32) -> impl IntoElement {
         .h(px(h))
         .with_animation(
             "onboarding-halo",
-            Animation::new(Duration::from_millis(4200)).repeat(),
+            Animation::new(Duration::from_millis(loop_ms)).repeat(),
             move |d, k| {
                 let b = a * (0.75 + 0.25 * (k * std::f32::consts::TAU).cos());
                 d.rounded_full()

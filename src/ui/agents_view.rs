@@ -870,6 +870,7 @@ pub fn render(
                         .min_h(px(28.))
                         .px(t.space.sm)
                         .hover(move |s| s.bg(notes_hover))
+                        .child(super::button::disclosure(notes_open, t.size.chevron, t.colors.text_subtle))
                         .child(icon("icons/lightbulb.svg", t.size.icon_xs, t.colors.text_subtle))
                         .child(
                             div()
@@ -878,8 +879,7 @@ pub fn render(
                                 .text_size(t.text.caption)
                                 .text_color(t.colors.text_muted)
                                 .child(label),
-                        )
-                        .child(super::button::disclosure(notes_open, t.size.icon_xs, t.colors.text_subtle)),
+                        ),
                 )
                 .w_full()
                 .expanded(notes_open)
@@ -971,6 +971,7 @@ pub fn render(
                         .px(t.space.sm)
                         .py(px(4.))
                         .hover(move |s| s.bg(grp_hover))
+                        .child(super::button::disclosure(grp_open, t.size.chevron, t.colors.text_subtle))
                         .child(icon(kind.icon(), t.size.icon_xs, t.colors.text_muted))
                         .child(
                             div()
@@ -988,12 +989,12 @@ pub fn render(
                             d.child(
                                 div()
                                     .flex_none()
+                                    .font_features(crate::theme::Theme::tabular_nums())
                                     .text_size(t.text.caption)
                                     .text_color(t.colors.text_subtle)
                                     .child(elapsed(Duration::from_secs(total_secs))),
                             )
-                        })
-                        .child(super::button::disclosure(grp_open, t.size.icon_sm, t.colors.text_subtle)),
+                        }),
                 )
                 .w_full()
                 .expanded(grp_open)
@@ -1386,6 +1387,13 @@ fn render_step(
         .px(t.space.sm)
         .py(px(4.))
         .when(has_detail, |d| d.hover(move |s| s.bg(step_hover)))
+        .when(has_detail, |d| {
+            d.child(super::button::disclosure(
+                shown_open,
+                t.size.chevron,
+                t.colors.text_subtle,
+            ))
+        })
         .child(left_icon)
         .child(title_row)
         .when_some(status_note.clone(), |d, note| {
@@ -1412,13 +1420,11 @@ fn render_step(
             d.child(
                 div()
                     .flex_none()
+                    .font_features(crate::theme::Theme::tabular_nums())
                     .text_size(t.text.caption)
                     .text_color(t.colors.text_subtle)
                     .child(dt),
             )
-        })
-        .when(has_detail, |d| {
-            d.child(super::button::disclosure(shown_open, t.size.icon_sm, t.colors.text_subtle))
         });
 
     let aria = format!(

@@ -39,6 +39,9 @@ pub struct Workspace {
     /// Whether the palette showed last frame: closed from outside (another
     /// layer opened over it), it still gives the keyboard back.
     palette_was_open: bool,
+    /// The screen drawn last frame: when it changes, the keyboard may sit
+    /// on something the new screen no longer draws.
+    screen_was: Option<crate::state::Screen>,
     /// The asks already told to the system (`notify.rs`).
     asks: crate::notify::Watch,
     state: Entity<AppState>,
@@ -209,6 +212,7 @@ impl Workspace {
             intro_armed: !first_run && super::intro::enabled(),
             opened: false,
             palette_was_open: false,
+            screen_was: None,
             asks: Default::default(),
         };
         ws.watch_outside(window, cx);
@@ -335,12 +339,27 @@ impl Workspace {
         self.composer.update(cx, |c, cx| c.focus(window, cx));
     }
 
+    /// After Esc closes a layer, the keyboard may have gone back to
+    /// something this screen doesn't draw (the composer, on Documents or
+    /// Projects). Keys and clicks then find no one to act on them, so the
+    /// sidebar and every shortcut go dead: hand the keyboard to the
+    /// window itself instead.
+    fn keep_keys_in_view(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.focus.contains_focused(window, cx) {
+            window.focus(&self.focus, cx);
+        }
+    }
+
     /// Ctrl+`: show the dock (starting a shell when it has none) and give
     /// it the keyboard, or hide it and hand the keyboard back.
     /// A key came within 700ms of another typed one: a word is being typed.
     fn typing(&self) -> bool {
-        self.typed_at
-            .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(700))
+        self.typed_at.is_some_and(|t| {
+            t.elapsed()
+                < std::time::Duration::from_millis(
+                    crate::theme::MotionTokens::default().double_click_ms,
+                )
+        })
     }
 
     fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1012,6 +1031,14 @@ impl Render for Workspace {
         // and the chat's (laid out after it) both take part.
         super::select::begin_frame();
         let t = cx.theme().clone();
+        // Leaving a chat for Documents, Projects or Design takes the
+        // composer off screen while it still holds the keyboard; every
+        // click and key after that found no one to act on it.
+        let screen_now = self.state.read(cx).screen;
+        if self.screen_was.is_some_and(|was| was != screen_now) {
+            cx.on_next_frame(window, |this, window, cx| this.keep_keys_in_view(window, cx));
+        }
+        self.screen_was = Some(screen_now);
         if std::mem::take(&mut self.intro_armed) {
             self.intro = Some(std::time::Instant::now());
             self.opened = true;
@@ -1052,6 +1079,11 @@ impl Render for Workspace {
             cx.on_next_frame(window, |this, window, cx| {
                 this.palette.update(cx, |p, cx| p.dismiss(window, cx));
             });
+        }
+        // However it closed (Esc, a click outside, a command run), the
+        // keyboard must land on something this screen draws.
+        if self.palette_was_open && palette_now.is_none() {
+            cx.on_next_frame(window, |this, window, cx| this.keep_keys_in_view(window, cx));
         }
         self.palette_was_open = palette_now.is_some();
         let shortcuts_f = p
@@ -2306,6 +2338,7 @@ impl Render for Workspace {
                 } else if picker && !this.state.read(cx).picker_open {
                     this.focus_composer(window, cx);
                 }
+                this.keep_keys_in_view(window, cx);
             }))
             .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
                 this.state.update(cx, |s, cx| {
@@ -3251,7 +3284,7 @@ pub fn switcher_menu(
             .rounded(t.radius.button)
             .cursor_pointer()
             .when(current, |d| d.bg(t.extra.selected))
-            .hover(move |st| st.bg(hover))
+            .when(!current, |d| d.hover(move |st| st.bg(hover)))
     };
     let label = |text: &'static str| {
         div()

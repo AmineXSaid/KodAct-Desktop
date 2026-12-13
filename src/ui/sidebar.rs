@@ -365,7 +365,73 @@ impl Render for Sidebar {
         for ((gkey, project, mut rows), caption) in groups.into_iter().zip(captions) {
             let in_pinned = gkey == "pinned";
             if let Some(label) = caption {
-                list = list.child(section_caption(&t, label, !any));
+                let first_row = !any;
+                any = true;
+                let proj_folded = q.is_empty() && self.folded.contains("projects");
+                list = list.child(
+                    div()
+                        .id("group-projects")
+                        .map(|d| super::button::reachable(d, &t))
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label(label)
+                        .aria_expanded(!proj_folded)
+                        .group("group-head")
+                        .flex()
+                        .items_center()
+                        .gap(t.space.sm)
+                        .h(t.size.row)
+                        .mt(if first_row { t.space.xs } else { t.space.md })
+                        .px(t.space.sm)
+                        .rounded(t.radius.button)
+                        .cursor_pointer()
+                        .hover(move |st| st.bg(hover))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if !this.folded.remove("projects") {
+                                this.folded.insert("projects".into());
+                            }
+                            cx.notify();
+                        }))
+                        .child(super::button::disclosure(
+                            !proj_folded,
+                            t.size.chevron,
+                            t.colors.text_subtle,
+                        ))
+                        .child(
+                            div()
+                                .size(px(18.))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(icon("icons/folder.svg", t.size.icon_xs, t.colors.text_subtle)),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .text_size(t.text.body_sm)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(t.colors.text)
+                                .child(label),
+                        )
+                        .when(first_row, |d| {
+                            d.children(filter.take().map(|f| {
+                                div()
+                                    .id("group-filter")
+                                    .on_click(|_, _, cx| cx.stop_propagation())
+                                    .when(!narrowed, |d| {
+                                        d.invisible().group_hover("group-head", |st| st.visible())
+                                    })
+                                    .child(f)
+                            }))
+                        }),
+                );
+            }
+            if project.is_some() && q.is_empty() && self.folded.contains("projects") {
+                continue;
             }
             if in_pinned {
                 rows.sort_by_key(live_rank);
@@ -429,6 +495,13 @@ impl Render for Sidebar {
                             cx.notify();
                         }
                     }))
+                    .when(project.is_none(), |d| {
+                        d.child(super::button::disclosure(
+                            !folded,
+                            t.size.chevron,
+                            t.colors.text_subtle,
+                        ))
+                    })
                     .child(lead)
                     .child(
                         div()
@@ -484,20 +557,6 @@ impl Render for Sidebar {
                                         .text_color(t.colors.text_muted)
                                         .child(format!("{working}")),
                                 ),
-                        )
-                    })
-                    .when(project.is_none(), |d| {
-                        d.child(
-                            div()
-                                .flex_none()
-                                .when(!folded, |d| {
-                                    d.invisible().group_hover("group-head", |st| st.visible())
-                                })
-                                .child(super::button::disclosure(
-                                    !folded,
-                                    t.size.icon_xs,
-                                    t.colors.text_subtle,
-                                )),
                         )
                     }),
             );
@@ -1462,18 +1521,6 @@ fn part_captions(is_project: impl Iterator<Item = bool>) -> Vec<Option<&'static 
             first.then_some("Projects")
         })
         .collect()
-}
-
-/// A quiet section caption over a run of parts in the chat list.
-fn section_caption(t: &crate::theme::Theme, label: &'static str, top: bool) -> gpui::Div {
-    div()
-        .px(t.space.sm)
-        .pt(if top { t.space.sm } else { t.space.lg })
-        .pb(t.space.xs)
-        .text_size(t.text.caption)
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(t.colors.text_muted)
-        .child(label)
 }
 
 /// A part's lead in the list: a project's initials on a small tile, the

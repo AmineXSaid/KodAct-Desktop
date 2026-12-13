@@ -110,8 +110,8 @@ fn row(
         .gap(px(10.))
         .rounded(t.radius.button)
         .cursor_pointer()
-        .when(picked, |d| d.bg(active_bg))
-        .hover(move |d| d.bg(active_bg))
+        .when(picked, |d| d.bg(t.extra.selected))
+        .when(!picked, |d| d.hover(move |d| d.bg(active_bg)))
         .child(
             div()
                 .flex_1()

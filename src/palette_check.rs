@@ -568,7 +568,7 @@ fn the_mark_reads_on_every_surface() {
 /// only ever "waits on you"; crimson only KodAct and its primary action.
 /// (OKLab hue, degrees: the family's band, both ends included.)
 pub const HUES: [(&str, &str, (f32, f32)); 8] = [
-    ("crimson", "KodAct itself and the one primary action: the mark, New chat, Send, a link in a reply", (345., 15.)),
+    ("crimson", "KodAct itself and the one primary action: the mark, New chat, Send", (345., 15.)),
     ("red", "a fault or a destructive choice: an error, a removed line, Bypass permissions", (20., 45.)),
     ("amber", "work under way and what stops it: running, stopped, a nudge", (50., 85.)),
     ("gold", "memory: what KodAct keeps between chats", (86., 100.)),
@@ -603,10 +603,22 @@ fn every_hue_means_one_thing() {
         let t = Theme::of(crate::theme::Look::Calm, dark);
         let x = &t.extra;
         let solid = |c: Hsla| Hsla { a: 1., ..c };
+        // Reply links sit on ink (neutral chroma <= 0.02) and read at AA on stage and card.
+        let link_chroma = oklab(rgba(x.reply_link)).1;
+        assert!(
+            link_chroma <= 0.02,
+            "reply_link (dark {dark}) should be neutral ink, got chroma {link_chroma:.3}"
+        );
+        for (gname, ground) in [("stage", t.extra.stage), ("card", t.colors.surface)] {
+            let ratio = contrast(x.reply_link, ground);
+            assert!(
+                ratio >= AA_TEXT,
+                "reply_link on {gname} (dark {dark}) contrast {ratio:.2}:1 < {AA_TEXT}"
+            );
+        }
         let tokens: Vec<(&str, &str, Hsla)> = vec![
             ("crimson", "accent", x.accent),
             ("crimson", "fill", x.fill),
-            ("crimson", "reply_link", x.reply_link),
             ("red", "danger", x.danger),
             ("red", "diff_del", solid(x.diff_del)),
             ("red", "mode_bypass", x.mode_bypass),

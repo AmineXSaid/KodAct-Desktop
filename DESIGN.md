@@ -23,7 +23,7 @@ colors:
   accent: "#7a1f3d"
   accent-dark: "#e0889f"
   link: "#1a1816"
-  link-dark: "#edeae6"
+  link-dark: "#f5f5f5"
   success: "#2f6b2b"
   success-dark: "#9fd39a"
   danger: "#b82a1a"

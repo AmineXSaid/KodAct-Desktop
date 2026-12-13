@@ -1636,7 +1636,7 @@ pub fn highlighted(label: &SharedString, positions: &[usize], t: &Theme) -> Styl
             // And an accent underline under each matched letter.
             underline: hit.then(|| gpui::UnderlineStyle {
                 thickness: px(1.),
-                color: Some(t.extra.accent),
+                color: Some(t.colors.text_strong),
                 wavy: false,
             }),
             strikethrough: None,

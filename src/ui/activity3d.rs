@@ -252,7 +252,9 @@ pub struct Palette {
     pub mark: Hsla,
     pub ink: Hsla,
     pub ember: Hsla,
+    pub waits: Hsla,
     pub hot: Hsla,
+    pub white: Hsla,
     pub dark: bool,
 }
 
@@ -262,7 +264,9 @@ impl Palette {
             mark: t.extra.mark_top,
             ink: t.colors.text_strong,
             ember: t.extra.live,
+            waits: t.extra.waits,
             hot: t.extra.white_hot,
+            white: t.extra.mark_white,
             dark: t.is_dark,
         }
     }
@@ -282,13 +286,6 @@ fn scaled(c: Hsla, k: f32) -> Hsla {
     }
     .into()
 }
-
-const WHITE: Hsla = Hsla {
-    h: 0.,
-    s: 0.,
-    l: 1.,
-    a: 1.,
-};
 
 /// Light from the top left, in front.
 const LIGHT: [f32; 3] = [-0.4146, -0.5429, 0.7302];
@@ -345,6 +342,7 @@ pub fn pose(mood: Mood, ms: f32, p: &Palette) -> Pose {
 pub fn still_pose(mood: Mood, p: &Palette) -> Pose {
     match mood {
         Mood::Working => rest_pose(p.ember, p.ember, p.ember),
+        Mood::Waiting => rest_pose(p.waits, p.ink, p.waits),
         Mood::Done => rest_pose(p.ink, p.ink, p.ink),
         _ => rest_pose(p.mark, p.ink, p.mark),
     }
@@ -394,12 +392,12 @@ fn waiting_pose(ms: f32, p: &Palette) -> Pose {
         pieces: [
             Place {
                 shift: [0., 0., 16. * (2. * w).sin()],
-                ..still(p.mark)
+                ..still(p.waits)
             },
             still(p.ink),
             Place {
                 shift: [0., 0., 8. * (2. * w + 1.2).sin()],
-                ..still(p.mark)
+                ..still(p.waits)
             },
         ],
     }
@@ -452,7 +450,7 @@ pub fn project(pose: &Pose, w: f32, h: f32, p: &Palette) -> Vec<Flat> {
         let pc = centred(PIVOTS[i]);
         let m = mul(&g, &pl.turn);
         let base = mix(pl.color, p.hot, pl.heat);
-        let lit = mix(base, WHITE, if p.dark { 0.18 } else { 0.12 });
+        let lit = mix(base, p.white, if p.dark { 0.18 } else { 0.12 });
         let shade = scaled(base, if p.dark { 0.5 } else { 0.58 });
         for f in faces {
             let vs: Vec<[f32; 3]> = f
@@ -578,7 +576,9 @@ mod tests {
             mark: c(0.4),
             ink: c(0.1),
             ember: c(0.5),
+            waits: c(0.4),
             hot: c(0.95),
+            white: c(0.99),
             dark: true,
         }
     }
