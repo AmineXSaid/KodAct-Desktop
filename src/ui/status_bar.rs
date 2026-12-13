@@ -1,6 +1,6 @@
 //! The status bar at the foot of the window, as in VS Code: the remote
 //! indicator leftmost (`remote_menu.rs`; its quick pick opens above it),
-//! then the project's branch; on the right the endpoint in use and how fast
+//! then the branch (the open chat's worktree branch, else the project's); on the right the endpoint in use and how fast
 //! it last answered, and the terminal's button with its key (the model is
 //! chosen in the composer).
 
@@ -62,22 +62,29 @@ pub fn render(
         .text_size(t.text.caption)
         .text_color(t.colors.text_muted)
         .child(super::remote_menu::indicator(s, state.clone(), t))
-        .when(!s.branch.is_empty(), |d| {
-            d.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(t.space.xs)
-                    .child(icon(
-                        "icons/git-branch.svg",
-                        t.size.icon_xs,
-                        t.colors.text_muted,
-                    ))
-                    .child(s.branch.clone())
-                    // How far it is from its upstream: "↑1".
-                    .children(drift(s)),
-            )
-        })
+        .when_some(
+            shown_branch(
+                &s.branch,
+                s.current.and_then(|c| s.chat_worktree(c)).map(|w| w.branch.as_str()),
+            ),
+            |d, (branch, own)| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(t.space.xs)
+                        .child(icon(
+                            "icons/git-branch.svg",
+                            t.size.icon_xs,
+                            t.colors.text_muted,
+                        ))
+                        .child(branch)
+                        // How far the project's branch is from its upstream
+                        // ("↑1"); a chat's own worktree branch has none.
+                        .when(!own, |d| d.children(drift(s))),
+                )
+            },
+        )
         .child(div().flex_1())
         // A downloaded update (`update.rs`): one quiet place that says so,
         // and one press installs it. Nothing shows while it checks or downloads.
@@ -228,6 +235,16 @@ pub fn banner(s: &AppState, state: Entity<AppState>, t: &Theme) -> Option<AnyEle
     )
 }
 
+/// The branch the bar names: the open chat's own worktree branch when it
+/// works in one (that is where its changes go), else the project's. The
+/// flag says it is the chat's own.
+fn shown_branch(project: &str, worktree: Option<&str>) -> Option<(String, bool)> {
+    match worktree.filter(|b| !b.is_empty()) {
+        Some(b) => Some((b.to_string(), true)),
+        None => (!project.is_empty()).then(|| (project.to_string(), false)),
+    }
+}
+
 /// "↑1 ↓2" for the current project's branch against its upstream, when the
 /// repository has been read; nothing when level.
 fn drift(s: &AppState) -> Option<String> {
@@ -240,4 +257,21 @@ fn drift(s: &AppState) -> Option<String> {
         .collect::<Vec<_>>()
         .join(" ");
     (!d.is_empty()).then_some(d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shown_branch;
+
+    #[test]
+    fn the_bar_names_the_chats_worktree_branch_first() {
+        assert_eq!(
+            shown_branch("main", Some("kodact/fix-scroll-a1b2")),
+            Some(("kodact/fix-scroll-a1b2".into(), true))
+        );
+        assert_eq!(shown_branch("main", None), Some(("main".into(), false)));
+        assert_eq!(shown_branch("main", Some("")), Some(("main".into(), false)));
+        assert_eq!(shown_branch("", None), None);
+        assert_eq!(shown_branch("", Some("kodact/x")), Some(("kodact/x".into(), true)));
+    }
 }
