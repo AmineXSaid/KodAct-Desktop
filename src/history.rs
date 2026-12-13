@@ -33,6 +33,9 @@ pub struct SavedChat {
     /// Stable plain-chat workspace folder id across `new_conversation()`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    /// The chat's own git worktree (`worktree.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<crate::worktree::Worktree>,
     /// The KodAct CLI conversation exists on disk: the next message resumes it.
     #[serde(default)]
     pub resumable: bool,
@@ -384,6 +387,7 @@ fn save_messages(chat: &Chat, project: &Path) -> SavedChat {
         version: VERSION,
         session: chat.session.clone(),
         folder: chat.folder.clone(),
+        worktree: chat.worktree.clone(),
         resumable: chat.resumable,
         project: project.to_path_buf(),
         title: chat.title.to_string(),
@@ -954,6 +958,23 @@ mod tests {
         remove(&dir, &a.session);
         assert_eq!(load_all(&dir).len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_chats_worktree_is_kept_and_old_files_load_without_one() {
+        let mut chat = sample();
+        let saved = save_form(&chat, Path::new("/p"));
+        assert!(!serde_json::to_string(&saved).unwrap().contains("worktree"));
+        let back: SavedChat = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        assert_eq!(back.worktree, None);
+        chat.worktree = Some(crate::worktree::Worktree {
+            branch: "kodact/a-0001".into(),
+            path: "/w/a".into(),
+            base: "main".into(),
+        });
+        let saved = save_form(&chat, Path::new("/p"));
+        let back: SavedChat = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        assert_eq!(back.worktree, chat.worktree);
     }
 
     #[test]

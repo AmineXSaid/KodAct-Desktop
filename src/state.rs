@@ -1220,6 +1220,12 @@ pub struct Chat {
     pub archived: bool,
     /// The transcript in detail: every run of work and every thought opened.
     pub detailed: bool,
+    /// Its own git worktree and branch (`worktree.rs`): where it works
+    /// instead of the project's checkout.
+    pub worktree: Option<crate::worktree::Worktree>,
+    /// Its first message makes the worktree, then sends (the composer's
+    /// Worktree toggle was on). Not kept on disk.
+    pub worktree_wanted: bool,
 }
 
 /// The width a web page previews at in the file view: the panel's own, a
@@ -1515,6 +1521,8 @@ impl Chat {
             design: None,
             archived: false,
             detailed: false,
+            worktree: None,
+            worktree_wanted: false,
         }
     }
 
@@ -1792,6 +1800,9 @@ pub struct Project {
     /// Plain chats' place: no folder of yours, KodAct's own (`scratch_dir`).
     /// Never listed as a project, never shown in the sidebar's head.
     pub scratch: bool,
+    /// New chats here start with the composer's Worktree toggle on: the
+    /// last setting you chose for this project.
+    pub worktree_default: bool,
 }
 
 impl Project {
@@ -1815,6 +1826,7 @@ impl Project {
             default_mode: None,
             saved,
             scratch: false,
+            worktree_default: false,
         }
     }
 
@@ -1832,6 +1844,7 @@ impl Project {
             listed: self.listed,
             model: self.model.clone(),
             mode: self.default_mode.map(|m| m.key().to_string()),
+            worktree: self.worktree_default,
         }
     }
 
@@ -1854,6 +1867,7 @@ impl Project {
         self.listed |= r.listed;
         self.model = r.model.clone();
         self.default_mode = r.mode.as_deref().and_then(ModeId::from_key);
+        self.worktree_default = r.worktree;
     }
 }
 
@@ -1892,6 +1906,9 @@ struct ProjectRecord {
     model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mode: Option<String>,
+    /// New chats start in a worktree of their own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    worktree: bool,
 }
 
 fn yes() -> bool {
@@ -2146,6 +2163,13 @@ pub enum Confirm {
     Bypass,
     /// Restart to update while chats are still working (they stop)?
     RestartToUpdate,
+    /// Remove this chat's worktree? `body` says what it would leave or
+    /// lose; `force` drops uncommitted changes.
+    RemoveWorktree {
+        chat: usize,
+        force: bool,
+        body: String,
+    },
 }
 
 /// A command `/` offers, and the group it is listed under.
@@ -3977,6 +4001,7 @@ impl AppState {
                 updated,
                 versions,
                 design: c.design,
+                worktree: c.worktree,
                 ..Chat::new(id, project, c.title.into())
             });
             if let Some(d) = c.design_pages {
@@ -4716,7 +4741,20 @@ impl AppState {
             .is_some_and(|p| p.scratch)
     }
 
+    /// The folder a chat works in: its own worktree when it has one
+    /// (`worktree.rs`), else the project's (`chat_home_dir`). None for a
+    /// chat on another machine.
     fn chat_project_dir(&self, id: usize) -> Option<std::path::PathBuf> {
+        let chat = self.chats.iter().find(|c| c.id == id)?;
+        if let Some(wt) = chat.worktree.as_ref().filter(|w| w.remote().is_none()) {
+            return Some(wt.path.clone());
+        }
+        self.chat_home_dir(id)
+    }
+
+    /// The project's own folder for a chat, never its worktree: where the
+    /// project's knowledge, memory and local settings are kept.
+    fn chat_home_dir(&self, id: usize) -> Option<std::path::PathBuf> {
         let chat = self.chats.iter().find(|c| c.id == id)?;
         let p = self
             .project(chat.project)
@@ -11864,6 +11902,24 @@ fix everything under 8, render it again to check, then tell me the scores before
             .iter()
             .find(|c| c.id == id)
             .map(|c| c.title.clone());
+        // Its worktree goes too when nothing would be lost (a plain remove
+        // refuses uncommitted changes); its branch always stays.
+        if let (Some(wt), Some(place)) = (self.chat_worktree(id).cloned(), self.worktree_place(id)) {
+            let task = cx.background_spawn(async move {
+                crate::worktree::remove(&place, &wt, false).map_err(|_| wt.branch)
+            });
+            cx.spawn(async move |this, cx| {
+                if let Err(branch) = task.await {
+                    let _ = this.update(cx, |s, cx| {
+                        s.show_toast(
+                            format!("The worktree for {branch} has uncommitted changes, so it was kept. Remove it with git worktree remove when you're done."),
+                            cx,
+                        )
+                    });
+                }
+            })
+            .detach();
+        }
         // Its file goes too (KodAct CLI's own log of the conversation stays, as it does for the CLI).
         self.dirty.remove(&id);
         if let (Some(dir), Some(session)) = (
@@ -13613,6 +13669,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                     0,
                     Chat {
                         design: self.design_next.take(),
+                        worktree_wanted: self.worktree_next(),
                         ..Chat::new(id, self.current_project, title.clone().into())
                     },
                 );
@@ -13659,6 +13716,26 @@ fix everything under 8, render it again to check, then tell me the scores before
 
     /// `KODACT_DEMO=1`: replies are the scripted demo, no KodAct CLI needed.
     fn play_script(&mut self, id: usize, text: String, cx: &mut Context<Self>) {
+        // The demo has no repository: a worktree in name only, where a
+        // real one would be (on the project's machine, when it has one).
+        let remote = self.chat_remote(id);
+        let project_dir = self.chat_home_dir(id);
+        if let Some(c) = self.chat_mut(id).filter(|c| c.worktree_wanted) {
+            c.worktree_wanted = false;
+            let branch = crate::worktree::branch_for(&text, &c.session, &[]);
+            let path = match (remote, project_dir) {
+                (Some(r), _) => crate::worktree::remote_dir(&r, &branch).to_path(),
+                (None, Some(dir)) => {
+                    crate::worktree::local_dir(&crate::worktree::local_root(), &dir, &branch)
+                }
+                (None, None) => crate::worktree::local_root().join(branch.replace('/', "-")),
+            };
+            c.worktree = Some(crate::worktree::Worktree {
+                path,
+                branch,
+                base: "main".into(),
+            });
+        }
         self.snapshot_memory(id);
         // "goal: <condition>" sets a goal KodAct is working toward, so the
         // goal's strip shows in screenshots (KodAct CLI sets real ones).
@@ -13842,6 +13919,16 @@ fix everything under 8, render it again to check, then tell me the scores before
                 }
             }
         }
+        // A chat that wants its own worktree makes it first (off this
+        // thread), then sends.
+        if !self.sessions.contains_key(&id)
+            && self
+                .chats
+                .iter()
+                .any(|c| c.id == id && c.worktree_wanted && c.worktree.is_none())
+        {
+            return self.make_worktree_then_send(id, text, attachments, cx);
+        }
         let had_live_session = self.sessions.contains_key(&id);
         if !had_live_session {
             if let Err(e) = self.start_session(id, profile, cx) {
@@ -13851,7 +13938,7 @@ fix everything under 8, render it again to check, then tell me the scores before
         // A new conversation's first message carries the project's knowledge
         // ahead of your words (`knowledge.rs`); a command doesn't.
         let resumable = self.chats.iter().any(|c| c.id == id && c.resumable);
-        let dir = self.chat_project_dir(id);
+        let dir = self.chat_home_dir(id);
         let memory_on = self
             .chats
             .iter()
@@ -13988,7 +14075,7 @@ fix everything under 8, render it again to check, then tell me the scores before
         let effective_effort = self
             .effort
             .filter(|e| profile.effort_levels().contains(e));
-        let local_project_dir = self.chat_project_dir(id);
+        let local_project_dir = self.chat_home_dir(id);
         let profile_path = self
             .settings_profile
             .as_deref()
@@ -15250,16 +15337,25 @@ impl AppState {
     /// whether its SSH host was trusted here), or its folder on this
     /// computer.
     pub fn terminal_place(&self) -> (Option<crate::remote::Remote>, std::path::PathBuf, bool) {
-        let remote = self.current_remote();
+        // A chat in its own worktree: the terminal opens there.
+        let worktree = self.current.filter(|&id| self.chat_worktree(id).is_some());
+        let remote = match worktree {
+            Some(id) => self.chat_remote(id),
+            None => self.current_remote(),
+        };
         let trusted = match remote.as_ref().map(|r| &r.target) {
             Some(crate::remote::Target::Ssh(host)) => self.trusted_hosts.contains(host),
             _ => false,
         };
-        let dir = self
-            .project(self.current_project)
-            .filter(|_| remote.is_none())
-            .map(|p| std::path::PathBuf::from(&p.path))
+        let dir = worktree
+            .and_then(|id| self.chat_project_dir(id))
             .filter(|p| p.is_dir())
+            .or_else(|| {
+                self.project(self.current_project)
+                    .filter(|_| remote.is_none())
+                    .map(|p| std::path::PathBuf::from(&p.path))
+                    .filter(|p| p.is_dir())
+            })
             .or_else(|| {
                 std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
                     .map(std::path::PathBuf::from)
@@ -15276,11 +15372,18 @@ impl AppState {
 
     /// Where a chat runs: its project's remote, or None for this machine.
     pub fn chat_remote(&self, chat: usize) -> Option<crate::remote::Remote> {
-        self.chats
-            .iter()
-            .find(|c| c.id == chat)
-            .and_then(|c| self.project(c.project))
-            .and_then(|p| crate::remote::Remote::parse(&p.path))
+        let c = self.chats.iter().find(|c| c.id == chat)?;
+        let project = self
+            .project(c.project)
+            .and_then(|p| crate::remote::Remote::parse(&p.path))?;
+        // A remote chat with a worktree works in it, on the same machine.
+        Some(
+            c.worktree
+                .as_ref()
+                .and_then(|w| w.remote())
+                .filter(|w| w.target == project.target)
+                .unwrap_or(project),
+        )
     }
 
     /// KodAct CLI is on this target and answered: chats there start at once.
@@ -15297,6 +15400,72 @@ impl AppState {
 
     /// A remote chat's first message: connect, then send it. The chat
     /// shows as working meanwhile.
+    /// Where a chat's repository is, for `worktree.rs`: the project's
+    /// folder here, or on its machine.
+    pub fn worktree_place(&self, chat: usize) -> Option<crate::worktree::Place> {
+        let c = self.chats.iter().find(|c| c.id == chat)?;
+        let p = self.project(c.project).filter(|p| !p.scratch)?;
+        Some(match crate::remote::Remote::parse(&p.path) {
+            Some(r) => {
+                let extra = self.remote_extra(&r.target);
+                crate::worktree::Place::Remote(r, extra)
+            }
+            None => crate::worktree::Place::Local(p.path.clone()),
+        })
+    }
+
+    /// Make the chat's worktree (off this thread), then send the message
+    /// that waited. If git can't, the chat works in the project's folder and
+    /// says so: the message is never dropped.
+    fn make_worktree_then_send(
+        &mut self,
+        id: usize,
+        text: String,
+        attachments: Vec<crate::attach::Attachment>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(c) = self.chats.iter().find(|c| c.id == id) else { return };
+        let (words, seed) = (
+            if text.trim().is_empty() { c.title.to_string() } else { text.clone() },
+            c.session.clone(),
+        );
+        let place = self.worktree_place(id);
+        self.replies.insert(id, Task::ready(()));
+        self.turn_started.insert(id, std::time::Instant::now());
+        self.headlines.insert(id, "Making this chat's worktree".into());
+        cx.notify();
+        let task = cx.background_spawn(async move {
+            match place {
+                Some(place) => crate::worktree::create(&place, &words, &seed),
+                None => Err("This chat has no project folder to branch from.".into()),
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |s, cx| {
+                s.replies.remove(&id);
+                s.headlines.remove(&id);
+                let Some(c) = s.chat_mut(id) else { return };
+                c.worktree_wanted = false;
+                match result {
+                    Ok(wt) => {
+                        c.worktree = Some(wt);
+                        c.version += 1;
+                    }
+                    Err(e) => s.notice(
+                        id,
+                        format!("Couldn't make a worktree ({e}), so this chat works in the project's own folder."),
+                        true,
+                    ),
+                }
+                s.mark_dirty(id, cx);
+                s.send_to_forge(id, text, attachments, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn connect_then_send(
         &mut self,
         id: usize,
@@ -16330,6 +16499,137 @@ impl AppState {
             });
         })
         .detach();
+    }
+
+    /// Project `id` can give a chat a worktree: a git repository here (its
+    /// branch was read), or a folder on another machine (git there decides).
+    pub fn can_worktree(&self, id: usize) -> bool {
+        self.project(id).is_some_and(|p| {
+            !p.scratch
+                && (crate::remote::Remote::parse(&p.path).is_some() || !p.branch.is_empty())
+        })
+    }
+
+    /// The chat about to start gets its own worktree: the composer's
+    /// toggle, which each project remembers.
+    pub fn worktree_next(&self) -> bool {
+        self.can_worktree(self.current_project)
+            && self.project(self.current_project).is_some_and(|p| p.worktree_default)
+    }
+
+    /// Turn the composer's Worktree toggle over (for this project's new
+    /// chats, from now on).
+    pub fn toggle_worktree_next(&mut self, cx: &mut Context<Self>) {
+        if !self.can_worktree(self.current_project) {
+            return self.show_toast(
+                "Worktrees need a git repository: this project's folder isn't one.",
+                cx,
+            );
+        }
+        let on = !self.worktree_next();
+        self.edit_project(self.current_project, cx, |p| p.worktree_default = on);
+    }
+
+    /// The worktree of chat `id`, when it has one.
+    pub fn chat_worktree(&self, id: usize) -> Option<&crate::worktree::Worktree> {
+        self.chats.iter().find(|c| c.id == id)?.worktree.as_ref()
+    }
+
+    /// Ask, then take chat `id`'s worktree folder away (its branch stays).
+    /// What it would lose is read first, off this thread.
+    pub fn ask_remove_worktree(&mut self, id: usize, cx: &mut Context<Self>) {
+        self.chat_menu = None;
+        let (Some(wt), Some(place)) = (self.chat_worktree(id).cloned(), self.worktree_place(id))
+        else {
+            return self.show_toast("This chat has no worktree of its own.", cx);
+        };
+        let task = cx.background_spawn(async move {
+            if !crate::worktree::exists(&place, &wt) {
+                return None;
+            }
+            Some(crate::worktree::pending(&place, &wt).unwrap_or_default())
+        });
+        cx.spawn(async move |this, cx| {
+            let pending = task.await;
+            let _ = this.update(cx, |s, cx| s.confirm_remove_worktree(id, pending, cx));
+        })
+        .detach();
+    }
+
+    fn confirm_remove_worktree(
+        &mut self,
+        id: usize,
+        pending: Option<crate::worktree::Pending>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(wt) = self.chat_worktree(id).cloned() else { return };
+        let Some(pending) = pending else {
+            // Already gone (removed outside KodAct): forget it.
+            self.forget_worktree(id, cx);
+            return self.show_toast(
+                format!("The worktree for {} was already gone.", wt.branch),
+                cx,
+            );
+        };
+        let mut body = format!(
+            "Its folder goes; the branch {} stays in the repository with its commits.",
+            wt.branch
+        );
+        if pending.ahead > 0 {
+            body.push_str(&format!(
+                " It has {} commit{} not on {}.",
+                pending.ahead,
+                if pending.ahead == 1 { "" } else { "s" },
+                wt.base
+            ));
+        }
+        if pending.dirty > 0 {
+            body.push_str(&format!(
+                " {} file{} changed and not committed will be lost.",
+                pending.dirty,
+                if pending.dirty == 1 { "" } else { "s" }
+            ));
+        }
+        self.confirm = Some(Confirm::RemoveWorktree {
+            chat: id,
+            force: pending.dirty > 0,
+            body,
+        });
+        cx.notify();
+    }
+
+    /// Remove chat `id`'s worktree now (after you agreed).
+    pub fn remove_worktree(&mut self, id: usize, force: bool, cx: &mut Context<Self>) {
+        let (Some(wt), Some(place)) = (self.chat_worktree(id).cloned(), self.worktree_place(id))
+        else {
+            return;
+        };
+        // Its process works in the folder: stop it first.
+        self.sessions.remove(&id);
+        let task = cx.background_spawn(async move { crate::worktree::remove(&place, &wt, force) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |s, cx| match result {
+                Ok(()) => s.forget_worktree(id, cx),
+                Err(e) => s.show_toast(format!("Couldn't remove the worktree: {e}"), cx),
+            });
+        })
+        .detach();
+    }
+
+    /// The chat works in the project's folder from now on. Its KodAct CLI
+    /// conversation was filed under the worktree's folder, so the next
+    /// message starts a new one, carrying the messages above.
+    fn forget_worktree(&mut self, id: usize, cx: &mut Context<Self>) {
+        self.sessions.remove(&id);
+        if let Some(c) = self.chat_mut(id) {
+            if c.worktree.take().is_some() {
+                c.new_conversation();
+                c.version += 1;
+            }
+        }
+        self.mark_dirty(id, cx);
+        cx.notify();
     }
 
     /// KodAct keeps a memory for project `id`, or doesn't.
@@ -18823,6 +19123,7 @@ fn parse_projects(json: Option<&str>, old: Option<&str>) -> Vec<ProjectRecord> {
             listed: true,
             model: None,
             mode: None,
+            worktree: false,
         })
         .collect()
 }
@@ -19986,6 +20287,64 @@ mod tests {
         assert!(c.resumable);
         c.record_turn_end(0.5, None, false);
         assert!(c.resumable);
+    }
+
+    #[test]
+    fn a_worktree_chat_works_in_its_worktree_and_reads_the_project() {
+        let mut s = AppState::new();
+        s.projects.push(Project::at(900, "/repo/app".into(), true));
+        let remote_path = std::path::PathBuf::from("ssh://box/~/src/app");
+        s.projects.push(Project::at(901, remote_path, true));
+        let wt = crate::worktree::Worktree {
+            branch: "kodact/fix-0001".into(),
+            path: "/w/app-1/fix-0001".into(),
+            base: "main".into(),
+        };
+        s.chats.push(Chat {
+            worktree: Some(wt.clone()),
+            ..Chat::new(900, 900, "Local".into())
+        });
+        assert_eq!(s.chat_project_dir(900), Some(wt.path.clone()));
+        // Knowledge, memory and local settings stay with the project.
+        assert_eq!(s.chat_home_dir(900), Some("/repo/app".into()));
+
+        let project = crate::remote::Remote::parse(std::path::Path::new("ssh://box/~/src/app")).unwrap();
+        let there = crate::worktree::remote_dir(&project, "kodact/fix-0002");
+        s.chats.push(Chat {
+            worktree: Some(crate::worktree::Worktree {
+                branch: "kodact/fix-0002".into(),
+                path: there.to_path(),
+                base: "main".into(),
+            }),
+            ..Chat::new(901, 901, "Remote".into())
+        });
+        assert_eq!(s.chat_remote(901), Some(there));
+        assert_eq!(s.chat_project_dir(901), None);
+        // Without a worktree, the project's folder as before.
+        s.chats.push(Chat::new(902, 901, "Plain".into()));
+        assert_eq!(s.chat_remote(902), Some(project));
+    }
+
+    #[test]
+    fn the_worktree_toggle_is_kept_per_project_and_only_for_repositories() {
+        let mut s = AppState::new();
+        let mut repo = Project::at(910, "/repo/a".into(), true);
+        repo.branch = "main".into();
+        repo.worktree_default = true;
+        s.projects.push(repo);
+        s.projects.push(Project::at(911, "/not/a/repo".into(), true));
+        s.current_project = 910;
+        assert!(s.worktree_next());
+        s.current_project = 911;
+        assert!(!s.can_worktree(911));
+        assert!(!s.worktree_next());
+        let scratch = s.scratch_project().expect("scratch project");
+        assert!(!s.can_worktree(scratch));
+        // Kept in projects.json, and absent from it when off.
+        let p = s.project(910).unwrap().record();
+        assert!(p.worktree);
+        let json = serde_json::to_string(&s.project(911).unwrap().record()).unwrap();
+        assert!(!json.contains("worktree"), "{json}");
     }
 
     #[test]
