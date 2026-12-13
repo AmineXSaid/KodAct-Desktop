@@ -458,7 +458,21 @@ impl Render for Sidebar {
                 None => "Recents".into(),
             };
             let active_project = project.is_some_and(|id| s.screen == Screen::Project(id));
-            let lead = group_lead(&t, project.map(|_| name.as_ref()), in_pinned);
+            let where_ = project.and_then(|id| s.project(id)).map(|p| {
+                let remote = crate::remote::Remote::parse(&p.path);
+                let tip: SharedString = match &remote {
+                    Some(r) => format!("{} · {}", r.target.label(), r.path).into(),
+                    None => super::paths::home_short(&p.path).into(),
+                };
+                (remote.map(|r| r.target.icon()), tip)
+            });
+            let lead = group_lead(
+                &t,
+                project.map(|_| name.as_ref()),
+                where_.as_ref().and_then(|(glyph, _)| *glyph),
+                in_pinned,
+            );
+            let place_tip = where_.map(|(_, tip)| tip);
             let gk = gkey.clone();
             let state_proj = self.state.clone();
             list = list.child(
@@ -485,6 +499,11 @@ impl Render for Sidebar {
                     .cursor_pointer()
                     .when(active_project, |d| crate::theme::selected(&t, d))
                     .when(!active_project, |d| d.hover(move |st| st.bg(hover)))
+                    .when_some(place_tip, |d, tip| {
+                        d.tooltip(move |w, cx| {
+                            gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
+                        })
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(pid) = project {
                             state_proj.update(cx, |s, cx| s.show_project(pid, cx));
@@ -1556,7 +1575,15 @@ fn part_captions(is_project: impl Iterator<Item = bool>) -> Vec<Option<&'static 
 
 /// A part's lead in the list: a project's initials on a small tile, the
 /// pin for what you pinned, a speech mark for plain chats.
-fn group_lead(t: &crate::theme::Theme, project: Option<&str>, pinned: bool) -> gpui::AnyElement {
+/// A group's lead mark: a project's initials, or its machine's glyph when it
+/// lives on another machine (so two projects of the same name, one here and
+/// one over SSH, read apart); Pinned and Recents their own icons.
+fn group_lead(
+    t: &crate::theme::Theme,
+    project: Option<&str>,
+    remote: Option<&'static str>,
+    pinned: bool,
+) -> gpui::AnyElement {
     let slot = div()
         .size(px(18.))
         .flex_none()
@@ -1564,6 +1591,13 @@ fn group_lead(t: &crate::theme::Theme, project: Option<&str>, pinned: bool) -> g
         .items_center()
         .justify_center();
     match project {
+        Some(_) if remote.is_some() => slot
+            .rounded(t.radius.small)
+            .bg(t.extra.selected)
+            .border_1()
+            .border_color(t.extra.border_strong)
+            .children(remote.map(|glyph| icon(glyph, t.size.icon_xs, t.colors.text_muted)))
+            .into_any_element(),
         Some(name) => {
             let letters: String = name
                 .split(|c: char| !c.is_alphanumeric())

@@ -307,8 +307,27 @@ fn environment(
             .into_any_element()
     };
     let runs_on = s.chat_remote(chat).map_or("This computer".to_string(), |r| r.target.dotted());
-    let folder_tip: SharedString = match folder {
-        Some(p) => format!("{} · move the chat to another project", p.name).into(),
+    // The folder in full (what a click copies), and as the row shows it:
+    // its end, which names the place, rather than its start.
+    let (full, far): (Option<String>, bool) = match &worktree {
+        Some(w) => match w.remote() {
+            Some(r) => (Some(r.path), true),
+            None => (Some(w.path.display().to_string()), false),
+        },
+        // A remote folder reads as its own path there.
+        None => match folder.map(|p| (p, crate::remote::Remote::parse(&p.path))) {
+            Some((_, Some(r))) => (Some(r.path), true),
+            Some((p, None)) => (Some(p.path.display().to_string()), false),
+            None => (None, false),
+        },
+    };
+    let shown = match &full {
+        Some(f) if far => super::paths::tail(f, 3),
+        Some(f) => super::paths::folder_line(std::path::Path::new(f)),
+        None => NO_FOLDER.to_string(),
+    };
+    let folder_tip: SharedString = match &full {
+        Some(f) => format!("{f}\nClick to copy").into(),
         None => "Move the chat to another project".into(),
     };
     // How far the branch is from its upstream, when the repository has been
@@ -353,38 +372,48 @@ fn environment(
         .child(line(
             "Folder",
             div()
-                .id("session-move")
+                .flex()
+                .items_center()
+                .gap(t.space.tight)
                 .min_w_0()
-                .cursor_pointer()
-                // One face per kind of value: a path in mono, words in the
-                // body's sans.
-                .when(folder.is_some(), |d| {
-                    d.font_family(t.font_mono.clone()).text_size(t.text.caption)
-                })
-                .hover(move |d| d.text_color(hover))
-                .tooltip(move |w, cx| {
-                    gpui::component::tooltip::Tooltip::new(folder_tip.clone()).build(w, cx)
-                })
-                .child(text(
-                    match &worktree {
-                        Some(w) => match w.remote() {
-                            Some(r) => r.path,
-                            None => home_short(&w.path),
-                        },
-                        None => folder.map_or(NO_FOLDER.to_string(), |p| {
-                            // A remote folder reads as its own path there.
-                            crate::remote::Remote::parse(&p.path)
-                                .map_or_else(|| home_short(&p.path), |r| r.path)
+                .child(
+                    div()
+                        .id("session-folder")
+                        .min_w_0()
+                        .cursor_pointer()
+                        // One face per kind of value: a path in mono, words
+                        // in the body's sans.
+                        .when(full.is_some(), |d| {
+                            d.font_family(t.font_mono.clone()).text_size(t.text.caption)
+                        })
+                        .hover(move |d| d.text_color(hover))
+                        .tooltip(move |w, cx| {
+                            gpui::component::tooltip::Tooltip::new(folder_tip.clone()).build(w, cx)
+                        })
+                        .child(text(shown.into()))
+                        .when_some(full.clone(), |d, full| {
+                            let st = st.clone();
+                            d.on_click(move |_, _, cx| {
+                                cx.write_to_clipboard(gpui::ClipboardItem::new_string(full.clone()));
+                                st.update(cx, |s, cx| s.show_toast("Copied the folder's path", cx));
+                            })
+                        })
+                        .when(full.is_none(), |d| {
+                            let st = st.clone();
+                            d.on_click(move |ev, _, cx| move_chat(&st, chat, ev.position(), cx))
                         }),
-                    }
-                    .into(),
-                ))
-                .on_click(move |ev, _, cx| {
-                    let at = ev.position();
-                    st.update(cx, |s, cx| {
-                        s.chat_menu_from(chat, at, cx);
-                        s.show_chat_sub(Some(crate::state::ChatSub::Move), cx);
-                    })
+                )
+                .when(full.is_some(), |d| {
+                    let st = st.clone();
+                    d.child(
+                        super::button::Button::icon(
+                            "session-move",
+                            "icons/folder-open.svg",
+                            "Move the chat to another project",
+                        )
+                        .compact()
+                        .on_click(move |ev, _, cx| move_chat(&st, chat, ev.position(), cx)),
+                    )
                 })
                 .into_any_element(),
         ))
@@ -423,16 +452,12 @@ fn environment(
         .into_any_element()
 }
 
-/// A folder as the Environment card shows it: under your home as `~/…`.
-fn home_short(path: &std::path::Path) -> String {
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
-    match home.map(std::path::PathBuf::from) {
-        Some(h) if path.starts_with(&h) && path != h => {
-            let rest = path.strip_prefix(&h).unwrap_or(path);
-            format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display())
-        }
-        _ => path.display().to_string(),
-    }
+/// Opens the chat menu at `at` on its Move list.
+fn move_chat(state: &Entity<AppState>, chat: usize, at: gpui::Point<gpui::Pixels>, cx: &mut gpui::App) {
+    state.update(cx, |s, cx| {
+        s.chat_menu_from(chat, at, cx);
+        s.show_chat_sub(Some(crate::state::ChatSub::Move), cx);
+    })
 }
 
 /// The thinking budgets offered: the model's default, none, then a few
@@ -1156,19 +1181,6 @@ mod tests {
             assert_eq!(super::part_colour("Skills", &t), t.extra.skill);
             assert_eq!(super::part_colour("Memory · KODACT.md", &t), t.extra.memory);
         }
-    }
-
-    #[test]
-    fn a_folder_under_home_reads_from_the_tilde() {
-        let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else {
-            return;
-        };
-        let inside = home.join("src").join("kodact");
-        let sep = std::path::MAIN_SEPARATOR;
-        assert_eq!(super::home_short(&inside), format!("~{sep}src{sep}kodact"));
-        assert_eq!(super::home_short(&home), home.display().to_string());
-        let outside = std::path::Path::new("/opt/elsewhere");
-        assert_eq!(super::home_short(outside), "/opt/elsewhere");
     }
 
     use super::*;

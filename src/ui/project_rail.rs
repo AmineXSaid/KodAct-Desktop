@@ -508,6 +508,10 @@ impl Render for ProjectRail {
                    action: String,
                    cx: &mut Context<Self>| {
             let on = open == Some(part);
+            // A long value (a branch name) is cut with an ellipsis; the
+            // tooltip gives it whole.
+            let long = action.chars().count() > 16;
+            let tip = SharedString::from(action.clone());
             div()
                 .id(SharedString::from(format!("rail-row-{title}")))
                 .flex()
@@ -522,13 +526,19 @@ impl Render for ProjectRail {
                 .child(icon(glyph, t.size.icon_sm, t.colors.text_muted))
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
+                        .flex_none()
+                        .whitespace_nowrap()
                         .text_color(t.colors.text_strong)
                         .child(title),
                 )
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_right()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
                         .text_size(t.text.body_sm)
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(if on {
@@ -538,6 +548,11 @@ impl Render for ProjectRail {
                         })
                         .child(if on { "Close".to_string() } else { action }),
                 )
+                .when(long, |d| {
+                    d.tooltip(move |w, cx| {
+                        gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
+                    })
+                })
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle(part, cx)))
         };
         let rows = div()

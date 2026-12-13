@@ -4015,7 +4015,14 @@ fn permission_card(
             .text_size(t.size.text_small)
             .text_color(t.colors.text_muted)
             .child(host)
-            .children(cx.root.as_ref().map(|r| fact("icons/folder.svg", format!("In {}", short_path(r)))))
+            .children(cx.root.as_ref().map(|r| {
+                let full = r.clone();
+                fact("icons/folder.svg", format!("In {}", short_path(r)))
+                    .id("perm-root")
+                    .tooltip(move |w, cx| {
+                        gpui::component::tooltip::Tooltip::new(full.clone()).build(w, cx)
+                    })
+            }))
     });
     let more = diff
         .filter(|_| !is_plan)
@@ -4227,11 +4234,7 @@ fn waiting_clock(since: std::time::SystemTime, id: SharedString, t: &Theme) -> A
 /// A path as the card's header shows it: its last three parts (the file
 /// and the folders that place it), the rest as "…/".
 fn short_path(path: &str) -> SharedString {
-    let parts: Vec<&str> = path.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
-    if parts.len() <= 3 {
-        return path.to_string().into();
-    }
-    format!("…/{}", parts[parts.len() - 3..].join("/")).into()
+    super::paths::tail(path, 3).into()
 }
 
 /// One absolute path and nothing else ("/home/me/proj/notes.txt",
@@ -4410,19 +4413,6 @@ mod tests {
         assert!(super::is_bare_path("C:\\work\\proj\\a.rs"));
         assert!(!super::is_bare_path("rm junk.txt"));
         assert!(!super::is_bare_path("Delete /tmp/junk.txt"));
-    }
-
-    #[test]
-    fn an_asked_path_keeps_its_last_folders() {
-        assert_eq!(
-            super::short_path("/tmp/x/proj/docs/diagrams/a.html").as_ref(),
-            "…/docs/diagrams/a.html"
-        );
-        assert_eq!(super::short_path("src/main.rs").as_ref(), "src/main.rs");
-        assert_eq!(
-            super::short_path(r"C:\Users\me\proj\src\ui\a.rs").as_ref(),
-            "…/src/ui/a.rs"
-        );
     }
 
     #[test]
