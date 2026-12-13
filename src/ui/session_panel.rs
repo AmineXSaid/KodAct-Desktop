@@ -327,6 +327,31 @@ fn environment(
                 .join(" ")
         })
         .filter(|d| !d.is_empty());
+    // A path is cut from the start, so its end (the folder you know) stays.
+    let text_start = |words: SharedString| {
+        div()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis_start()
+            .child(words)
+            .into_any_element()
+    };
+    // What the Folder line shows, and the whole path a copy gives.
+    let (shown, whole): (String, Option<String>) = match &worktree {
+        Some(w) => match w.remote() {
+            Some(r) => (r.path.clone(), Some(r.path)),
+            None => (home_short(&w.path), Some(w.path.display().to_string())),
+        },
+        None => match folder {
+            // A remote folder reads as its own path there.
+            Some(p) => match crate::remote::Remote::parse(&p.path) {
+                Some(r) => (r.path.clone(), Some(r.path)),
+                None => (home_short(&p.path), Some(p.path.display().to_string())),
+            },
+            None => (NO_FOLDER.to_string(), None),
+        },
+    };
     let st = state.clone();
     div()
         .flex()
@@ -353,38 +378,64 @@ fn environment(
         .child(line(
             "Folder",
             div()
-                .id("session-move")
+                .group("session-folder")
+                .flex()
+                .items_center()
+                .gap(t.space.tight)
                 .min_w_0()
-                .cursor_pointer()
-                // One face per kind of value: a path in mono, words in the
-                // body's sans.
-                .when(folder.is_some(), |d| {
-                    d.font_family(t.font_mono.clone()).text_size(t.text.caption)
-                })
-                .hover(move |d| d.text_color(hover))
-                .tooltip(move |w, cx| {
-                    gpui::component::tooltip::Tooltip::new(folder_tip.clone()).build(w, cx)
-                })
-                .child(text(
-                    match &worktree {
-                        Some(w) => match w.remote() {
-                            Some(r) => r.path,
-                            None => home_short(&w.path),
-                        },
-                        None => folder.map_or(NO_FOLDER.to_string(), |p| {
-                            // A remote folder reads as its own path there.
-                            crate::remote::Remote::parse(&p.path)
-                                .map_or_else(|| home_short(&p.path), |r| r.path)
+                .child(
+                    div()
+                        .id("session-move")
+                        .min_w_0()
+                        .cursor_pointer()
+                        // One face per kind of value: a path in mono, words
+                        // in the body's sans.
+                        .when(folder.is_some(), |d| {
+                            d.font_family(t.font_mono.clone()).text_size(t.text.caption)
+                        })
+                        .hover(move |d| d.text_color(hover))
+                        .tooltip(move |w, cx| {
+                            gpui::component::tooltip::Tooltip::new(folder_tip.clone())
+                                .build(w, cx)
+                        })
+                        .child(if whole.is_some() {
+                            text_start(shown.into())
+                        } else {
+                            text(shown.into())
+                        })
+                        .on_click(move |ev, _, cx| {
+                            let at = ev.position();
+                            st.update(cx, |s, cx| {
+                                s.chat_menu_from(chat, at, cx);
+                                s.show_chat_sub(Some(crate::state::ChatSub::Move), cx);
+                            })
                         }),
-                    }
-                    .into(),
-                ))
-                .on_click(move |ev, _, cx| {
-                    let at = ev.position();
-                    st.update(cx, |s, cx| {
-                        s.chat_menu_from(chat, at, cx);
-                        s.show_chat_sub(Some(crate::state::ChatSub::Move), cx);
-                    })
+                )
+                // Click keeps moving the chat; copying the whole path is
+                // this small button, shown while the line is hovered.
+                .when_some(whole, |d, whole| {
+                    let st = state.clone();
+                    d.child(
+                        div()
+                            .flex_none()
+                            .invisible()
+                            .group_hover("session-folder", |d| d.visible())
+                            .child(
+                                super::button::Button::icon(
+                                    "session-copy-folder",
+                                    "icons/copy.svg",
+                                    "Copy the folder's path",
+                                )
+                                .compact()
+                                .on_click(move |_, _, cx| {
+                                    cx.stop_propagation();
+                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                        whole.clone(),
+                                    ));
+                                    st.update(cx, |s, cx| s.show_toast("Path copied", cx));
+                                }),
+                            ),
+                    )
                 })
                 .into_any_element(),
         ))

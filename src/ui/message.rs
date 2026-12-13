@@ -4015,7 +4015,42 @@ fn permission_card(
             .text_size(t.size.text_small)
             .text_color(t.colors.text_muted)
             .child(host)
-            .children(cx.root.as_ref().map(|r| fact("icons/folder.svg", format!("In {}", short_path(r)))))
+            .children(cx.root.as_ref().map(|r| {
+                // The whole folder, cut from the start when it is long so
+                // its end stays; a click copies it.
+                let (st, whole) = (cx.state.clone(), r.to_string());
+                div()
+                    .id(id("folder"))
+                    .flex()
+                    .items_center()
+                    .gap(t.space.xs + px(2.))
+                    .min_w_0()
+                    .max_w_full()
+                    .cursor_pointer()
+                    .hover(|d| d.text_color(t.colors.text_strong))
+                    .tooltip(|w, cx| {
+                        gpui::component::tooltip::Tooltip::new("Copy the folder's path")
+                            .build(w, cx)
+                    })
+                    .child(div().flex_none().child(icon(
+                        "icons/folder.svg",
+                        t.size.icon_xs,
+                        t.colors.text_subtle,
+                    )))
+                    .child(div().flex_none().child("In"))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis_start()
+                            .child(r.clone()),
+                    )
+                    .on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(whole.clone()));
+                        st.update(cx, |s, cx| s.show_toast("Path copied", cx));
+                    })
+            }))
     });
     let more = diff
         .filter(|_| !is_plan)
