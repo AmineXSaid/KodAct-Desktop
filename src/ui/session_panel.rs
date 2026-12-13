@@ -692,7 +692,7 @@ fn context(t: &Theme, u: &ContextUsage, chat: usize) -> AnyElement {
         .filter(|(_, n)| *n > 0)
         .map(|(name, n)| {
             let to = (*n as f32 / window as f32).clamp(0.004, 1.);
-            let from = glide_from(&format!("ctx-share-{chat}-{name}"), to, ms);
+            let from = super::motion::glide_from(&format!("ctx-share-{chat}-{name}"), to, ms);
             (part_colour(name, t), from, to)
         })
         .collect();
@@ -764,7 +764,7 @@ fn context(t: &Theme, u: &ContextUsage, chat: usize) -> AnyElement {
                     } else {
                         t.colors.text_strong
                     })
-                    .child(gliding(key.clone(), n as f32, ms, |v| {
+                    .child(super::motion::gliding(key.clone(), n as f32, ms, |v| {
                         crate::context::short(v.round() as u64)
                     })),
             )
@@ -776,7 +776,7 @@ fn context(t: &Theme, u: &ContextUsage, chat: usize) -> AnyElement {
                     .justify_end()
                     .text_size(t.text.caption)
                     .text_color(t.colors.text_subtle)
-                    .child(gliding(format!("{key}-pc"), n as f32, ms, move |v| {
+                    .child(super::motion::gliding(format!("{key}-pc"), n as f32, ms, move |v| {
                         crate::context::percent(v.round() as u64, window)
                     })),
             )
@@ -1109,57 +1109,6 @@ pub fn live_line(t: &Theme, s: &AppState, chat: usize) -> Option<AnyElement> {
     ))
 }
 
-thread_local! {
-    /// Each gliding value's last start, end and when it set off (`glide_from`).
-    static GLIDES: std::cell::RefCell<std::collections::HashMap<String, (f32, f32, std::time::Instant)>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
-}
-
-/// Where a value drawn under `key` glides from as it moves to `to` over
-/// `ms`: what it showed when `to` changed (mid-glide, where it had got
-/// to), so a bar grows and a count climbs rather than jump. Its first sight
-/// is no change: it starts at `to`. View memory only.
-fn glide_from(key: &str, to: f32, ms: u64) -> f32 {
-    let now = std::time::Instant::now();
-    GLIDES.with(|m| {
-        let mut m = m.borrow_mut();
-        let e = m.entry(key.to_string()).or_insert((to, to, now));
-        if e.1 != to {
-            let k = (now.duration_since(e.2).as_secs_f32() * 1000.
-                / super::motion::played(ms).max(1) as f32)
-                .min(1.);
-            let at = e.0 + (e.1 - e.0) * super::motion::ease_out(k);
-            *e = (at, to, now);
-        } else if now.duration_since(e.2).as_millis() as u64 >= super::motion::played(ms) {
-            // Arrived: drawn anew (the panel reopened), it rests at `to`.
-            e.0 = to;
-        }
-        e.0
-    })
-}
-
-/// A value that glides from where it was to `to` as it changes, drawn by
-/// `show` at each step (a count climbing, a share filling).
-fn gliding(
-    key: String,
-    to: f32,
-    ms: u64,
-    show: impl Fn(f32) -> String + 'static,
-) -> AnyElement {
-    use gpui::AnimationExt as _;
-    let from = glide_from(&key, to, ms);
-    if from == to {
-        return div().child(show(to)).into_any_element();
-    }
-    div()
-        .with_animation(
-            SharedString::from(format!("{key}-{to}")),
-            gpui::Animation::new(std::time::Duration::from_millis(super::motion::played(ms))),
-            move |d, k| d.child(show(from + (to - from) * super::motion::ease_out(k))),
-        )
-        .into_any_element()
-}
-
 /// The context's share of the window as the Lens shows it, the composer's
 /// ring and its percent ("61%"), when KodAct CLI has counted it for the chat.
 pub fn context_readout(s: &AppState, chat: usize) -> Option<(f32, String)> {
@@ -1172,21 +1121,6 @@ pub fn context_readout(s: &AppState, chat: usize) -> Option<(f32, String)> {
 
 #[cfg(test)]
 mod tests {
-
-    #[test]
-    fn a_value_glides_from_where_it_was() {
-        // First sight: no change, it rests where it is.
-        assert_eq!(super::glide_from("test-glide", 10., 200), 10.);
-        assert_eq!(super::glide_from("test-glide", 10., 200), 10.);
-        // It changes: it sets off from the old value.
-        assert_eq!(super::glide_from("test-glide", 30., 200), 10.);
-        // Changed again at once, it sets off from about where it had got to.
-        let from = super::glide_from("test-glide", 50., 200);
-        assert!((10. ..30.).contains(&from), "{from}");
-        // Arrived, drawn anew, it rests at the new value.
-        std::thread::sleep(std::time::Duration::from_millis(220));
-        assert_eq!(super::glide_from("test-glide", 50., 200), 50.);
-    }
 
     #[test]
     fn where_a_chat_runs_is_said_once() {

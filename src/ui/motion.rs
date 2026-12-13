@@ -1034,10 +1034,76 @@ pub fn hover_wash(
         .into_any_element()
 }
 
+thread_local! {
+    /// Each gliding value's last start, end and when it set off (`glide_from`).
+    static GLIDES: std::cell::RefCell<std::collections::HashMap<String, (f32, f32, std::time::Instant)>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Where a value drawn under `key` glides from as it moves to `to` over
+/// `ms`: what it showed when `to` changed (mid-glide, where it had got
+/// to), so a bar grows and a count climbs rather than jump. Its first sight
+/// is no change: it starts at `to`. View memory only.
+pub fn glide_from(key: &str, to: f32, ms: u64) -> f32 {
+    let now = std::time::Instant::now();
+    GLIDES.with(|m| {
+        let mut m = m.borrow_mut();
+        let e = m.entry(key.to_string()).or_insert((to, to, now));
+        if e.1 != to {
+            let k = (now.duration_since(e.2).as_secs_f32() * 1000.
+                / played(ms).max(1) as f32)
+                .min(1.);
+            let at = e.0 + (e.1 - e.0) * ease_out(k);
+            *e = (at, to, now);
+        } else if now.duration_since(e.2).as_millis() as u64 >= played(ms) {
+            // Arrived: drawn anew (the panel reopened), it rests at `to`.
+            e.0 = to;
+        }
+        e.0
+    })
+}
+
+/// A value that glides from where it was to `to` as it changes, drawn by
+/// `show` at each step (a count climbing, a share filling).
+pub fn gliding(
+    key: String,
+    to: f32,
+    ms: u64,
+    show: impl Fn(f32) -> String + 'static,
+) -> gpui::AnyElement {
+    use gpui::{div, prelude::*, AnimationExt as _};
+    let from = glide_from(&key, to, ms);
+    if from == to {
+        return div().child(show(to)).into_any_element();
+    }
+    div()
+        .with_animation(
+            gpui::SharedString::from(format!("{key}-{to}")),
+            gpui::Animation::new(std::time::Duration::from_millis(played(ms))),
+            move |d, k| d.child(show(from + (to - from) * ease_out(k))),
+        )
+        .into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_value_glides_from_where_it_was() {
+        // First sight: no change, it rests where it is.
+        assert_eq!(glide_from("test-glide", 10., 200), 10.);
+        assert_eq!(glide_from("test-glide", 10., 200), 10.);
+        // It changes: it sets off from the old value.
+        assert_eq!(glide_from("test-glide", 30., 200), 10.);
+        // Changed again at once, it sets off from about where it had got to.
+        let from = glide_from("test-glide", 50., 200);
+        assert!((10. ..30.).contains(&from), "{from}");
+        // Arrived, drawn anew, it rests at the new value.
+        std::thread::sleep(std::time::Duration::from_millis(220));
+        assert_eq!(glide_from("test-glide", 50., 200), 50.);
+    }
 
     #[test]
     fn a_closing_panel_fades_before_its_width_closes() {
