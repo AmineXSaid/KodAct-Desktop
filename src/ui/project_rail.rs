@@ -632,7 +632,8 @@ impl Render for ProjectRail {
             Some(Part::Share) => Some(self.sharing.clone().into_any_element()),
             None => None,
         };
-        // Where the project lives, quietly, under the list.
+        // Where the project lives, quietly, under the list: a long path is
+        // cut from the start, so the project's own folder stays in view.
         let home = crate::rules::home_dir();
         let place = crate::rules::display_path(&project.path, home.as_deref());
         rail.child(rows)
@@ -643,7 +644,7 @@ impl Render for ProjectRail {
                     .text_color(t.colors.text_subtle)
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .text_ellipsis()
+                    .text_ellipsis_start()
                     .child(place),
             )
             // The opened card rises into place under the list, each time a
