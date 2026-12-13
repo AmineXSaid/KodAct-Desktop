@@ -156,7 +156,7 @@ fn empty(t: &Theme, title: &str, body: &str, action: Option<AnyElement>) -> AnyE
         .text_center()
         .child(
             div()
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(t.colors.text_strong)
                 .child(title.to_string()),
         )
