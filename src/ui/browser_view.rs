@@ -1073,11 +1073,12 @@ impl Render for BrowserView {
                         .items_center()
                         .justify_center()
                         .gap(t.space.sm)
-                        .bg(t.colors.surface)
+                        // On the panel's one ground, as every tab's empty state.
+                        .bg(t.extra.panel)
                         .child(icon("icons/globe.svg", t.size.icon_lg, t.colors.text_subtle))
                         .child(
                             div()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(t.colors.text_strong)
                                 .child(if running { "Where to?" } else { "Starting the browser…" }),
                         )
@@ -1104,7 +1105,7 @@ impl Render for BrowserView {
                     .justify_center()
                     .gap(t.space.md)
                     .p(t.space.xxl)
-                    .bg(t.colors.surface)
+                    .bg(t.extra.panel)
                     .child(icon("icons/triangle-alert.svg", t.size.icon_lg, t.extra.warning))
                     .child(
                         div()

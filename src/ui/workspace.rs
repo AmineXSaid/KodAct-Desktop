@@ -1457,6 +1457,9 @@ impl Render for Workspace {
                         session_readout: s
                             .current
                             .and_then(|chat| super::session_panel::context_readout(s, chat)),
+                        live: s
+                            .current
+                            .and_then(|chat| super::session_panel::live_line(&t, s, chat)),
                     },
                     self.state.clone(),
                     &t,

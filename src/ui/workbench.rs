@@ -156,7 +156,7 @@ fn empty(t: &Theme, title: &str, body: &str, action: Option<AnyElement>) -> AnyE
         .text_center()
         .child(
             div()
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(t.colors.text_strong)
                 .child(title.to_string()),
         )
@@ -172,8 +172,111 @@ fn empty(t: &Theme, title: &str, body: &str, action: Option<AnyElement>) -> AnyE
         .into_any_element()
 }
 
-fn section_title(t: &Theme, text: &str) -> gpui::Div {
-    crate::theme::section_label(t, text)
+/// The Plan tab's task list, as calm as the Session tab: "Tasks" and how
+/// many are done, over a hairline that fills as tasks finish (gliding to its
+/// new share), then each task with the reply's card's mark, rising in one
+/// after another.
+fn tasks(t: &Theme, todos: &[(ToolStatus, String)], hot: bool) -> AnyElement {
+    use gpui::AnimationExt as _;
+    let n = todos.len();
+    let done = todos.iter().filter(|(s, _)| *s == ToolStatus::Done).count();
+    let ms = t.size.panel_in_ms;
+    let share = done_share(done, n);
+    let from = super::motion::glide_from("plan-tasks-done", share, ms);
+    let fill = div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .h_full()
+        .rounded(t.radius.pill)
+        .bg(t.colors.text_muted);
+    let fill = if from == share {
+        fill.w(relative(share)).into_any_element()
+    } else {
+        fill.with_animation(
+            SharedString::from(format!("plan-tasks-bar-{done}-{n}")),
+            gpui::Animation::new(std::time::Duration::from_millis(super::motion::played(ms))),
+            move |d, k| d.w(relative(from + (share - from) * super::motion::ease_out(k))),
+        )
+        .into_any_element()
+    };
+    let head = div()
+        .flex()
+        .items_center()
+        .gap(t.space.tight)
+        .text_size(t.text.body_sm)
+        .child(icon("icons/list-todo.svg", t.size.icon_sm, t.colors.text_subtle))
+        .child(
+            div()
+                .flex_1()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.colors.text_strong)
+                .child("Tasks"),
+        )
+        .child(
+            div()
+                .flex_none()
+                .font_family(t.font_mono.clone())
+                .text_size(t.text.caption)
+                .text_color(t.colors.text_subtle)
+                .child(format!("{done} of {n}")),
+        );
+    let track = div()
+        .relative()
+        .w_full()
+        .h(px(2.))
+        .rounded(t.radius.pill)
+        .overflow_hidden()
+        .bg(t.colors.border)
+        .child(fill);
+    let rows = todos.iter().enumerate().map(|(i, (status, text))| {
+        let row = div()
+            .flex()
+            .items_start()
+            .gap(t.space.sm)
+            // The reply's card's marks, so the two read alike.
+            .child(div().pt(px(2.)).child(super::todo_card::mark(
+                match status {
+                    ToolStatus::Done => super::todo_card::TodoState::Done,
+                    ToolStatus::Running => super::todo_card::TodoState::Active,
+                    _ => super::todo_card::TodoState::Pending,
+                },
+                hot,
+                format!("todo-{i}").into(),
+                t,
+            )))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(t.text.body_sm)
+                    .line_height(relative(1.45))
+                    .text_color(match status {
+                        ToolStatus::Done => t.colors.text_muted,
+                        ToolStatus::Running if hot => t.colors.text_strong,
+                        _ => t.colors.text,
+                    })
+                    .child(text.clone()),
+            );
+        super::motion::row_in_full(row, SharedString::from(format!("plan-task-in-{i}")), i, t)
+    });
+    div()
+        .flex()
+        .flex_col()
+        .gap(t.space.sm)
+        .child(head)
+        .child(track)
+        .child(div().flex().flex_col().gap(t.space.sm).pt(t.space.xs).children(rows))
+        .into_any_element()
+}
+
+/// The share of tasks done, for the Plan tab's hairline.
+fn done_share(done: usize, n: usize) -> f32 {
+    if n == 0 {
+        0.
+    } else {
+        done.min(n) as f32 / n as f32
+    }
 }
 
 pub struct View<'a> {
@@ -212,6 +315,9 @@ pub struct View<'a> {
     /// (the context's share, once counted).
     pub session: Option<AnyElement>,
     pub session_readout: Option<(f32, String)>,
+    /// The live line while the chat works (`session_panel::live_line`),
+    /// pinned under the header on every tab.
+    pub live: Option<AnyElement>,
 }
 
 /// The bar over a plan, as over a document in Claude's panel: what it is,
@@ -363,39 +469,9 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
     // Heat only while the chat works: a task left in progress cools.
     let hot = v.working;
     let closer = state.clone();
-    // Live only while the chat is working: a task list or a sub-agent an
-    // earlier turn left unfinished is history, not work going on.
-    let running_now = v.working
-        && (v.agents.iter().any(|r| r.ended.is_none())
-            || todos.iter().any(|(s, _)| *s == ToolStatus::Running));
+    // Work going on shows in the live line under the header, on every tab,
+    // so the header carries no chip of its own.
     let mut trailing: Vec<AnyElement> = Vec::new();
-    // In the narrow Session tab the Lens's own dot on Agents says it; the
-    // chip would crowd the tabs.
-    if running_now && v.tab != PanelTab::Session {
-        // Work is going on: neutral ink with a live dot, never a colour.
-        trailing.push(
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(5.))
-                .px(t.space.sm)
-                .h(px(22.))
-                .rounded(t.radius.pill)
-                .bg(t.extra.sunk)
-                .border_1()
-                .border_color(t.colors.border)
-                .child(div().size(px(6.)).rounded(t.radius.pill).bg(t.extra.live))
-                .child(
-                    div()
-                        .text_size(t.text.caption)
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.colors.text)
-                        .child("Live"),
-                )
-                .into_any_element(),
-        );
-    }
     // Close, as plain as the file view's.
     trailing.push(super::panel_chrome::window_controls(
         "panel",
@@ -507,39 +583,9 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
             )
         }
         PanelTab::Plan => pad(div())
-            .when(!todos.is_empty(), |d| {
-                let done = todos.iter().filter(|(s, _)| *s == ToolStatus::Done).count();
-                d.child(section_title(t, &format!("Tasks · {done} of {}", todos.len())))
-                    .child(div().flex().flex_col().gap(t.space.sm).children(todos.iter().enumerate().map(
-                        |(i, (status, text))| {
-                            div()
-                                .flex()
-                                .items_start()
-                                .gap(t.space.sm)
-                                // The reply's card's marks, so the two read alike.
-                                .child(div().pt(px(2.)).child(super::todo_card::mark(
-                                    match status {
-                                        ToolStatus::Done => super::todo_card::TodoState::Done,
-                                        ToolStatus::Running => super::todo_card::TodoState::Active,
-                                        _ => super::todo_card::TodoState::Pending,
-                                    },
-                                    hot,
-                                    format!("todo-{i}").into(),
-                                    t,
-                                )))
-                                .child(
-                                    div()
-                                        .text_size(t.text.body_sm)
-                                        .line_height(relative(1.45))
-                                        .text_color(if *status == ToolStatus::Done {
-                                            t.colors.text_muted
-                                        } else {
-                                            t.colors.text
-                                        })
-                                        .child(text.clone()),
-                                )
-                        },
-                    )))
+            .when(!todos.is_empty(), |d| d.child(tasks(t, &todos, hot)))
+            .when(!todos.is_empty() && plan.is_some(), |d| {
+                d.child(div().h(px(1.)).w_full().bg(t.colors.border))
             })
             .children(plan.as_ref().filter(|_| v.source).map(|md| {
                 super::source_view::render("plan-source", md, "markdown", t)
@@ -656,6 +702,13 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                 v.copied.as_deref() == Some(PLAN_COPY),
             )
         }))
+        .children(v.live.map(|line| {
+            div()
+                .flex_none()
+                .px(t.space.md)
+                .bg(ground)
+                .child(line)
+        }))
         .child(
             div()
                 .id("panel-body")
@@ -698,6 +751,15 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_task_hairline_fills_with_tasks_done() {
+        assert_eq!(done_share(0, 0), 0.);
+        assert_eq!(done_share(0, 4), 0.);
+        assert_eq!(done_share(1, 4), 0.25);
+        assert_eq!(done_share(4, 4), 1.);
+        assert_eq!(done_share(5, 4), 1.);
+    }
     use serde_json::json;
 
     fn reply(calls: &[(&str, serde_json::Value)]) -> Vec<Message> {

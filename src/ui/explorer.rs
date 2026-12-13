@@ -204,9 +204,10 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
 
     col = col.child(section(
         "chat",
-        "In this chat",
+        ("icons/message-square.svg", "In this chat"),
         Some(v.files.len()),
         chat_shut,
+        true,
         &state,
         t,
     ));
@@ -217,15 +218,18 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                 t,
             ));
         }
-        for r in chat_rows(&v.files, v.open, v.toggles) {
-            col = col.child(row(r, &state, t));
+        // The chat's files rise in as KodAct writes them.
+        for (i, r) in chat_rows(&v.files, v.open, v.toggles).into_iter().enumerate() {
+            let id = SharedString::from(format!("explorer-in-{}", r.key));
+            col = col.child(super::motion::row_in_full(row(r, &state, t), id, i.min(8), t));
         }
     }
     col = col.child(section(
         "project",
-        &v.project,
+        ("icons/folder.svg", &v.project),
         None,
         project_shut,
+        false,
         &state,
         t,
     ));
@@ -340,27 +344,36 @@ fn context_menu(
     .into_any_element()
 }
 
-/// A section's header: a chevron and its name in small capitals.
+/// A section's header, as the Session tab draws its sections: a chevron,
+/// a quiet icon and the name in sentence case, muted while folded, and the
+/// count at the end. A hairline divides it from the section above.
 fn section(
     id: &'static str,
-    name: &str,
+    (glyph, name): (&'static str, &str),
     count: Option<usize>,
     shut: bool,
+    first: bool,
     state: &Entity<AppState>,
     t: &Theme,
 ) -> AnyElement {
     let st = state.clone();
+    let strong = t.colors.text_strong;
     div()
         .id(SharedString::from(format!("explorer-section-{id}")))
         .flex_none()
-        .h(px(ROW_H))
-        .px(px(4.))
+        .mx(t.space.md)
+        .when(!first, |d| d.mt(t.space.xs).border_t_1().border_color(t.colors.border))
+        .h(t.size.card_head)
         .flex()
         .items_center()
-        .gap(px(2.))
+        .gap(t.space.sm)
         .cursor_pointer()
-        .hover(|s| s.bg(t.colors.hover))
-        .child(super::button::disclosure(!shut, t.size.chevron, t.colors.text))
+        .text_size(t.text.body_sm)
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(if shut { t.colors.text_muted } else { strong })
+        .hover(move |d| d.text_color(strong))
+        .child(super::button::disclosure(!shut, t.size.chevron, t.colors.text_subtle))
+        .child(icon(glyph, t.size.icon_sm, t.colors.text_subtle))
         .child(
             div()
                 .flex_1()
@@ -368,19 +381,15 @@ fn section(
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
-                .text_size(px(11.))
-                .font_weight(FontWeight::BOLD)
-                .text_color(t.colors.text)
-                .child(name.to_uppercase()),
+                .child(name.to_string()),
         )
         .children(count.filter(|n| *n > 0).map(|n| {
             div()
                 .flex_none()
-                .px(px(6.))
-                .rounded(t.radius.pill)
-                .bg(t.colors.hover)
-                .text_size(px(11.))
-                .text_color(t.colors.text_muted)
+                .font_weight(FontWeight::NORMAL)
+                .font_family(t.font_mono.clone())
+                .text_size(t.text.caption)
+                .text_color(t.colors.text_subtle)
                 .child(n.to_string())
         }))
         .on_click(move |_, _, cx| st.update(cx, |s, cx| s.toggle_ui(section_folded(id), None, cx)))
@@ -389,7 +398,7 @@ fn section(
 
 fn quiet(text: &'static str, t: &Theme) -> AnyElement {
     div()
-        .px(px(22.))
+        .px(t.space.md)
         .py(px(4.))
         .text_size(t.text.caption)
         .text_color(t.colors.text_muted)

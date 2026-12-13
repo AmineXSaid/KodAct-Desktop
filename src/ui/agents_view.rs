@@ -52,9 +52,6 @@ fn stop_button(
         .h(px(26.))
         .px(t.space.sm + px(2.))
         .rounded(t.radius.compact)
-        .border_1()
-        .border_color(t.extra.border_strong)
-        .bg(t.colors.surface)
         .text_size(t.text.caption)
         .font_weight(FontWeight::MEDIUM)
         .text_color(t.colors.text_muted)
@@ -305,7 +302,7 @@ pub fn render(
             ))
             .child(
                 div()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(FontWeight::MEDIUM)
                     .text_color(t.colors.text_strong)
                     .child("No agents yet"),
             )
@@ -395,17 +392,7 @@ pub fn render(
             .h(px(26.))
             .px(t.space.sm + px(2.))
             .rounded(t.radius.compact)
-            .border_1()
-            .border_color(if v.full {
-                t.colors.primary.opacity(0.45)
-            } else {
-                t.extra.border_strong
-            })
-            .bg(if v.full {
-                t.colors.primary_tint
-            } else {
-                t.colors.surface
-            })
+            .when(v.full, |d| d.bg(t.colors.primary_tint))
             .hover(move |s| s.bg(full_hover))
             .text_size(t.text.caption)
             .font_weight(FontWeight::MEDIUM)
@@ -448,7 +435,7 @@ pub fn render(
         .py(t.space.xs + px(2.))
         .border_b_1()
         .border_color(t.colors.border)
-        .bg(t.extra.sunk);
+        .bg(t.extra.panel);
 
     let switcher = if compact_split {
         switcher_base
@@ -505,13 +492,15 @@ pub fn render(
         t.extra.warning
     } else {
         match status {
-            ToolStatus::Running => t.colors.primary,
+            // Work going on is ember, as everywhere work runs.
+            ToolStatus::Running => t.extra.ember,
             ToolStatus::Failed => t.extra.danger,
             ToolStatus::Interrupted => t.extra.warning,
             ToolStatus::Declined => t.colors.text_subtle,
             ToolStatus::Done => t.colors.text_muted,
         }
     };
+    let working_now = status == ToolStatus::Running && !stalled && !run.stopping;
 
     let done_count = run
         .steps
@@ -584,6 +573,13 @@ pub fn render(
                             .child(run.kind.clone()),
                     )
                 })
+                .when(working_now, |d| {
+                    d.child(super::activity::heat(
+                        t,
+                        f32::from(t.size.icon_xs),
+                        SharedString::from(format!("agent-head-heat-{}", run.id)),
+                    ))
+                })
                 .child(
                     div()
                         .font_weight(FontWeight::MEDIUM)
@@ -620,12 +616,7 @@ pub fn render(
                     .gap(px(4.))
                     .children(touched_files.iter().take(3).map(|path| {
                         div()
-                            .px(t.space.xs + px(2.))
-                            .py(px(1.))
-                            .rounded(t.radius.small)
-                            .bg(t.extra.sunk)
-                            .border_1()
-                            .border_color(t.colors.border)
+                            .pr(t.space.xs)
                             .font_family(t.font_mono.clone())
                             .text_size(t.text.caption - px(0.5))
                             .text_color(t.colors.text_muted)
@@ -658,20 +649,20 @@ pub fn render(
     let final_matches_last_entry =
         has_final_answer && last_text_in_entries.map(norm) == Some(norm(said_trimmed));
 
+    // A section under a hairline, as the Session tab's are; a failure alone
+    // keeps a tinted box, so it cannot be missed.
+    let failed = status == ToolStatus::Failed;
     let final_answer = has_final_answer.then(|| {
         div()
-            .p(t.space.md)
-            .rounded(t.radius.card)
-            .border_1()
-            .border_color(if status == ToolStatus::Failed {
-                t.extra.danger.opacity(0.45)
-            } else {
-                t.extra.border_strong
+            .when(failed, |d| {
+                d.p(t.space.md)
+                    .rounded(t.radius.card)
+                    .border_1()
+                    .border_color(t.extra.danger.opacity(0.45))
+                    .bg(t.extra.danger_tint.opacity(0.35))
             })
-            .bg(if status == ToolStatus::Failed {
-                t.extra.danger_tint.opacity(0.35)
-            } else {
-                t.colors.surface
+            .when(!failed, |d| {
+                d.border_t_1().border_color(t.colors.border).pt(t.space.md)
             })
             .flex()
             .flex_col()
@@ -688,16 +679,16 @@ pub fn render(
                             "icons/message-square.svg"
                         },
                         t.size.icon_xs,
-                        if status == ToolStatus::Failed {
+                        if failed {
                             t.extra.danger
                         } else {
-                            t.colors.primary
+                            t.colors.text_subtle
                         },
                     ))
                     .child(
                         div()
-                            .text_size(t.text.caption)
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(t.text.body_sm)
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(if status == ToolStatus::Failed {
                                 t.extra.danger
                             } else {
@@ -744,20 +735,24 @@ pub fn render(
                 .flex()
                 .items_center()
                 .gap(t.space.sm)
-                .px(t.space.md)
-                .py(t.space.xs + px(2.))
+                .h(t.size.card_head)
+                .rounded(t.radius.compact)
                 .hover(move |s| s.bg(prompt_hover))
                 .child(icon(
                     "icons/message-square.svg",
                     t.size.icon_xs,
-                    t.colors.text_muted,
+                    t.colors.text_subtle,
                 ))
                 .child(
                     div()
                         .flex_none()
-                        .text_size(t.text.caption)
+                        .text_size(t.text.body_sm)
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.colors.text)
+                        .text_color(if prompt_open {
+                            t.colors.text_strong
+                        } else {
+                            t.colors.text_muted
+                        })
                         .child("Parent instruction"),
                 )
                 .when(!prompt_open, |d| {
@@ -783,19 +778,13 @@ pub fn render(
         });
 
         div()
-            .rounded(t.radius.card)
-            .border_1()
+            .border_t_1()
             .border_color(t.colors.border)
-            .bg(t.extra.inset)
-            .overflow_hidden()
             .child(header)
             .when(prompt_open, |d| {
                 d.child(
                     div()
-                        .border_t_1()
-                        .border_color(t.colors.border)
-                        .px(t.space.md)
-                        .py(t.space.sm + px(2.))
+                        .pb(t.space.sm)
                         .text_size(t.text.body_sm)
                         .line_height(relative(1.5))
                         .text_color(t.colors.text)
@@ -889,19 +878,15 @@ pub fn render(
 
                 stream_items.push(
                     div()
-                        .rounded(t.radius.compact)
-                        .border_1()
-                        .border_color(t.colors.border)
-                        .overflow_hidden()
                         .child(note_header)
                         .when(notes_open, |d| {
                             d.child(
                                 div()
-                                    .border_t_1()
+                                    .ml(t.space.md)
+                                    .border_l_1()
                                     .border_color(t.colors.border)
-                                    .bg(t.extra.inset)
-                                    .px(t.space.sm + px(2.))
-                                    .py(t.space.sm)
+                                    .pl(t.space.sm + px(2.))
+                                    .py(t.space.xs)
                                     .flex()
                                     .flex_col()
                                     .gap(t.space.xs)
@@ -1004,19 +989,12 @@ pub fn render(
 
                 stream_items.push(
                     div()
-                        .rounded(t.radius.card)
-                        .border_1()
-                        .border_color(if grp_open {
-                            t.colors.border
-                        } else {
-                            gpui::transparent_black()
-                        })
-                        .overflow_hidden()
                         .child(grp_header)
                         .when(grp_open, |d| {
                             d.child(
                                 div()
-                                    .border_t_1()
+                                    .ml(t.space.md)
+                                    .border_l_1()
                                     .border_color(t.colors.border)
                                     .pl(t.space.sm)
                                     .py(t.space.xs)
@@ -1079,20 +1057,39 @@ pub fn render(
         .when_some(activity_label, |d, title| {
             d.child(
                 div()
-                    .pt(t.space.xs)
-                    .text_size(t.text.caption)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(t.colors.text_subtle)
-                    .child(title),
+                    .flex()
+                    .items_center()
+                    .gap(t.space.tight)
+                    .h(t.size.card_head)
+                    .border_t_1()
+                    .border_color(t.colors.border)
+                    .child(icon("icons/list.svg", t.size.icon_xs, t.colors.text_subtle))
+                    .child(
+                        div()
+                            .text_size(t.text.body_sm)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(t.colors.text_strong)
+                            .child(title),
+                    ),
             )
         })
         .when(!stream_items.is_empty(), |d| {
+            let id = run.id.clone();
             d.child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(4.))
-                    .children(stream_items),
+                    .children(stream_items.into_iter().enumerate().map(|(i, item)| {
+                        // Each row rises in as it arrives; a late row waits
+                        // no longer than the first few.
+                        super::motion::row_in_full(
+                            item,
+                            SharedString::from(format!("agent-{id}-row-in-{i}")),
+                            rise_index(i),
+                            t,
+                        )
+                    })),
             )
         });
 
@@ -1124,7 +1121,7 @@ pub fn render(
         .px(t.space.md)
         .border_t_1()
         .border_color(t.colors.border)
-        .bg(t.colors.surface)
+        .bg(t.extra.panel)
         .flex()
         .items_center()
         .gap(t.space.sm)
@@ -1156,9 +1153,6 @@ pub fn render(
                     .h(px(26.))
                     .px(t.space.sm + px(2.))
                     .rounded(t.radius.compact)
-                    .border_1()
-                    .border_color(t.extra.border_strong)
-                    .bg(t.colors.surface)
                     .text_size(t.text.caption)
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if did_copy {
@@ -1216,7 +1210,7 @@ pub fn render(
         .min_h_0()
         .flex()
         .flex_col()
-        .bg(t.colors.surface)
+        .bg(t.extra.panel)
         .child(switcher)
         .child(
             div()
@@ -1255,14 +1249,12 @@ fn render_step(
     let step_hover = t.colors.hover;
     let agent_id = run.id.clone();
 
-    let border_color = if running {
-        t.colors.primary
-    } else if failed {
+    // A problem keeps its frame so it cannot be missed; a running step
+    // shows its heat mark, and the rest sit unframed.
+    let border_color = if failed {
         t.extra.danger.opacity(0.45)
     } else if interrupted {
         t.extra.warning.opacity(0.45)
-    } else if shown_open {
-        t.colors.border
     } else {
         gpui::transparent_black()
     };
@@ -1561,11 +1553,17 @@ fn render_step(
         .rounded(t.radius.card)
         .border_1()
         .border_color(border_color)
-        .when(running, |d| d.bg(t.colors.primary_tint.opacity(0.3)))
         .overflow_hidden()
         .child(header)
         .children(detail_block)
         .into_any_element()
+}
+
+/// How far into the stagger an Agents row rises: the first rows one after
+/// another as the tab opens, a row that arrives later no slower than the
+/// eighth.
+fn rise_index(i: usize) -> usize {
+    i.min(8)
 }
 
 fn one_line(s: &str) -> String {
@@ -1576,6 +1574,13 @@ fn one_line(s: &str) -> String {
 mod tests {
     use super::*;
     use crate::state::ToolKind;
+
+    #[test]
+    fn a_late_agent_row_rises_no_slower_than_the_eighth() {
+        assert_eq!(rise_index(0), 0);
+        assert_eq!(rise_index(5), 5);
+        assert_eq!(rise_index(40), 8);
+    }
 
     fn mk_step(id: &str, kind: ToolKind, what: &str, status: ToolStatus) -> AgentStep {
         AgentStep {
