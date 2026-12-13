@@ -1141,6 +1141,7 @@ impl Render for Composer {
                     }
                 }
             });
+        let worktree_chip = super::worktree_chip::chip(&t, &state, self.narrow, started, cx);
         let focused = gpui::Focusable::focus_handle(self.input.read(cx), cx).is_focused(window);
 
         let meter = meter.map(|(m, model)| {
@@ -1498,6 +1499,7 @@ impl Render for Composer {
                                                     .child(project_button)
                                                     .children(project_menu)
                                             }))
+                                            .children(worktree_chip)
                                             // A design chat: the chip and its menu above it.
                                             .children(design_trigger.filter(|_| !started || is_design).map(|d| {
                                                 let top = self.design_chip_top.clone();

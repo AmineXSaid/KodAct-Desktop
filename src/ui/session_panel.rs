@@ -271,6 +271,8 @@ fn environment(
 ) -> AnyElement {
     let hover = t.colors.text_strong;
     let folder = s.project(project).filter(|p| !p.scratch);
+    // A chat in its own worktree works there, on its own branch.
+    let worktree = s.chat_worktree(chat).cloned();
     let line = |label: &'static str, value: gpui::AnyElement| {
         div()
             .flex()
@@ -363,12 +365,20 @@ fn environment(
                 .tooltip(move |w, cx| {
                     gpui::component::tooltip::Tooltip::new(folder_tip.clone()).build(w, cx)
                 })
-                .child(text(folder.map_or(NO_FOLDER.to_string(), |p| {
-                    // A remote folder reads as its own path there.
-                    crate::remote::Remote::parse(&p.path)
-                        .map_or_else(|| home_short(&p.path), |r| r.path)
-                })
-                .into()))
+                .child(text(
+                    match &worktree {
+                        Some(w) => match w.remote() {
+                            Some(r) => r.path,
+                            None => home_short(&w.path),
+                        },
+                        None => folder.map_or(NO_FOLDER.to_string(), |p| {
+                            // A remote folder reads as its own path there.
+                            crate::remote::Remote::parse(&p.path)
+                                .map_or_else(|| home_short(&p.path), |r| r.path)
+                        }),
+                    }
+                    .into(),
+                ))
                 .on_click(move |ev, _, cx| {
                     let at = ev.position();
                     st.update(cx, |s, cx| {
@@ -378,7 +388,20 @@ fn environment(
                 })
                 .into_any_element(),
         ))
-        .when(folder.is_some() && !s.branch.is_empty(), |d| {
+        .when_some(worktree.clone(), |d, w| {
+            d.child(line(
+                "Branch",
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(t.space.tight)
+                    .min_w_0()
+                    .child(icon("icons/git-branch.svg", t.size.icon_xs, t.colors.text_subtle))
+                    .child(text(w.branch.clone().into()))
+                    .into_any_element(),
+            ))
+        })
+        .when(worktree.is_none() && folder.is_some() && !s.branch.is_empty(), |d| {
             d.child(line(
                 "Branch",
                 div()

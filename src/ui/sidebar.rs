@@ -628,6 +628,8 @@ impl Render for Sidebar {
                 let state_pin = self.state.clone();
                 let status = s.status(c);
                 let remote = s.chat_remote(id).map(|r| r.target.icon());
+                let branch: Option<SharedString> =
+                    c.worktree.as_ref().map(|w| w.branch.clone().into());
                 let unread = status == ChatStatus::Unread;
                 let editing = s.renaming == Some(id);
                 let menu_open = s.chat_menu == Some(id);
@@ -764,7 +766,9 @@ impl Render for Sidebar {
                             // quiet folder (its project in the tooltip), so the
                             // one list still tells plain chats from project ones.
                             .when_some(
-                                folder.filter(|_| remote.is_none() && status == ChatStatus::Idle),
+                                folder.filter(|_| {
+                                    remote.is_none() && branch.is_none() && status == ChatStatus::Idle
+                                }),
                                 |d, name| {
                                     d.child(
                                         div()
@@ -780,6 +784,31 @@ impl Render for Sidebar {
                                             })
                                             .child(icon(
                                                 "icons/folder.svg",
+                                                t.size.icon_xs,
+                                                t.colors.text_subtle,
+                                            )),
+                                    )
+                                },
+                            )
+                            // A chat in a worktree of its own shows a branch,
+                            // named in the tooltip.
+                            .when_some(
+                                branch.filter(|_| remote.is_none() && status == ChatStatus::Idle),
+                                |d, branch| {
+                                    d.child(
+                                        div()
+                                            .id(("chat-worktree", id))
+                                            .flex_none()
+                                            .group_hover("row", |st| st.invisible())
+                                            .when(menu_open, |d| d.invisible())
+                                            .tooltip(move |w, cx| {
+                                                gpui::component::tooltip::Tooltip::new(format!(
+                                                    "In its own worktree, on {branch}"
+                                                ))
+                                                .build(w, cx)
+                                            })
+                                            .child(icon(
+                                                "icons/git-branch.svg",
                                                 t.size.icon_xs,
                                                 t.colors.text_subtle,
                                             )),

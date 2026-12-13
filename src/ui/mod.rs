@@ -129,6 +129,7 @@ pub mod work_group;
 pub mod workbench;
 pub mod wiring;
 pub mod workspace;
+pub mod worktree_chip;
 
 use gpui::{div, prelude::*, px, svg, App, Div, FontWeight, Hsla, Pixels, SharedString, Svg};
 
@@ -263,6 +264,8 @@ gpui::actions!(
         CopyChatMarkdown,
         OpenInVsCode,
         OpenChatFolder,
+        ToggleChatWorktree,
+        RemoveChatWorktree,
         RegenerateReply,
         ContinueReply,
         ZoomIn,

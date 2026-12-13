@@ -2608,6 +2608,14 @@ impl Render for Workspace {
                     this.state.update(cx, |s, cx| s.open_chat_in_vscode(id, cx));
                 }
             }))
+            .on_action(cx.listener(|this, _: &ToggleChatWorktree, _, cx| {
+                this.state.update(cx, |s, cx| s.toggle_worktree_next(cx))
+            }))
+            .on_action(cx.listener(|this, _: &RemoveChatWorktree, _, cx| {
+                if let Some(id) = this.current_chat(cx) {
+                    this.state.update(cx, |s, cx| s.ask_remove_worktree(id, cx));
+                }
+            }))
             .on_action(cx.listener(|this, _: &OpenChatFolder, _, cx| {
                 if let Some(id) = this.current_chat(cx) {
                     this.state.update(cx, |s, cx| s.open_chat_folder(id, cx));
@@ -2944,6 +2952,7 @@ impl Workspace {
             archived: c.archived,
             detailed: c.detailed,
             remote: s.chat_remote(c.id).is_some(),
+            worktree: c.worktree.is_some(),
         };
         let targets = if s.chat_sub == Some(crate::state::ChatSub::Move) {
             s.move_targets(c.id)
