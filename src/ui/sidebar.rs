@@ -1316,7 +1316,9 @@ pub fn rail(
         .id("sidebar-rail")
         .on_click(move |_, _, cx| {
             open.update(cx, |s, cx| {
+                // Open in a full window and in a compact one alike.
                 s.sidebar_open = true;
+                s.compact_sidebar = true;
                 cx.notify();
             })
         })
