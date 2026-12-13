@@ -212,6 +212,9 @@ pub struct View<'a> {
     /// (the context's share, once counted).
     pub session: Option<AnyElement>,
     pub session_readout: Option<(f32, String)>,
+    /// The live line while the chat works (`session_panel::live_line`),
+    /// pinned under the header on every tab.
+    pub live: Option<AnyElement>,
 }
 
 /// The bar over a plan, as over a document in Claude's panel: what it is,
@@ -363,39 +366,9 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
     // Heat only while the chat works: a task left in progress cools.
     let hot = v.working;
     let closer = state.clone();
-    // Live only while the chat is working: a task list or a sub-agent an
-    // earlier turn left unfinished is history, not work going on.
-    let running_now = v.working
-        && (v.agents.iter().any(|r| r.ended.is_none())
-            || todos.iter().any(|(s, _)| *s == ToolStatus::Running));
+    // Work going on shows in the live line under the header, on every tab,
+    // so the header carries no chip of its own.
     let mut trailing: Vec<AnyElement> = Vec::new();
-    // In the narrow Session tab the Lens's own dot on Agents says it; the
-    // chip would crowd the tabs.
-    if running_now && v.tab != PanelTab::Session {
-        // Work is going on: neutral ink with a live dot, never a colour.
-        trailing.push(
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(5.))
-                .px(t.space.sm)
-                .h(px(22.))
-                .rounded(t.radius.pill)
-                .bg(t.extra.sunk)
-                .border_1()
-                .border_color(t.colors.border)
-                .child(div().size(px(6.)).rounded(t.radius.pill).bg(t.extra.live))
-                .child(
-                    div()
-                        .text_size(t.text.caption)
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.colors.text)
-                        .child("Live"),
-                )
-                .into_any_element(),
-        );
-    }
     // Close, as plain as the file view's.
     trailing.push(super::panel_chrome::window_controls(
         "panel",
@@ -655,6 +628,13 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                 v.source,
                 v.copied.as_deref() == Some(PLAN_COPY),
             )
+        }))
+        .children(v.live.map(|line| {
+            div()
+                .flex_none()
+                .px(t.space.md)
+                .bg(ground)
+                .child(line)
         }))
         .child(
             div()

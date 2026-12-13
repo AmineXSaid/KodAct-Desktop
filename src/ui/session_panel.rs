@@ -991,9 +991,7 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
         ));
     div()
         .px(t.space.md)
-        .pt(t.space.xs)
         .pb(t.space.md)
-        .children(live(t, s, c))
         .child(cards)
         .into_any_element()
 }
@@ -1003,14 +1001,16 @@ const SHEEN_MS: u64 = 1600;
 /// The sheen's length, as a share of the track.
 const SHEEN: f32 = 0.28;
 
-/// The live line atop the panel while the chat works: the ember mark, the
+/// The live line atop every side panel tab while chat `chat` works: the
+/// ember mark, the
 /// step in words (as the chat's working line words it) and how long the
 /// turn has run, over a hairline track an ember sheen sweeps along. While
 /// the reply waits on you, the hand and "Waiting for you" in teal, and no
 /// sheen: nothing runs. At rest, nothing.
-fn live(t: &Theme, s: &AppState, c: &crate::state::Chat) -> Option<AnyElement> {
+pub fn live_line(t: &Theme, s: &AppState, chat: usize) -> Option<AnyElement> {
     use super::activity::Activity;
     use gpui::AnimationExt as _;
+    let c = s.chats.iter().find(|c| c.id == chat)?;
     let status = s.status(c);
     if !matches!(
         status,
