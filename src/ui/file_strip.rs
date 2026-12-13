@@ -2,7 +2,8 @@
 //! title, what it is: "PowerPoint · 12 slides") with Download, Open in its app
 //! and Open, over a strip of the parts it is made of (`strip.rs`): slides,
 //! pages, sheets, sections, stretches of code. The first frame is where the
-//! file opens; any frame opens it there. A file of one part shows that part
+//! file opens; any frame opens it there. A workbook has no strip: its card is
+//! the header alone, on a violet wash. A file of one part shows that part
 //! large instead (a deck of one slide, a one-page PDF). The card itself opens
 //! the file beside the chat.
 
@@ -457,6 +458,14 @@ pub fn render(
 ) -> AnyElement {
     let built = strip.clone().flatten();
     let (mark, fg, bg) = look(file, built.as_ref().map(|s| s.shape), t);
+    // A workbook: no strip of its sheets (miniatures of a grid say little),
+    // a compact card on the violet wash, its mark white on a violet tile.
+    let workbook = file.office() == Some(crate::office::Kind::Xlsx);
+    let (fg, bg) = if workbook {
+        (t.extra.file_mark_fg, t.extra.file_mark_bg)
+    } else {
+        (fg, bg)
+    };
     let detail = if writing {
         "Writing…".to_string()
     } else {
@@ -471,6 +480,8 @@ pub fn render(
         .map(|p| std::path::PathBuf::from(p.as_ref()));
     let edge = if open {
         t.colors.primary.opacity(0.6)
+    } else if workbook {
+        t.extra.file_mark_bg.opacity(0.6)
     } else {
         t.colors.text_subtle.opacity(0.5)
     };
@@ -508,9 +519,8 @@ pub fn render(
                                 .overflow_hidden()
                                 .whitespace_nowrap()
                                 .text_ellipsis()
-                                .font_family(t.font_display.clone())
-                                .text_size(t.text.subheading)
-                                .font_weight(FontWeight::MEDIUM)
+                                .text_size(t.text.body)
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(t.colors.text_strong)
                                 .child(file.title()),
                         )
@@ -566,7 +576,7 @@ pub fn render(
     );
     // Only documents and pictures show what they look like; text and code
     // are read in the panel, so their card is the header alone (a folio).
-    let previewed = file.office().is_some() || file.is_image();
+    let previewed = (file.office().is_some() || file.is_image()) && !workbook;
     let body: Option<AnyElement> = match strip.filter(|_| previewed) {
         None if !previewed => None,
         None => Some(
@@ -619,11 +629,13 @@ pub fn render(
         .flex()
         .flex_col()
         .gap(t.space.md)
-        .p(px(16.))
-        .bg(t.colors.surface)
+        .p(px(if workbook { 12. } else { 16. }))
+        .bg(if workbook { t.extra.file_card_bg } else { t.colors.surface })
         .border_1()
         .border_color(if open {
             t.colors.primary.opacity(0.6)
+        } else if workbook {
+            t.extra.file_card_edge
         } else {
             t.colors.border
         })

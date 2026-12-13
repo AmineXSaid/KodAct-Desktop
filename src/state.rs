@@ -2580,6 +2580,8 @@ pub struct AppState {
     pub sheet_print: bool,
     /// Those pages, for the version shown (`doc_version_key`), once drawn.
     pub sheet_pages: Option<(SharedString, Result<std::sync::Arc<crate::office::Doc>, String>)>,
+    /// The sheet whose printed pages Pages should open on, once drawn.
+    pub sheet_page_jump: Option<usize>,
     /// The panel's file or plan shows its source, not its preview.
     pub source_view: bool,
     /// A Markdown file shows as it reads (the default; else as a page to
@@ -3120,6 +3122,7 @@ impl AppState {
             doc_text: false,
             sheet_print: false,
             sheet_pages: None,
+            sheet_page_jump: None,
             source_view: false,
             // A Markdown file opens as it reads, as an artifact does; the
             // mode menu turns it into a page to type on.
@@ -6317,6 +6320,11 @@ impl AppState {
         match self.doc_preview.as_ref().map(|(_, r)| r) {
             Some(Ok(p)) => match p.as_ref() {
                 crate::office::Preview::Doc(d) => d.pages.len(),
+                // A workbook as it prints: the pages drawn for it.
+                crate::office::Preview::Sheets(_) if self.sheet_print => match &self.sheet_pages {
+                    Some((_, Ok(d))) => d.pages.len(),
+                    _ => 0,
+                },
                 _ => 0,
             },
             _ => 0,
@@ -6456,8 +6464,38 @@ impl AppState {
     /// Show the workbook in the panel as it prints, or as its cells.
     pub fn set_sheet_print(&mut self, on: bool, cx: &mut Context<Self>) {
         self.sheet_print = on;
+        // Pages opens where the open sheet prints, as its tab promises.
+        self.sheet_page_jump = on.then_some(self.doc_sheet);
         self.ensure_sheet_pages(cx);
+        self.jump_to_sheet_page(cx);
         cx.notify();
+    }
+
+    /// Bring the sheet asked for (`sheet_page_jump`) to the top of the
+    /// workbook's pages, once they are drawn.
+    fn jump_to_sheet_page(&mut self, cx: &mut Context<Self>) {
+        let Some(sheet) = self.sheet_page_jump else { return };
+        let Some((_, Ok(d))) = self.sheet_pages.as_ref() else { return };
+        if d.pages.is_empty() {
+            return;
+        }
+        let page = d.sheet_starts.get(sheet).copied().unwrap_or(0).min(d.pages.len() - 1);
+        self.doc_scroll.scroll_to_top_of_item(page);
+        self.sheet_page_jump = None;
+        // The pages fit the panel's width a frame after they show, which
+        // moves them under the scroll just made: once settled, go again,
+        // unless the reader has moved on.
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(250)).await;
+            this.update(cx, |s, cx| {
+                if s.sheet_print && s.doc_scroll.top_item().abs_diff(page) <= 1 {
+                    s.doc_scroll.scroll_to_top_of_item(page);
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Draw the open workbook's pages (Excel or LibreOffice, off the UI
@@ -6479,17 +6517,13 @@ impl AppState {
         let name = file.name.to_string();
         cx.spawn(async move |this, cx| {
             let drawn = cx
-                .background_spawn(async move { crate::office::draw(&name, &bytes) })
+                .background_spawn(async move { crate::office::draw_workbook(&name, &bytes) })
                 .await;
             let _ = this.update(cx, |s, cx| {
                 let still = s.doc.as_ref().is_some_and(|d| doc_version_key(d) == key);
                 if still {
-                    s.sheet_pages = Some((
-                        key,
-                        drawn.map(|(pages, total)| {
-                            std::sync::Arc::new(crate::office::Doc { pages, total, ..Default::default() })
-                        }),
-                    ));
+                    s.sheet_pages = Some((key, drawn.map(std::sync::Arc::new)));
+                    s.jump_to_sheet_page(cx);
                     cx.notify();
                 }
             });

@@ -166,6 +166,31 @@ def _sheet(wb, name):
 ROWS_SHOWN = 50  # rows printed per sheet unless asked for more
 
 
+def shown(value, fmt="General"):
+    """A computed value as its number format shows it, so a reply quotes "83.3%", not
+    0.833333333333333: percentages with the format's decimals, thousands grouped where the
+    format groups them, dates as the format's date (ISO otherwise), and other floats to at most
+    10 significant digits. Text and formats it doesn't know pass through."""
+    if value is None:
+        return ""
+    if isinstance(value, bool) or not isinstance(value, (int, float, datetime)):
+        return str(value)
+    code = (fmt or "General").split(";")[0]
+    code = re.sub(r'"[^"]*"|\\.|\[[^\]]*\]', "", code)  # literals and [colour] tags
+    if isinstance(value, datetime):
+        if any(k in code.lower() for k in ("h", "s")) and ":" in code:
+            return value.strftime("%Y-%m-%d %H:%M")
+        return value.strftime("%Y-%m-%d")
+    decimals = len(m.group(1)) if (m := re.search(r"\.([0#]+)", code)) else 0
+    if "%" in code:
+        return f"{value * 100:,.{decimals}f}%" if "," in code else f"{value * 100:.{decimals}f}%"
+    if re.search(r"[0#]", code):
+        return f"{value:,.{decimals}f}" if "," in code else f"{value:.{decimals}f}"
+    if isinstance(value, float):
+        return f"{value:.10g}"
+    return str(value)
+
+
 def read(path, sheet=None, formulas=False, rows=ROWS_SHOWN):
     """Each sheet as a Markdown table, with its column letters and row numbers, up to `rows` rows
     a sheet (None: all), then how many more there are and how to read them: 100,000 rows printed
@@ -182,17 +207,21 @@ def read(path, sheet=None, formulas=False, rows=ROWS_SHOWN):
             cols = [get_column_letter(c) for c in range(1, n_cols + 1)]
             out.append("| | " + " | ".join(cols) + " |")
             out.append("|---|" + "---|" * len(cols))
-            shown = 0
-            for r, row in enumerate(ws.iter_rows(values_only=True), start=1):
-                if rows is not None and shown >= rows:
+            done = 0
+            for r, row in enumerate(ws.iter_rows(), start=1):
+                if rows is not None and done >= rows:
                     break
-                cells = ["" if v is None else str(v) for v in row]
+                cells = [
+                    ("" if c.value is None else str(c.value)) if formulas
+                    else shown(c.value, getattr(c, "number_format", "General"))
+                    for c in row
+                ]
                 out.append(f"| {r} | " + " | ".join(cells) + " |")
-                shown += 1
-            if rows is not None and n_rows > shown:
+                done += 1
+            if rows is not None and n_rows > done:
                 last = get_column_letter(max(1, n_cols))
-                out.append(f"\n… {n_rows - shown:,} more row(s) not shown. Read a part with "
-                           f"--range \"'{name}'!A{shown + 1}:{last}{min(n_rows, shown + 50)}\", more with --rows N, "
+                out.append(f"\n… {n_rows - done:,} more row(s) not shown. Read a part with "
+                           f"--range \"'{name}'!A{done + 1}:{last}{min(n_rows, done + 50)}\", more with --rows N, "
                            f"or all with --rows 0 (long).")
             out.append("")
         return "\n".join(out)
@@ -203,12 +232,12 @@ def read(path, sheet=None, formulas=False, rows=ROWS_SHOWN):
 def read_range(path, ref):
     """Each cell of a range: its address, value (as last computed) and formula."""
     sheet, _, cells = ref.rpartition("!")
-    shown = openpyxl.load_workbook(path, data_only=True)
+    computed = openpyxl.load_workbook(path, data_only=True)
     raw = openpyxl.load_workbook(path)
     name = sheet.strip("'") or raw.active.title
     if name not in raw.sheetnames:
         raise SystemExit(f"no sheet {name!r}; the sheets are {', '.join(raw.sheetnames)}")
-    values, formulas = shown[name], raw[name]
+    values, formulas = computed[name], raw[name]
     out = [f"## {name}!{cells.upper()}\n", "| Cell | Value | Formula |", "|---|---|---|"]
     rows = formulas[cells.upper()]
     if not isinstance(rows, tuple):
@@ -217,9 +246,9 @@ def read_range(path, ref):
         rows = (rows,)
     for row in rows:
         for cell in row:
-            value = values[cell.coordinate].value
+            value = shown(values[cell.coordinate].value, cell.number_format)
             f = cell.value if isinstance(cell.value, str) and cell.value.startswith("=") else ""
-            out.append(f"| {cell.coordinate} | {'' if value is None else value} | {f} |")
+            out.append(f"| {cell.coordinate} | {value} | {f} |")
     return "\n".join(out) + "\n"
 
 
