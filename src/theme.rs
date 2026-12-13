@@ -1208,9 +1208,9 @@ pub struct Sizes {
     #[allow(dead_code)] // taken up by the Signal, live phases
     pub cool_ms: u64,               // 900: the cooling, a step landing hot and cooling to ink
     // The opening (`ui/intro.rs`), the one moment allowed to be a show.
-    pub opening_ms: u64,            // 1250: the whole opening, start to gone
-    pub opening_stagger_ms: u64,    // 35: each letter of the name rising after the one before
-    pub opening_flight_ms: u64,     // 330: the mark's flight to the title bar
+    pub opening_ms: u64,            // 900: the whole opening, start to gone
+    pub opening_stagger_ms: u64,    // 50: the name rising after the lead
+    pub opening_flight_ms: u64,     // 420: the dot's glide to its place after your name
     #[allow(dead_code)] // taken up by the Signal, live phases
     pub ribbon: Pixels,             // 18: the turn map's hit width
     #[allow(dead_code)] // taken up by the Signal, live phases
@@ -1350,9 +1350,9 @@ impl Default for Sizes {
             toast_in_ms: 200,
             tap_ms: 100,
             cool_ms: 900,
-            opening_ms: 1250,
-            opening_stagger_ms: 35,
-            opening_flight_ms: 330,
+            opening_ms: 900,
+            opening_stagger_ms: 50,
+            opening_flight_ms: 420,
             ribbon: px(18.),
             rail_dot: px(7.),
             inbox_width: px(400.),
@@ -1758,7 +1758,7 @@ mod signal_spec {
         assert_eq!((z.pop_in_ms, t.motion_ms, z.panel_in_ms), (120, 200, 280));
         // Signal, live: press feedback and the cooling (D4).
         assert_eq!((z.tap_ms, z.cool_ms), (100, 900));
-        assert_eq!((z.opening_ms, z.opening_stagger_ms, z.opening_flight_ms), (1250, 35, 330));
+        assert_eq!((z.opening_ms, z.opening_stagger_ms, z.opening_flight_ms), (900, 50, 420));
         assert_eq!([f(z.ribbon), f(z.rail_dot), f(z.inbox_width), f(z.bench_label), f(z.bench_value)], [18., 7., 400., 52., 64.]);
     }
 

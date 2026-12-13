@@ -10,8 +10,6 @@
 //!   sways slowly and the dot breathes toward you.
 //! - [`Mood::Done`]: one full turn with a small overshoot, ember cooling to
 //!   ink. Plays once.
-//! - [`Mood::Arriving`]: the pieces fly in from depth one after another,
-//!   land white-hot and cool to the mark's colours. Plays once.
 //! - [`Mood::Rest`]: a fixed three-quarter pose that shows the thickness.
 //!
 //! No GPU work beyond `paint_path`: each piece is the mark's polygon,
@@ -38,8 +36,6 @@ pub enum Mood {
     // Ready for the end of a turn; not placed yet.
     #[cfg_attr(not(test), allow(dead_code))]
     Done,
-    /// The pieces fly in and settle: the app's opening (`intro.rs`).
-    Arriving,
     Rest,
 }
 
@@ -50,7 +46,6 @@ impl Mood {
             Mood::Working => 4000.,
             Mood::Waiting => 3200.,
             Mood::Done => 1300.,
-            Mood::Arriving => 1700.,
             Mood::Rest => 0.,
         }
     }
@@ -88,16 +83,6 @@ const ANGLE: [[f32; 2]; 6] = [
 const PIVOTS: [[f32; 2]; 3] = [DOT_C, [108., 123.], [180., 130.]];
 /// The slash's long axis, bottom to top.
 const SLASH_AXIS: ([f32; 2], [f32; 2]) = ([82., 228.], [134., 18.]);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(usize)]
-pub enum Piece {
-    Dot = 0,
-    Slash = 1,
-    Angle = 2,
-}
-
-const PIECES: [Piece; 3] = [Piece::Dot, Piece::Slash, Piece::Angle];
 
 struct Face {
     verts: Vec<[f32; 3]>,
@@ -244,10 +229,6 @@ fn in_out_sine(x: f32) -> f32 {
     -((PI * x).cos() - 1.) / 2.
 }
 
-fn out_cubic(x: f32) -> f32 {
-    1. - (1. - x).powi(3)
-}
-
 /// Out, past the mark a little, and back.
 fn out_back(x: f32) -> f32 {
     let c = 1.6;
@@ -357,7 +338,6 @@ pub fn pose(mood: Mood, ms: f32, p: &Palette) -> Pose {
         Mood::Working => working_pose(ms, p),
         Mood::Waiting => waiting_pose(ms, p),
         Mood::Done => done_pose(ms, p),
-        Mood::Arriving => arriving_pose(ms, p),
     }
 }
 
@@ -445,38 +425,6 @@ fn done_pose(ms: f32, p: &Palette) -> Pose {
                 ..still(c)
             },
         ],
-    }
-}
-
-fn arriving_pose(ms: f32, p: &Palette) -> Pose {
-    // From where, turned how, and how late each piece sets off.
-    let from: [([f32; 3], f32); 3] = [
-        ([-210., 60., 240.], 0.),
-        ([0., -60., -480.], 170.),
-        ([250., 10., 170.], 340.),
-    ];
-    let colors = [p.mark, p.ink, p.mark];
-    let mut pieces = [still(p.mark); 3];
-    for i in 0..3 {
-        let (shift, delay) = from[i];
-        let q = 1. - out_back(clamp01((ms - delay) / 950.));
-        let turn = match PIECES[i] {
-            Piece::Dot => ID,
-            Piece::Slash => rot_axis(slash_axis(), 3. * PI * q),
-            Piece::Angle => rot_y(-85f32.to_radians() * q),
-        };
-        pieces[i] = Place {
-            turn,
-            shift: shift.map(|v| v * q),
-            alpha: clamp01((ms - delay) / 220.),
-            color: colors[i],
-            heat: 1. - clamp01((ms - delay - 700.) / 650.),
-        };
-    }
-    Pose {
-        yaw: YAW - 50f32.to_radians() * (1. - out_cubic(clamp01(ms / 1700.))),
-        pitch: PITCH,
-        pieces,
     }
 }
 
@@ -605,17 +553,6 @@ pub fn mark3d(t: &Theme, mood: Mood, size: f32, id: impl Into<ElementId>) -> Any
         .into_any_element()
 }
 
-/// The mark in `mood` held at `ms` into it, `size` px square: for a caller
-/// that drives the clock itself (the opening, `intro.rs`).
-pub fn posed(t: &Theme, mood: Mood, ms: f32, size: f32) -> AnyElement {
-    let p = Palette::of(t);
-    div()
-        .size(px(size))
-        .flex_none()
-        .child(frame(pose(mood, ms, &p), p, size))
-        .into_any_element()
-}
-
 /// Work in progress: the orbit, in ember.
 pub fn working(t: &Theme, size: f32, id: impl Into<ElementId>) -> AnyElement {
     mark3d(t, Mood::Working, size, id)
@@ -705,7 +642,7 @@ mod tests {
     #[test]
     fn one_shots_end_at_rest() {
         let p = pal();
-        for mood in [Mood::Arriving, Mood::Done] {
+        for mood in [Mood::Done] {
             let end = pose(mood, mood.lap_ms() + 400., &p);
             for i in 0..3 {
                 assert!(near(shift(&end, i), [0.; 3]), "{mood:?} piece {i}");
@@ -722,18 +659,9 @@ mod tests {
     }
 
     #[test]
-    fn arriving_pieces_come_one_after_another() {
-        let p = pal();
-        let early = pose(Mood::Arriving, 100., &p);
-        assert!(early.pieces[0].alpha > 0.);
-        assert_eq!(early.pieces[1].alpha, 0.);
-        assert_eq!(early.pieces[2].alpha, 0.);
-    }
-
-    #[test]
     fn nothing_comes_close_enough_to_blow_up() {
         let p = pal();
-        for mood in [Mood::Working, Mood::Waiting, Mood::Done, Mood::Arriving] {
+        for mood in [Mood::Working, Mood::Waiting, Mood::Done] {
             for i in 0..=100 {
                 let ms = mood.lap_ms() * i as f32 / 100.;
                 for f in project(&pose(mood, ms, &p), 20., 20., &p) {

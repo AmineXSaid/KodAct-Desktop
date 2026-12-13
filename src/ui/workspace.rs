@@ -33,6 +33,9 @@ pub struct Workspace {
     /// drawn, so a slow start never eats its beginning.
     intro: Option<std::time::Instant>,
     intro_armed: bool,
+    /// Whether the opening played this launch: once it has handed over,
+    /// the welcome's dot already sits in place and doesn't drop in again.
+    opened: bool,
     /// Whether the palette showed last frame: closed from outside (another
     /// layer opened over it), it still gives the keyboard back.
     palette_was_open: bool,
@@ -204,6 +207,7 @@ impl Workspace {
             // Not over the first run's own welcome, which has its landing.
             intro: None,
             intro_armed: !first_run && super::intro::enabled(),
+            opened: false,
             palette_was_open: false,
             asks: Default::default(),
         };
@@ -781,6 +785,11 @@ impl Workspace {
         let name = name.trim();
         let (lead, name) =
             crate::greeting::parts(name, crate::greeting::hour_now(), s.greeting_seed);
+        let welcome = match self.intro {
+            Some(since) => super::intro::Welcome::Opening(since),
+            None if self.opened => super::intro::Welcome::Handed,
+            None => super::intro::Welcome::Own,
+        };
         // Three cards a row; two when a panel narrows the column, so each
         // stays readable.
         let per_row = if self.composer.read(cx).narrow { 2 } else { 3 };
@@ -912,6 +921,7 @@ impl Workspace {
                                             // really narrows the column: a panel kept
                                             // aside in a compact window doesn't.
                                             per_row == 2,
+                                            welcome,
                                             &t,
                                         )),
                                     "welcome-greeting",
@@ -1004,6 +1014,7 @@ impl Render for Workspace {
         let t = cx.theme().clone();
         if std::mem::take(&mut self.intro_armed) {
             self.intro = Some(std::time::Instant::now());
+            self.opened = true;
             let total = super::intro::total_ms(&t);
             // Gone when it ends: the curtain must not keep the mouse.
             cx.spawn(async move |this, cx| {
@@ -2786,7 +2797,7 @@ impl Render for Workspace {
                         cx.notify();
                     }
                 }))
-                .child(super::intro::render(&t, since, window.viewport_size(), t.size.titlebar.into()))
+                .child(super::intro::render(&t, since, window.viewport_size()))
             })
     }
 }
@@ -3001,8 +3012,18 @@ const DOT_PULSE_MS: u64 = 2600;
 /// page; under it a short lead ("Welcome back,") in muted text; then your
 /// name, large, ended by the burgundy dot, the one colour on the page.
 /// The dot drops into place as the page opens, then pulses softly like a
-/// status light; under reduced motion it simply sits there.
-fn welcome_hero(lead: &str, name: &str, split: bool, t: &crate::theme::Theme) -> impl IntoElement {
+/// status light; under reduced motion it simply sits there. While the
+/// app's opening plays (`welcome`), the dot is the opening's: this one
+/// stays hidden and notes its place, and the lead and the name rise in
+/// on the opening's clock.
+fn welcome_hero(
+    lead: &str,
+    name: &str,
+    split: bool,
+    welcome: super::intro::Welcome,
+    t: &crate::theme::Theme,
+) -> impl IntoElement {
+    use super::intro::Welcome;
     let k = if split { 0.78 } else { 1. };
     let mark_size = (f32::from(t.size.mark_home) * 1.25 * k).round();
     // A long name steps down to the heading's size, so it stays on one line.
@@ -3026,6 +3047,7 @@ fn welcome_hero(lead: &str, name: &str, split: bool, t: &crate::theme::Theme) ->
         .flex_none()
         .size(px(mark_size))
         .child(super::logo(mark_size).quiet(quiet))
+        .when(matches!(welcome, Welcome::Opening(_)), |d| d.child(super::intro::origin()))
         .child(
             div().absolute().top_0().left_0().size_full().bg(gpui::linear_gradient(
                 180.,
@@ -3063,14 +3085,19 @@ fn welcome_hero(lead: &str, name: &str, split: bool, t: &crate::theme::Theme) ->
             .into_any_element()
     };
     let drop_from = dot * DOT_DROP;
+    let opening = match welcome {
+        Welcome::Opening(since) => Some(since),
+        _ => None,
+    };
     let dot_slot = div()
         .flex_none()
         .relative()
         // On the name's baseline: its line box keeps room under the
         // letters for descenders, and the dot sits on the letters.
         .mb(px(name_size * 0.2))
-        .child(light);
-    let dot_slot = if reduced {
+        .child(div().opacity(if opening.is_some() { 0. } else { 1. }).child(light))
+        .when(opening.is_some(), |d| d.child(super::intro::place()));
+    let dot_slot = if reduced || welcome != Welcome::Own {
         dot_slot.into_any_element()
     } else {
         dot_slot
@@ -3078,6 +3105,25 @@ fn welcome_hero(lead: &str, name: &str, split: bool, t: &crate::theme::Theme) ->
                 "welcome-dot-drop",
                 Animation::new(Duration::from_millis(DOT_DROP_MS)).with_easing(dot_landing),
                 move |d, k| d.top(px(-drop_from * (1. - k))).opacity(k.clamp(0., 1.) * 3.),
+            )
+            .into_any_element()
+    };
+
+    // While the opening plays, line `i` rises into place on its clock.
+    let rising = move |el: gpui::Div, i: usize| -> gpui::AnyElement {
+        let Some(since) = opening else {
+            return el.into_any_element();
+        };
+        let t2 = t.clone();
+        let left = super::intro::total_ms(t).saturating_sub(since.elapsed().as_millis() as u64).max(1);
+        el.relative()
+            .with_animation(
+                SharedString::from(format!("welcome-rise-{i}")),
+                Animation::new(Duration::from_millis(left)),
+                move |d, _| {
+                    let k = super::intro::rise_at(&t2, super::intro::elapsed_ms(since), i);
+                    d.top(px(super::intro::RISE * (1. - k))).opacity(k)
+                },
             )
             .into_any_element()
     };
@@ -3091,7 +3137,7 @@ fn welcome_hero(lead: &str, name: &str, split: bool, t: &crate::theme::Theme) ->
         .flex_col()
         .items_center()
         .child(mark)
-        .child(
+        .child(rising(
             div()
                 .mt(if split { t.space.md } else { t.space.loose })
                 .text_size(if split { t.text.subheading } else { t.text.heading_sm })
@@ -3099,7 +3145,8 @@ fn welcome_hero(lead: &str, name: &str, split: bool, t: &crate::theme::Theme) ->
                 .line_height(gpui::relative(1.2))
                 .whitespace_nowrap()
                 .child(lead.to_string()),
-        )
+            0,
+        ))
         .child(
             div()
                 .mt(t.space.xs)
@@ -3107,7 +3154,7 @@ fn welcome_hero(lead: &str, name: &str, split: bool, t: &crate::theme::Theme) ->
                 .flex()
                 .items_end()
                 .gap(px((name_size * 0.08).round()))
-                .child(
+                .child(rising(
                     div()
                         .min_w_0()
                         .font_family(t.font_display.clone())
@@ -3119,7 +3166,8 @@ fn welcome_hero(lead: &str, name: &str, split: bool, t: &crate::theme::Theme) ->
                         .overflow_hidden()
                         .text_ellipsis()
                         .child(name.to_string()),
-                )
+                    1,
+                ))
                 .child(dot_slot),
         )
 }
