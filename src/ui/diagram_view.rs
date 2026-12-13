@@ -94,7 +94,7 @@ pub fn palette(t: &crate::theme::Theme) -> crate::mermaid::Palette {
     crate::mermaid::Palette {
         // Filled shapes in the accent's pale form, edged in the accent, on
         // the block's recessed well: a figure, not a wireframe.
-        node_fill: css(t.extra.accent_soft),
+        node_fill: css(t.extra.selected),
         node_stroke: css(t.colors.primary.opacity(0.55)),
         text: css(t.colors.text_strong),
         muted: css(t.colors.text_muted),

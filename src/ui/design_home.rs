@@ -578,20 +578,46 @@ impl Render for DesignHome {
         // Routines: requests KodAct runs on a schedule.
         // It opens the list above the cards: a chevron says so, the count
         // says how many there are.
-        let routines_button = theme::ghost_button(
-            &t,
-            format!("{} · {}", crate::i18n::tr("Routines"), routines.len()),
-        )
-        .gap(t.space.xs)
-        .child(super::button::disclosure(self.routines_open, t.size.icon_xs, t.colors.text_muted))
-        .id("gallery-routines")
-        .role(gpui::accesskit::Role::Button)
-        .aria_label(format!("{} · {}", crate::i18n::tr("Routines"), routines.len()))
-        .map(|d| crate::ui::button::reachable(d, &t))
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.routines_open = !this.routines_open;
-            cx.notify();
-        }));
+        let routines_button = {
+            let p = crate::ui::button::Variant::Secondary.paint(&t);
+            let btn_hover = p.hover_bg;
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .gap(t.space.tight)
+                .h(t.size.button_h)
+                .px(px(16.))
+                .rounded(t.radius.pill)
+                .border_1()
+                .border_color(p.border.unwrap_or(t.colors.surface.opacity(0.)))
+                .bg(p.bg)
+                .shadow(t.elevation_button())
+                .text_color(p.fg)
+                .text_size(t.text.body_sm)
+                .whitespace_nowrap()
+                .cursor_pointer()
+                .hover(move |s| s.bg(btn_hover))
+                .child(super::button::disclosure(
+                    self.routines_open,
+                    t.size.chevron,
+                    t.colors.text_muted,
+                ))
+                .child(format!(
+                    "{} · {}",
+                    crate::i18n::tr("Routines"),
+                    routines.len()
+                ))
+                .id("gallery-routines")
+                .role(gpui::accesskit::Role::Button)
+                .aria_label(format!("{} · {}", crate::i18n::tr("Routines"), routines.len()))
+                .map(|d| crate::ui::button::reachable(d, &t))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.routines_open = !this.routines_open;
+                    cx.notify();
+                }))
+        };
         let routines_list = self.routines_open.then(|| {
             let hover = t.colors.hover;
             let rows = routines.iter().map(|r| {

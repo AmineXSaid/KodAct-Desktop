@@ -850,7 +850,7 @@ impl Render for BrowserView {
                         .bg(t.colors.primary)
                         .with_animation(
                             "web-loading",
-                            Animation::new(Duration::from_millis(1100)).repeat(),
+                            Animation::new(Duration::from_millis(t.motion.browser_pulse_ms)).repeat(),
                             |d, k| d.left(relative(-0.3 + 1.3 * k)),
                         ),
                 )
@@ -1318,7 +1318,7 @@ impl Render for BrowserView {
                         icon("icons/loader-circle.svg", t.size.icon_xs, t.colors.primary)
                             .with_animation(
                                 "web-design",
-                                Animation::new(Duration::from_millis(900)).repeat(),
+                                Animation::new(Duration::from_millis(t.motion.spin_ms)).repeat(),
                                 |svg, d| svg.with_transformation(Transformation::rotate(percentage(d))),
                             )
                             .into_any_element()
@@ -1374,7 +1374,7 @@ impl Render for BrowserView {
                         .child(
                             icon("icons/loader-circle.svg", t.size.icon_xs, t.colors.primary).with_animation(
                                 "web-agent",
-                                Animation::new(Duration::from_millis(900)).repeat(),
+                                Animation::new(Duration::from_millis(t.motion.spin_ms)).repeat(),
                                 |svg, d| svg.with_transformation(Transformation::rotate(percentage(d))),
                             ),
                         )

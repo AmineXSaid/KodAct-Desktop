@@ -117,17 +117,17 @@ pub fn render(t: &Theme, state: &Entity<AppState>, cx: &gpui::App) -> Option<Any
             .justify_center()
             .rounded(t.radius.small)
             .border_1()
-            .border_color(if picked { t.extra.accent } else { t.colors.border })
+            .border_color(if picked { t.extra.border_strong } else { t.colors.border })
             .bg(t.colors.surface)
             .font_family(t.font_mono.clone())
             .text_size(t.text.caption)
-            .text_color(if picked { t.extra.accent } else { t.colors.text_muted })
+            .text_color(if picked { t.colors.text_strong } else { t.colors.text_muted })
             .child(if o < 9 { format!("{}", o + 1) } else { String::new() });
         let mark = q.multi.then(|| {
             icon(
                 if picked { "icons/square-check.svg" } else { "icons/square.svg" },
                 t.size.icon_sm,
-                if picked { t.extra.accent } else { t.colors.text_subtle },
+                if picked { t.colors.text_strong } else { t.colors.text_subtle },
             )
         });
         let row = div()
@@ -171,7 +171,7 @@ pub fn render(t: &Theme, state: &Entity<AppState>, cx: &gpui::App) -> Option<Any
             )
             .when(rec, |d| {
                 d.child(
-                    theme::pill(t, t.extra.accent_soft, t.colors.text_strong, "Recommended")
+                    theme::pill(t, t.extra.inset, t.colors.text_muted, "Recommended")
                         .flex_none()
                         .text_size(t.text.caption),
                 )

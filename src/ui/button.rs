@@ -289,6 +289,7 @@ impl Button {
 
     /// An icon-only button drawn as an outlined square (rounded like a
     /// button, a stronger hairline round it) instead of a pill.
+    #[allow(dead_code)]
     pub fn outlined(mut self) -> Self {
         self.outlined = true;
         self
@@ -511,7 +512,7 @@ fn spinner(size: gpui::Pixels, color: Hsla, id: ElementId) -> AnyElement {
     }
     svg.with_animation(
         ElementId::NamedChild(std::sync::Arc::new(id), "spin".into()),
-        Animation::new(std::time::Duration::from_millis(900)).repeat(),
+        Animation::new(std::time::Duration::from_millis(crate::theme::MotionTokens::DEFAULT_SPIN_MS)).repeat(),
         |s, k| s.with_transformation(Transformation::rotate(gpui::percentage(k))),
     )
     .into_any_element()
@@ -546,14 +547,12 @@ pub fn send_button(
         .justify_center()
         .rounded(t.radius.control);
     match state {
-        // Stop: a soft disc with the ink square, never louder than the
-        // work it would stop.
+        // Stop: quiet ink square without a resting box.
         SendState::Busy => {
             let ink = t.colors.text;
-            let (rest, hover) = (ink.opacity(0.08), ink.opacity(0.14));
+            let hover = t.colors.hover;
             reachable(base, t)
                 .aria_label("Stop the reply")
-                .bg(rest)
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
                 .child(div().size(px(10.)).rounded(px(2.)).bg(ink))
@@ -576,11 +575,9 @@ pub fn send_button(
                 .child(icon("icons/arrow-up.svg", t.size.icon, p.fg))
                 .on_click(on_click)
         }
-        // Nothing to send yet: a quiet neutral disc, plainly there but not
-        // offering itself (the accent waits for words).
+        // Nothing to send yet: quiet arrow without a separate box.
         SendState::Empty => base
             .aria_label("Send (write something first)")
-            .bg(t.colors.hover)
             .child(icon(
                 "icons/arrow-up.svg",
                 t.size.icon,
@@ -841,6 +838,43 @@ pub fn disclosure(open: bool, size: gpui::Pixels, color: gpui::Hsla) -> gpui::Sv
         .with_transformation(gpui::Transformation::rotate(gpui::percentage(disclosure_turn(open))))
 }
 
+/// Animated leading chevron (`t.size.chevron`, rotating 90 deg over `t.motion.step_chevron_ms`).
+pub fn animated_disclosure(
+    key: &str,
+    open: bool,
+    color: gpui::Hsla,
+    t: &Theme,
+) -> gpui::AnyElement {
+    use gpui::AnimationExt as _;
+    let to = disclosure_turn(open);
+    let base = icon(DISCLOSURE, t.size.chevron, color);
+    if super::motion::reduced_motion() {
+        return base
+            .with_transformation(gpui::Transformation::rotate(gpui::percentage(to)))
+            .into_any_element();
+    }
+    match super::motion::changed_at(key, open as u64, t.motion.step_chevron_ms) {
+        Some(_) => {
+            let from = 0.25 - to;
+            let ms = super::motion::played(t.motion.step_chevron_ms).max(1);
+            base.with_animation(
+                SharedString::from(format!("{key}-{open}")),
+                gpui::Animation::new(std::time::Duration::from_millis(ms))
+                    .with_easing(crate::theme::easing::step_expand),
+                move |s, k| {
+                    s.with_transformation(gpui::Transformation::rotate(gpui::percentage(
+                        from + (to - from) * k,
+                    )))
+                },
+            )
+            .into_any_element()
+        }
+        None => base
+            .with_transformation(gpui::Transformation::rotate(gpui::percentage(to)))
+            .into_any_element(),
+    }
+}
+
 const SELECTOR: &str = "icons/chevrons-up-down.svg";
 const DISCLOSURE: &str = "icons/chevron-right.svg";
 
@@ -863,6 +897,7 @@ pub struct KeyRow {
     full_w: bool,
     focus_now: bool,
     on_activate: Option<std::rc::Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+    on_hover: Option<std::rc::Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>>,
     inner: AnyElement,
 }
 
@@ -880,6 +915,7 @@ impl KeyRow {
             full_w: false,
             focus_now: false,
             on_activate: None,
+            on_hover: None,
             inner: inner.into_any_element(),
         }
     }
@@ -909,6 +945,11 @@ impl KeyRow {
         self.on_activate = Some(std::rc::Rc::new(f));
         self
     }
+
+    pub fn on_hover(mut self, f: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
+        self.on_hover = Some(std::rc::Rc::new(f));
+        self
+    }
 }
 
 impl RenderOnce for KeyRow {
@@ -919,7 +960,8 @@ impl RenderOnce for KeyRow {
             .id(self.id.clone())
             .when(self.full_w, |d| d.w_full().min_w_0())
             .when(!self.full_w, |d| d.flex().flex_none())
-            .rounded(radius);
+            .rounded(radius)
+            .when_some(self.on_hover, |d, f| d.on_hover(move |&h, w, cx| f(h, w, cx)));
         let Some(on_activate) = self.on_activate else {
             return base.child(self.inner).into_any_element();
         };
@@ -1046,7 +1088,7 @@ mod tests {
                 (r.button, 8.),
                 (r.card, 12.),
                 (r.field, 12.),
-                (z.composer_radius, 16.),
+                (z.composer_radius, 12.),
             ] {
                 assert_eq!(f32::from(v), px);
             }

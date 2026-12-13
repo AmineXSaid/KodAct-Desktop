@@ -550,8 +550,8 @@ fn palette(t: &Theme) -> [gpui::Hsla; 7] {
         t.colors.sky,
         t.extra.success,
         t.extra.mark_top,
-        gpui::rgb(0xffffff).into(),
-        gpui::rgb(0x1e1c1a).into(),
+        t.extra.annot_white,
+        t.extra.annot_ink,
     ]
 }
 

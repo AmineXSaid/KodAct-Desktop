@@ -82,18 +82,17 @@ fn tile_preview(
             .justify_center()
             .child(super::file_mark::render(kind, MARK * 1.5, scale))
             .into_any_element(),
-        // A slide fills the width at its own shape.
         (Some(image), _) if kind == crate::office::Kind::Pptx => well
-            .bg(gpui::white())
+            .bg(t.extra.preview_paper)
             .child(
                 gpui::img(image.clone())
                     .size_full()
                     .rounded_t(t.radius.card - px(1.))
                     .object_fit(gpui::ObjectFit::Cover),
             )
+            .child(div().absolute().inset_0().bg(t.extra.preview_scrim))
             .into_any_element(),
-        // A page: paper on the well, inset at the top and sides, running on
-        // past the footer.
+        // A page: dimmed paper on the surface well.
         (Some(image), _) => well
             .bg(t.artifact_well(file.path.as_deref().unwrap_or(&file.name)))
             .child(
@@ -105,8 +104,7 @@ fn tile_preview(
                     .h(px(TILE_PREVIEW_H * 2.))
                     .overflow_hidden()
                     .rounded_t(t.radius.small)
-                    // Paper is white in both themes: the page as it prints.
-                    .bg(gpui::white())
+                    .bg(t.extra.preview_paper)
                     .border_1()
                     .border_color(t.colors.border)
                     .shadow(t.elevation_grain())
@@ -115,7 +113,8 @@ fn tile_preview(
                             .w_full()
                             .rounded_t(t.radius.small - px(1.))
                             .object_fit(gpui::ObjectFit::Cover),
-                    ),
+                    )
+                    .child(div().absolute().inset_0().bg(t.extra.preview_scrim)),
             )
             .into_any_element(),
     }
@@ -622,7 +621,7 @@ fn inline_diagram(
                     .text_size(t.text.caption)
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.colors.text)
-                    .child(super::button::disclosure(v.text_open, t.size.icon_sm, t.colors.text_muted))
+                    .child(super::button::disclosure(v.text_open, t.size.chevron, t.colors.text_muted))
                     .child("Read as text")
                     .on_click(move |_, _, cx| {
                         texter.update(cx, |s, cx| s.toggle_diagram_code(tkey.clone(), cx))
@@ -773,11 +772,19 @@ pub fn artifact(
     let to_open = file.clone();
     let edge = t.colors.text_subtle.opacity(0.5);
     let group = SharedString::from(format!("artifact-{key}"));
+    let key_str = file.path.as_deref().unwrap_or(&file.name);
+    let accent_pip = t.artifact_accent(key_str);
     let sheet: AnyElement = match (&thumb, file.office()) {
-        (Some(img), _) => gpui::img(img.clone())
+        (Some(img), _) => div()
+            .relative()
             .size_full()
-            .rounded_t(t.radius.small - px(1.))
-            .object_fit(gpui::ObjectFit::Cover)
+            .child(
+                gpui::img(img.clone())
+                    .size_full()
+                    .rounded_t(t.radius.small - px(1.))
+                    .object_fit(gpui::ObjectFit::Cover),
+            )
+            .child(div().absolute().inset_0().bg(t.extra.preview_scrim))
             .into_any_element(),
         (None, Some(kind)) => div()
             .size_full()
@@ -830,11 +837,18 @@ pub fn artifact(
                 .h(px(ARTIFACT_WELL_H))
                 .overflow_hidden()
                 .rounded_t(t.radius.card - px(1.))
-                .bg(t.artifact_well(file.path.as_deref().unwrap_or(&file.name)))
+                .bg(t.artifact_well(key_str))
                 .border_b_1()
                 .border_color(t.colors.border)
-                // The page, inset at the top and sides, running on past
-                // the well's foot.
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .h(px(2.))
+                        .bg(accent_pip),
+                )
                 .child(
                     div()
                         .absolute()
@@ -845,7 +859,7 @@ pub fn artifact(
                         .overflow_hidden()
                         .rounded_t(t.radius.small)
                         .bg(if thumb.is_some() {
-                            gpui::white()
+                            t.extra.preview_paper
                         } else {
                             t.colors.surface
                         })

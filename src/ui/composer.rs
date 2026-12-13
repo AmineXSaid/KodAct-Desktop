@@ -43,6 +43,7 @@ type AcShown = (
 );
 
 /// The widest the model's name runs in a narrow composer before it is cut.
+#[cfg(test)]
 const MODEL_NAME_NARROW: f32 = 96.;
 
 pub struct Composer {
@@ -1017,13 +1018,16 @@ impl Render for Composer {
         // a bare selector mark. Otherwise it keeps its name whole and the
         // folder gives way.
         let model_button = quiet("model", picker_open)
-            .min_w_0()
-            .flex_shrink(if self.narrow { 1. } else { 0. })
+            .flex_shrink_0()
             .aria_label(SharedString::from(format!("Model: {model_name}")))
             .child(
                 div()
-                    .min_w_0()
-                    .max_w(px(if self.narrow { MODEL_NAME_NARROW } else { 220. }))
+                    .flex_shrink_0()
+                    .max_w(if self.narrow {
+                        t.size.model_name_narrow
+                    } else {
+                        t.size.model_name_max
+                    })
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
@@ -1361,7 +1365,26 @@ impl Render for Composer {
             // One surface: what you write, then one row with everything
             // about it. It lifts off the page; the mode tints its edge, as it
             // tints the extension's focus ring, and the keyboard deepens it.
-            .child(
+            .child({
+                let has_top_strip = goal.is_some() || review.is_some() || queued_dock.is_some();
+                let composer_box = div()
+                    .flex()
+                    .flex_col()
+                    .bg(t.extra.composer_bg)
+                    .border_1()
+                    // A hairline, stronger while you type. Never
+                    // ember: "working" shows on the working line and
+                    // the sidebar row only (SPEC §1).
+                    .border_color(if focused {
+                        t.extra.border_strong
+                    } else {
+                        t.extra.composer_edge
+                    });
+                let composer_box = if has_top_strip {
+                    composer_box.rounded_b(t.size.composer_radius)
+                } else {
+                    composer_box.rounded(t.size.composer_radius)
+                };
                 div()
                     .flex()
                     .flex_col()
@@ -1369,20 +1392,7 @@ impl Render for Composer {
                     .children(review)
                     .children(queued_dock)
                     .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .bg(t.extra.composer_bg)
-                            .border_1()
-                            // A hairline, stronger while you type. Never
-                            // ember: "working" shows on the working line and
-                            // the sidebar row only (SPEC §1).
-                            .border_color(if focused {
-                                t.extra.border_strong
-                            } else {
-                                t.extra.composer_edge
-                            })
-                            .rounded(t.size.composer_radius)
+                        composer_box
                             .shadow(t.elevation_grain())
                             // Files dropped anywhere on the box are attached.
                             .drag_over::<gpui::ExternalPaths>({
@@ -1427,6 +1437,7 @@ impl Render for Composer {
                                     )
                                     .child(
                                         div()
+                                            .relative()
                                             .flex()
                                             .items_center()
                                             .gap(t.space.xs)
@@ -1435,7 +1446,6 @@ impl Render for Composer {
                                             .child(
                                                 div()
                                                     .relative()
-                                                    .mb(px(2.))
                                                     .child(
                                                         super::button::Button::icon(
                                                             "attach",
@@ -1443,7 +1453,6 @@ impl Render for Composer {
                                                             "Add files, connectors and more",
                                                         )
                                                         .compact()
-                                                        .outlined()
                                                         // The plus turns to an x while its menu is open.
                                                         .anim(
                                                             "plus-to-x",
@@ -1509,25 +1518,20 @@ impl Render for Composer {
                                             }))
                                             .child(
                                                 div()
-                                                    .flex_1()
-                                                    .min_w(t.space.xs)
-                                                    .relative()
-                                                    .children(context_popover),
-                                            )
-                                            .child(
-                                                div()
                                                     .flex_none()
                                                     .relative()
                                                     .child(reasoning_trigger)
                                                     .children(reasoning_menu),
                                             )
                                             .child(model_button)
+                                            .child(div().flex_1().min_w(t.space.xs))
                                             .children(meter)
-                                            .child(send),
+                                            .child(send)
+                                            .children(context_popover),
                                     ),
                             ),
                     )
-            );
+            });
         // Never wider than its own measure, centred wherever it sits.
         div().w_full().flex().justify_center().child(composer)
     }

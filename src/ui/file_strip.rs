@@ -34,32 +34,19 @@ const MINI_HEAD: f32 = 10.5;
 /// The kind's mark beside the title.
 const MARK: f32 = 40.;
 
-/// A kind's mark: its icon, and the colour it is drawn in (from the theme's
-/// own tokens, with their soft fill behind it).
+/// A kind's monochrome mark from the theme's tokens (no per-card tints).
 fn look(file: &FileRef, shape: Option<Shape>, t: &Theme) -> (&'static str, Hsla, Hsla) {
     use crate::office::Kind;
-    let soft = |c: Hsla| c.opacity(if t.is_dark { 0.18 } else { 0.12 });
-    match (file.office(), shape) {
-        (Some(Kind::Pptx), _) => (
-            "icons/presentation.svg",
-            t.extra.warning,
-            t.extra.warning_tint,
-        ),
-        (Some(Kind::Docx), _) => ("icons/file-text.svg", t.code.type_, soft(t.code.type_)),
-        (Some(Kind::Pdf), _) => ("icons/file-type.svg", t.extra.danger, t.extra.danger_tint),
-        (Some(Kind::Xlsx), _) | (None, Some(Shape::Sheet)) => (
-            "icons/file-spreadsheet.svg",
-            t.extra.success,
-            t.extra.success_tint,
-        ),
-        (None, Some(Shape::Picture)) => ("icons/image.svg", t.code.function, soft(t.code.function)),
-        _ if file.is_markdown() => (
-            "icons/scroll-text.svg",
-            t.code.keyword,
-            soft(t.code.keyword),
-        ),
-        _ => ("icons/file-code.svg", t.colors.text_muted, t.extra.inset),
-    }
+    let icon_path = match (file.office(), shape) {
+        (Some(Kind::Pptx), _) => "icons/presentation.svg",
+        (Some(Kind::Docx), _) => "icons/file-text.svg",
+        (Some(Kind::Pdf), _) => "icons/file-type.svg",
+        (Some(Kind::Xlsx), _) | (None, Some(Shape::Sheet)) => "icons/file-spreadsheet.svg",
+        (None, Some(Shape::Picture)) => "icons/image.svg",
+        _ if file.is_markdown() => "icons/scroll-text.svg",
+        _ => "icons/file-code.svg",
+    };
+    (icon_path, t.colors.text_muted, t.extra.inset)
 }
 
 /// The app a document opens in, for its button's label.
@@ -91,11 +78,10 @@ fn art(frame: &Frame, shape: Shape, t: &Theme) -> AnyElement {
     // Its frame is rounded with a 1px edge: the art's ground and picture
     // follow that curve themselves (a parent clips children square).
     let inner = t.radius.small - px(1.);
-    let base = div().size_full().overflow_hidden().rounded(inner);
+    let base = div().relative().size_full().overflow_hidden().rounded(inner);
     match &frame.art {
-        // A page or slide as it prints: white paper in both themes.
         Art::Page { image, .. } => base
-            .bg(gpui::white())
+            .bg(t.extra.preview_paper)
             .child(
                 gpui::img(image.clone())
                     .size_full()
@@ -106,6 +92,7 @@ fn art(frame: &Frame, shape: Shape, t: &Theme) -> AnyElement {
                         ObjectFit::Contain
                     }),
             )
+            .child(div().absolute().inset_0().bg(t.extra.preview_scrim))
             .into_any_element(),
         // Rows keep a sheet's proportions: a short sheet leaves blank rows
         // below, as it would in Excel, instead of stretching its own.
@@ -118,7 +105,7 @@ fn art(frame: &Frame, shape: Shape, t: &Theme) -> AnyElement {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .when(r == 0, |d| d.bg(t.extra.success).rounded_t(inner))
+                    .when(r == 0, |d| d.bg(t.extra.selected).rounded_t(inner))
                     .when(r > 0 && r % 2 == 0, |d| d.bg(t.extra.inset))
                     .children(
                         rows.get(r)
@@ -138,7 +125,7 @@ fn art(frame: &Frame, shape: Shape, t: &Theme) -> AnyElement {
                                     .font_family(t.font_mono.clone())
                                     .when(r == 0, |d| {
                                         d.font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(t.extra.accent_fg)
+                                            .text_color(t.colors.text_strong)
                                     })
                                     .when(r > 0, |d| d.text_color(t.colors.text))
                                     .child(text.clone())
@@ -242,7 +229,7 @@ fn framed(inner: impl IntoElement, ratio: f32, ring: bool, t: &Theme) -> gpui::D
         .rounded(t.radius.small + px(2.))
         .border_1()
         .border_color(if ring {
-            t.extra.accent
+            t.colors.primary
         } else {
             gpui::transparent_black()
         })
@@ -321,13 +308,14 @@ fn strip_view(
             // One page: its top, across the card, as it prints, from where
             // its text starts.
             (Art::Page { image, .. }, Shape::Page) => div()
+                .relative()
                 .w_full()
                 .max_h(px(HERO_PAGE_H))
                 .overflow_hidden()
                 .rounded(t.radius.small)
                 .border_1()
                 .border_color(t.colors.border)
-                .bg(gpui::white())
+                .bg(t.extra.preview_paper)
                 .child(
                     gpui::img(image.clone())
                         .w_full()
@@ -337,6 +325,7 @@ fn strip_view(
                         // is the width over its aspect.
                         .mt(gpui::relative(-PAGE_MARGIN / ratio)),
                 )
+                .child(div().absolute().inset_0().bg(t.extra.preview_scrim))
                 .into_any_element(),
             _ => div()
                 .w_full()
@@ -481,7 +470,7 @@ pub fn render(
         .as_ref()
         .map(|p| std::path::PathBuf::from(p.as_ref()));
     let edge = if open {
-        t.extra.accent.opacity(0.6)
+        t.colors.primary.opacity(0.6)
     } else {
         t.colors.text_subtle.opacity(0.5)
     };
@@ -634,7 +623,7 @@ pub fn render(
         .bg(t.colors.surface)
         .border_1()
         .border_color(if open {
-            t.extra.accent.opacity(0.6)
+            t.colors.primary.opacity(0.6)
         } else {
             t.colors.border
         })

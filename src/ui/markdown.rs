@@ -17,7 +17,7 @@
 use gpui::{
     canvas, div, fill, font, point, prelude::*, px, relative, size, AnyElement, App, Bounds,
     ClipboardItem, ElementId, Entity, FontStyle, FontWeight, InteractiveText, SharedString,
-    StrikethroughStyle, StyledText, TextLayout, TextRun, UnderlineStyle,
+    StrikethroughStyle, StyledText, TextLayout, TextRun,
 };
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
@@ -106,15 +106,10 @@ impl Alert {
         }
     }
 
-    /// Its colour and tint, from the theme's tokens.
+    /// Neutral surface and muted left border (crimson reserved for brand & primary action).
     fn colors(self, t: &Theme) -> (gpui::Hsla, gpui::Hsla) {
-        match self {
-            Alert::Note => (t.extra.thought, t.extra.thought.opacity(t.extra.wash)),
-            Alert::Important => (t.extra.accent, t.extra.accent.opacity(t.extra.wash)),
-            Alert::Tip => (t.extra.success, t.extra.success_tint),
-            Alert::Warning => (t.extra.warning, t.extra.warning_tint),
-            Alert::Caution => (t.extra.danger, t.extra.danger_tint),
-        }
+        let _ = self;
+        (t.extra.callout_border, t.extra.callout_bg)
     }
 }
 
@@ -764,8 +759,78 @@ pub fn selectable_plain(
     super::select::wrap(key, layout, styled.into_any_element())
 }
 
+std::thread_local! {
+    static HOVERED_LINKS: std::cell::RefCell<std::collections::HashMap<SharedString, Option<usize>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+fn link_underlines(
+    key: SharedString,
+    layout: TextLayout,
+    ranges: Vec<std::ops::Range<usize>>,
+    color: gpui::Hsla,
+) -> impl IntoElement {
+    let ranges = std::rc::Rc::new(ranges);
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let hovered = HOVERED_LINKS.with(|m| m.borrow().get(&key).copied().flatten());
+            if let Some(ix) = hovered {
+                if let Some(r) = ranges.get(ix) {
+                    let line = layout.line_height();
+                    let text = layout.text();
+                    for b in rows(&layout, &text, r.clone(), line) {
+                        let y = b.origin.y + b.size.height - px(1.);
+                        let ul = Bounds::new(point(b.origin.x, y), size(b.size.width, px(1.)));
+                        window.paint_quad(fill(ul, color));
+                    }
+                }
+            }
+            let k_ev = key.clone();
+            let l_ev = layout.clone();
+            let r_ev = ranges.clone();
+            window.on_mouse_event(
+                move |ev: &gpui::MouseMoveEvent, phase, window, _| {
+                    if phase != gpui::DispatchPhase::Bubble {
+                        return;
+                    }
+                    let next = if bounds.contains(&ev.position) {
+                        l_ev.index_for_position(ev.position)
+                            .ok()
+                            .and_then(|idx| r_ev.iter().position(|r| r.contains(&idx)))
+                    } else {
+                        None
+                    };
+                    let changed = HOVERED_LINKS.with(|m| {
+                        let mut m = m.borrow_mut();
+                        let prev = m.get(&k_ev).copied().flatten();
+                        if prev != next {
+                            match next {
+                                Some(v) => {
+                                    m.insert(k_ev.clone(), Some(v));
+                                }
+                                None => {
+                                    m.remove(&k_ev);
+                                }
+                            }
+                            true
+                        } else {
+                            false
+                        }
+                    });
+                    if changed {
+                        window.refresh();
+                    }
+                },
+            );
+        },
+    )
+    .absolute()
+    .size_full()
+}
+
 /// The text, with its links clickable (opened in the system browser) and
-/// their address shown on hover; plain text when it has none. Either way
+/// underlined on hover only; plain text when it has none. Either way
 /// it can be selected to copy part of it (`select.rs`).
 fn linked(
     id: ElementId,
@@ -780,30 +845,39 @@ fn linked(
     let layout = text.layout().clone();
     let code = code_ranges(spans);
     let files = file_chips(spans);
+    let link_ranges: Vec<std::ops::Range<usize>> = targets(spans)
+        .into_iter()
+        .filter_map(|(r, tgt)| matches!(tgt, Target::Link(_)).then_some(r))
+        .collect();
     let el = linked_text(id, spans, text);
-    let el = if code.is_empty() {
+    let el = if code.is_empty() && link_ranges.is_empty() {
         el
     } else {
-        // The chips paint first, so the text sits on them; a file's icon
-        // last, in the room kept before its name.
+        // The chips paint first, then text + hover underlines; file icons last.
         div()
             .relative()
-            .child(chips(layout.clone(), code, t))
+            .when(!code.is_empty(), |d| d.child(chips(layout.clone(), code, t)))
             .child(el)
+            .when(!link_ranges.is_empty(), |d| {
+                d.child(link_underlines(
+                    key.clone(),
+                    layout.clone(),
+                    link_ranges,
+                    t.extra.reply_link.opacity(0.65),
+                ))
+            })
             .when(!files.is_empty(), |d| {
-                d.child(file_icons(layout.clone(), files, chip_icon(t)))
+                d.child(file_icons(
+                    layout.clone(),
+                    files,
+                    chip_icon(t),
+                    t.size.code_chip_icon_shift,
+                ))
             })
             .into_any_element()
     };
     super::select::wrap(key, layout, el)
 }
-
-/// How far an inline code chip reaches past its first and last glyph. No
-/// padding characters: the wrapper breaks at any space (a no-break one
-/// too), so padding made stray gaps before punctuation and empty rows.
-const CODE_REACH: f32 = 2.0;
-/// How much of the line's height the pill leaves free above and below.
-const CODE_INSET: f32 = 0.12;
 
 /// The room a file chip keeps for its icon: one em space before the name.
 /// The wrapper may break before it (not a word character) but never
@@ -894,7 +968,13 @@ fn code_ranges(spans: &[Span]) -> Vec<std::ops::Range<usize>> {
 /// runs can only fill square, so these are painted from the laid-out
 /// glyph positions, under the text.
 fn chips(layout: TextLayout, ranges: Vec<std::ops::Range<usize>>, t: &Theme) -> impl IntoElement {
-    let (bg, edge, radius) = (t.extra.code_inline_bg, t.extra.code_inline_edge, t.radius.small);
+    let (bg, edge, radius, reach, inset_frac) = (
+        t.extra.code_inline_bg,
+        t.extra.code_inline_edge,
+        t.radius.small,
+        t.size.code_chip_reach,
+        t.size.code_chip_inset,
+    );
     canvas(
         |_, _, _| {},
         move |_, _, window, _| {
@@ -902,13 +982,10 @@ fn chips(layout: TextLayout, ranges: Vec<std::ops::Range<usize>>, t: &Theme) -> 
             let text = layout.text();
             for r in &ranges {
                 for b in rows(&layout, &text, r.clone(), line) {
-                    // A neutral pill with a hairline edge, hugging the
-                    // glyphs: a little past them either side, and inside the
-                    // line's leading above and below.
-                    let inset = b.size.height * CODE_INSET;
+                    let inset = b.size.height * inset_frac;
                     let b = Bounds::new(
-                        point(b.origin.x - px(CODE_REACH), b.origin.y + inset),
-                        size(b.size.width + px(CODE_REACH * 2.), b.size.height - inset * 2.),
+                        point(b.origin.x - px(reach), b.origin.y + inset),
+                        size(b.size.width + px(reach * 2.), b.size.height - inset * 2.),
                     );
                     window.paint_quad(
                         fill(b, bg).corner_radii(radius).border_widths(px(1.)).border_color(edge),
@@ -929,6 +1006,7 @@ fn file_icons(
     layout: TextLayout,
     files: Vec<(std::ops::Range<usize>, String)>,
     side: gpui::Pixels,
+    icon_shift: gpui::Pixels,
 ) -> impl IntoElement {
     canvas(
         move |_, window, cx| {
@@ -940,7 +1018,7 @@ fn file_icons(
                     continue;
                 };
                 let at = point(
-                    first.origin.x,
+                    first.origin.x - icon_shift,
                     first.origin.y + (first.size.height - side) / 2.,
                 );
                 let mut el = gpui::img(super::file_icon::asset(name, false, name))
@@ -1227,9 +1305,8 @@ fn run_list(
         runs.push(TextRun {
             len: shown.len(),
             font: f,
-            // A link in burgundy ink; inline code (a file, a command) in
-            // the body's ink on a neutral pill (painted by `chips`): set
-            // apart by its face and pill, not by a colour.
+            // Links take reply_link (#f5f5f5) with hover-only underline via `link_underlines`;
+            // inline code sits on a neutral pill.
             color: if s.link.is_some() {
                 t.extra.reply_link
             } else if s.code {
@@ -1238,11 +1315,7 @@ fn run_list(
                 color
             },
             background_color: None,
-            underline: s.link.is_some().then(|| UnderlineStyle {
-                thickness: px(1.),
-                color: Some(t.extra.reply_link.opacity(0.45)),
-                wavy: false,
-            }),
+            underline: None,
             strikethrough: s.strike.then(|| StrikethroughStyle {
                 thickness: px(1.),
                 color: Some(color),
@@ -1406,18 +1479,6 @@ pub fn render_as(src: &str, t: &Theme, copy: &CopyContext, look: Look) -> AnyEle
                     },
                     t.colors.text_strong,
                 ))
-                // A section opens on a short burgundy rule, in a reply and
-                // in a document (whose title, level 1, is set apart above).
-                .when(level <= 2 && !aside, |d| {
-                    d.child(
-                        div()
-                            .mt(t.space.xs)
-                            .w(t.space.xl)
-                            .h(px(2.))
-                            .rounded(t.radius.line)
-                            .bg(t.extra.accent),
-                    )
-                })
                 .into_any_element(),
             Block::Item {
                 number,
@@ -1501,14 +1562,14 @@ pub fn render_as(src: &str, t: &Theme, copy: &CopyContext, look: Look) -> AnyEle
                 .child(runs(id, &spans, t, FontWeight::NORMAL, prose))
                 .into_any_element(),
             Block::Alert { kind, first, spans } => {
-                let (color, tint) = kind.colors(t);
+                let (border, bg) = kind.colors(t);
                 let mut b = div()
                     .flex()
                     .flex_col()
                     .gap(t.space.xs)
                     .border_l(px(3.))
-                    .border_color(color)
-                    .bg(tint)
+                    .border_color(border)
+                    .bg(bg)
                     .rounded_r(t.radius.button)
                     .px(t.space.md)
                     .py(t.space.sm);
@@ -1518,11 +1579,11 @@ pub fn render_as(src: &str, t: &Theme, copy: &CopyContext, look: Look) -> AnyEle
                             .flex()
                             .items_center()
                             .gap(t.space.xs)
-                            .child(icon(kind.icon(), t.size.icon_sm, color))
+                            .child(icon(kind.icon(), t.size.icon_sm, t.colors.text_muted))
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(color)
+                                    .text_color(t.colors.text_strong)
                                     .child(kind.title()),
                             ),
                     );
