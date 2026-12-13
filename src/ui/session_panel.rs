@@ -910,7 +910,7 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
         .child(card(
             t,
             state,
-            ("icons/cpu.svg", "Environment"),
+            ("icons/server-2.svg", "Environment"),
             Some(s.chat_remote(chat).map_or("This computer".to_string(), |r| r.target.short())),
             folded("Environment", false),
             true,
