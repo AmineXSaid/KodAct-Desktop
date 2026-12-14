@@ -455,13 +455,16 @@ impl Render for Sidebar {
                     Some(r) => format!("{} · {}", r.target.label(), r.path).into(),
                     None => super::paths::home_short(&p.path).into(),
                 };
-                (remote.map(|r| r.target.icon()), tip)
+                (remote.map(|r| (r.target.icon(), r.target.kind())), tip)
             });
             let lead = group_lead(
                 &t,
                 project.map(|_| name.as_ref()),
-                where_.as_ref().and_then(|(glyph, _)| *glyph),
+                where_.as_ref().and_then(|(at, _)| at.map(|(glyph, _)| glyph)),
             );
+            // A remote project's machine, in a word beside its name, so two
+            // projects of one name tell apart at a glance.
+            let machine = where_.as_ref().and_then(|(at, _)| at.map(|(_, kind)| kind));
             let place_tip = where_.map(|(_, tip)| tip);
             let gk = gkey.clone();
             let state_proj = self.state.clone();
@@ -516,21 +519,35 @@ impl Render for Sidebar {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_size(t.text.body_sm)
-                            .font_weight(if project.is_some() && !active_project {
-                                FontWeight::MEDIUM
-                            } else {
-                                FontWeight::SEMIBOLD
-                            })
-                            .text_color(if project.is_some() && !active_project {
-                                t.colors.text_muted
-                            } else {
-                                t.colors.text
-                            })
-                            .child(name),
+                            .flex()
+                            .items_center()
+                            .gap(t.space.xs)
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .text_size(t.text.body_sm)
+                                    .font_weight(if project.is_some() && !active_project {
+                                        FontWeight::MEDIUM
+                                    } else {
+                                        FontWeight::SEMIBOLD
+                                    })
+                                    .text_color(if project.is_some() && !active_project {
+                                        t.colors.text_muted
+                                    } else {
+                                        t.colors.text
+                                    })
+                                    .child(name),
+                            )
+                            .children(machine.map(|kind| {
+                                div()
+                                    .flex_none()
+                                    .text_size(t.text.caption)
+                                    .text_color(t.colors.text_subtle)
+                                    .child(kind)
+                            })),
                     )
                     .when(first, |d| {
                         d.children(filter.take().map(|f| {
