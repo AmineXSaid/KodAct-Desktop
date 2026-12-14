@@ -1063,8 +1063,7 @@ const SHEEN: f32 = 0.28;
 /// ember mark, the
 /// step in words (as the chat's working line words it) and how long the
 /// turn has run, over a hairline track an ember sheen sweeps along. While
-/// the reply waits on you, the hand and "Waiting for you" in teal, and no
-/// sheen: nothing runs. At rest, nothing.
+/// the reply waits on you, or at rest, nothing.
 pub fn live_line(t: &Theme, s: &AppState, chat: usize) -> Option<AnyElement> {
     use super::activity::Activity;
     use gpui::AnimationExt as _;
@@ -1079,23 +1078,22 @@ pub fn live_line(t: &Theme, s: &AppState, chat: usize) -> Option<AnyElement> {
     let (activity, words) = super::chat_view::step_of(c, s.mode)
         .unwrap_or((Activity::Waiting, "Working".into()));
     let waits = status == crate::state::ChatStatus::NeedsYou || activity == Activity::AwaitingYou;
+    // Waiting on you is said by the card itself, the line under it and the
+    // title bar's "need you": the panel adds nothing while nothing runs.
+    if waits {
+        return None;
+    }
     let since = s
         .turn_started(c.id)
-        .filter(|_| !waits)
         .map(|at| super::chat_view::elapsed(at.elapsed().as_secs()));
-    let mark = if waits {
-        super::lead_icon("icons/hand.svg", t.extra.waits, t).into_any_element()
-    } else {
-        super::lead(
-            super::activity::heat(
-                t,
-                f32::from(t.size.icon_sm),
-                SharedString::from(format!("session-live-mark-{}", c.id)),
-            ),
+    let mark = super::lead(
+        super::activity::heat(
             t,
-        )
-        .into_any_element()
-    };
+            f32::from(t.size.icon_sm),
+            SharedString::from(format!("session-live-mark-{}", c.id)),
+        ),
+        t,
+    );
     let line = div()
         .flex()
         .items_center()
@@ -1111,8 +1109,8 @@ pub fn live_line(t: &Theme, s: &AppState, chat: usize) -> Option<AnyElement> {
                 .whitespace_nowrap()
                 .text_ellipsis()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(if waits { t.extra.waits } else { t.colors.text_strong })
-                .child(if waits { "Waiting for you".to_string() } else { words }),
+                .text_color(t.colors.text_strong)
+                .child(words),
         )
         .children(since.map(|e| {
             div()
@@ -1158,7 +1156,7 @@ pub fn live_line(t: &Theme, s: &AppState, chat: usize) -> Option<AnyElement> {
         .h(px(1.))
         .overflow_hidden()
         .bg(t.colors.border)
-        .when(!waits, |d| d.child(sheen));
+        .child(sheen);
     Some(super::motion::row_in_full(
         div().flex().flex_col().pb(t.space.sm).child(line).child(track),
         SharedString::from(format!("session-live-{}", c.id)),
