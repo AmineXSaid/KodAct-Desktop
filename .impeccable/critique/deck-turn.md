@@ -24,6 +24,10 @@ Seen on Linux (Xvfb, lavapipe) only.
   icons. Fixed: the same full-colour icons everywhere (the violet workbook
   card keeps its mark).
 
-## P3 (kept)
-- The drawing toolbar (box, circle, text) floats over the slide's lower middle.
-- The slide count shows three times (toolbar, under the slide, footer).
+## P3 (fixed in a second pass, `6-toolbar-count-before-after.png`)
+- Composition: the drawing toolbar (box, circle, text) floated over the
+  slide's lower middle, covering its words. Fixed: a strip under the slides,
+  in the layout; its Fill menu opens upward over them, as a menu does.
+- Density: the slide count showed three times (toolbar, under each slide,
+  footer). Fixed: the toolbar's picker ("1 / 10") is the one place; each
+  slide's caption is its name ("Slide 3"), and the footer leaves it out.
