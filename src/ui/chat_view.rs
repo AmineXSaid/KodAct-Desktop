@@ -254,7 +254,7 @@ impl ChatView {
                     };
                     return Some((Activity::Waiting, words.to_string(), None));
                 }
-                let (activity, words) = step_of(c, s.mode)?;
+                let (activity, words) = step_of(s, c)?;
                 // The step itself shows in its own row above (Reading a
                 // file, Running the tests): the line says what the work is
                 // about instead, and keeps the step for its tooltip. States
@@ -312,7 +312,9 @@ impl ChatView {
 
 /// What the reply is doing right now, as the working line shows it: the
 /// kind of work (its mark) and the step in words.
-pub(super) fn step_of(c: &Chat, mode: crate::modes::ModeId) -> Option<(Activity, String)> {
+pub(super) fn step_of(s: &crate::state::AppState, c: &Chat) -> Option<(Activity, String)> {
+    let mode = s.mode;
+    let runs: &[crate::state::AgentRun] = s.agents.get(&c.id).map_or(&[], |r| r.as_slice());
     let clip = |s: &str| {
         if s.chars().count() > 48 {
             format!("{}…", s.chars().take(47).collect::<String>())
@@ -327,18 +329,16 @@ pub(super) fn step_of(c: &Chat, mode: crate::modes::ModeId) -> Option<(Activity,
         }
         _ => &[],
     };
-    let agents = blocks
-        .iter()
-        .filter(|b| {
-            matches!(b, Block::Tool(t) if t.status == ToolStatus::Running
-                && crate::state::is_agent_tool(&t.target))
-        })
-        .count();
-    if agents > 1 {
-        return Some((
-            Activity::Agents,
-            format!("{agents} agents working side by side"),
-        ));
+    // Agents started in this reply, and how many still run: as Claude
+    // Code says it, "Running 3 agents", then "Running 2 of 3 agents".
+    let (running, started) = blocks.iter().fold((0, 0), |(r, n), b| match b {
+        Block::Tool(t) if crate::state::is_agent_tool(&t.target) => {
+            (r + usize::from(t.status == ToolStatus::Running), n + 1)
+        }
+        _ => (r, n),
+    });
+    if running > 1 {
+        return Some((Activity::Agents, agents_line(running, started)));
     }
     let doc = writing_doc(c, mode);
     Some(match blocks.last() {
@@ -379,13 +379,18 @@ pub(super) fn step_of(c: &Chat, mode: crate::modes::ModeId) -> Option<(Activity,
                             .unwrap_or_default()
                     ),
                 ),
-                ToolKind::Other if crate::state::is_agent_tool(&t.target) => (
-                    Activity::Agent,
-                    match &t.note {
-                        Some(note) => format!("An agent is working: {}", clip(note)),
-                        None => "An agent is working".into(),
-                    },
-                ),
+                // The agent's task, then what it does now:
+                // "Map the chat pipeline · Reading backend.rs".
+                ToolKind::Other if crate::state::is_agent_tool(&t.target) => {
+                    let task = t.note.as_deref().filter(|n| !n.trim().is_empty());
+                    let run = runs
+                        .iter()
+                        .filter(|r| r.ended.is_none())
+                        .find(|r| task.is_some_and(|n| r.task == n))
+                        .or_else(|| runs.iter().rev().find(|r| r.ended.is_none()));
+                    let task = task.map(str::to_string).or_else(|| run.map(|r| r.task.clone()));
+                    (Activity::Agent, agent_line(task.as_deref(), run.map_or(&[], |r| r.steps.as_slice())))
+                }
                 ToolKind::Other if doc => (Activity::WritingDoc, "Writing the plan".into()),
                 ToolKind::Other => match &t.note {
                     Some(note) => (Activity::Tool, clip(note)),
@@ -396,11 +401,159 @@ pub(super) fn step_of(c: &Chat, mode: crate::modes::ModeId) -> Option<(Activity,
         Some(Block::Thinking { .. }) => (Activity::Thinking, "Thinking it through".into()),
         Some(Block::Text(_)) if doc => (Activity::WritingDoc, "Writing the plan".into()),
         Some(Block::Text(_)) => (Activity::Replying, "Writing the reply".into()),
-        // A step just ended, or a question was answered: the model thinks
-        // about the result and picks what comes next.
-        Some(_) => (Activity::Thinking, "Thinking about the result".into()),
+        // A step just ended, or a question was answered: the model goes
+        // over what it got, said with what that was.
+        Some(_) => (
+            Activity::Thinking,
+            after_steps(blocks).unwrap_or_else(|| "Thinking about the result".into()),
+        ),
         None => (Activity::Waiting, "Waiting…".into()),
     })
+}
+
+/// One agent at work: its task, then the step it is on ("Map the chat
+/// pipeline · Reading backend.rs"); its task alone between its steps;
+/// "Running an agent" when it has no task to name.
+fn agent_line(task: Option<&str>, steps: &[crate::state::AgentStep]) -> String {
+    let task = task.map(|t| clip_words(t.trim())).filter(|t| !t.is_empty());
+    let now = steps.iter().rev().find(|s| s.ended.is_none()).map(|s| {
+        let what = s.what.trim();
+        let file = what.rsplit(['/', '\\']).next().unwrap_or(what);
+        match s.kind {
+            ToolKind::Read => format!("Reading {file}"),
+            ToolKind::Edit => format!("Editing {file}"),
+            ToolKind::Write => format!("Writing {file}"),
+            ToolKind::Bash if s.described => clip_words(what),
+            ToolKind::Bash => format!("Running {}", clip_words(what)),
+            ToolKind::Search => format!("Searching for {}", clip_words(what)),
+            ToolKind::WebSearch => format!("Searching the web for {}", clip_words(what)),
+            ToolKind::Web => "Fetching a page".to_string(),
+            ToolKind::Other => clip_words(what),
+        }
+    });
+    match (task, now) {
+        (Some(task), Some(now)) => format!("{task} · {now}"),
+        (Some(task), None) => task,
+        (None, Some(now)) => format!("Agent · {now}"),
+        (None, None) => "Running an agent".into(),
+    }
+}
+
+/// Several agents at once: "Running 3 agents", then, as they end,
+/// "Running 2 of 3 agents".
+fn agents_line(running: usize, started: usize) -> String {
+    if started > running {
+        format!("Running {running} of {started} agents")
+    } else {
+        format!("Running {running} agents")
+    }
+}
+
+/// Between two steps: what the model goes over, named after the step that
+/// just ended ("Going over chat_view.rs and markdown.rs", "Looking at what
+/// cargo test printed"). Calls of one kind in a row count together. None
+/// when the last block is no finished call.
+fn after_steps(blocks: &[Block]) -> Option<String> {
+    let name = |s: &str| -> String {
+        let base = s.rsplit(['/', '\\']).next().unwrap_or(s);
+        if base.chars().count() > 40 {
+            format!("{}…", base.chars().take(39).collect::<String>())
+        } else {
+            base.to_string()
+        }
+    };
+    match blocks.last()? {
+        Block::Permission { .. } => Some("Carrying on with your answer".into()),
+        Block::Tool(last) if last.status != ToolStatus::Running => {
+            // The run of finished calls of this kind at the end.
+            let run: Vec<&crate::state::ToolCall> = blocks
+                .iter()
+                .rev()
+                .map_while(|b| match b {
+                    Block::Tool(t) if t.kind == last.kind && t.status != ToolStatus::Running => Some(t),
+                    _ => None,
+                })
+                .collect();
+            let files = |verb: &str, rest: &str| -> String {
+                let mut names: Vec<String> = vec![];
+                for t in run.iter().rev() {
+                    let n = name(&t.target);
+                    if !names.contains(&n) {
+                        names.push(n);
+                    }
+                }
+                match names.as_slice() {
+                    [one] => format!("{verb} {one}{rest}"),
+                    [a, b] => format!("{verb} {a} and {b}{rest}"),
+                    _ => format!("{verb} the {} files{rest}", names.len()),
+                }
+            };
+            // A command by itself (`cargo test`), not its description.
+            let what = |t: &crate::state::ToolCall| t.target.to_string();
+            Some(match last.status {
+                ToolStatus::Failed => format!(
+                    "Looking into why {} failed",
+                    match last.kind {
+                        ToolKind::Bash => clip_words(&what(last)),
+                        ToolKind::Read => format!("reading {}", name(&last.target)),
+                        ToolKind::Edit | ToolKind::Write => format!("the change to {}", name(&last.target)),
+                        ToolKind::Search => "the search".into(),
+                        ToolKind::WebSearch => "the web search".into(),
+                        ToolKind::Web => "fetching the page".into(),
+                        ToolKind::Other if crate::state::is_agent_tool(&last.target) => "the agent".into(),
+                        ToolKind::Other => tool_name(&last.target),
+                    }
+                ),
+                ToolStatus::Declined => "Finding another way, since you said no".into(),
+                ToolStatus::Interrupted => "Picking up after the stop".into(),
+                _ => match last.kind {
+                    ToolKind::Read => files("Going over", ""),
+                    ToolKind::Edit | ToolKind::Write => files("Checking the change to", ""),
+                    ToolKind::Bash if run.len() > 1 => {
+                        format!("Looking at what the {} commands printed", run.len())
+                    }
+                    ToolKind::Bash => format!("Looking at what {} printed", clip_words(&what(last))),
+                    ToolKind::Search => format!("Going over the matches for {}", clip_words(&last.target)),
+                    ToolKind::WebSearch => {
+                        format!("Going over the results for {}", clip_words(&last.target))
+                    }
+                    ToolKind::Web => "Reading the page it fetched".into(),
+                    // As Claude Code's "Done", then what comes of it.
+                    ToolKind::Other if crate::state::is_agent_tool(&last.target) => {
+                        match (run.len(), last.note.as_deref().filter(|n| !n.trim().is_empty())) {
+                            (1, Some(task)) => format!("Going over what {} found", lower_first(&clip_words(task))),
+                            (1, None) => "Going over what the agent found".into(),
+                            (n, _) => format!("Going over what the {n} agents found"),
+                        }
+                    }
+                    ToolKind::Other => format!("Looking at what {} returned", tool_name(&last.target)),
+                },
+            })
+        }
+        _ => None,
+    }
+}
+
+/// "Map the chat pipeline" as it reads mid-sentence: "map the chat
+/// pipeline". A word in capitals (API, README) stays as it is.
+fn lower_first(s: &str) -> String {
+    let first = s.split_whitespace().next().unwrap_or_default();
+    if first.chars().skip(1).any(char::is_uppercase) {
+        return s.to_string();
+    }
+    let mut c = s.chars();
+    c.next().map_or_else(String::new, |f| f.to_lowercase().collect::<String>() + c.as_str())
+}
+
+/// A command or query cut to fit the working line, at a word.
+fn clip_words(s: &str) -> String {
+    let s = s.lines().next().unwrap_or_default().trim();
+    if s.chars().count() <= 36 {
+        return s.to_string();
+    }
+    let cut: String = s.chars().take(35).collect();
+    let cut = cut.rsplit_once(' ').map_or(cut.as_str(), |(a, _)| a).to_string();
+    format!("{cut}…")
 }
 
 /// What the reply waits on you for, as the waiting line says it:
@@ -1268,7 +1421,7 @@ fn working_line(
         .min_h(px(24.))
         .mt(px(4.))
         .text_size(t.text.body_sm)
-        // The strike mark in ember, as everywhere work is going on; the
+        // The mark in blue, as everywhere work is going on; the
         // words say what kind of step it is. In the lead gutter, so it
         // stands in the column of the calls above it.
         .child(
@@ -1343,6 +1496,168 @@ mod tests {
     fn token_counts_read_short() {
         assert_eq!(super::tokens(840), "840");
         assert_eq!(super::tokens(11_540), "11.5k");
+    }
+
+    #[test]
+    fn between_steps_it_names_what_just_ended() {
+        use crate::state::{Block, ToolStatus};
+        let call = |name: &str, input: serde_json::Value, status: ToolStatus| {
+            let mut t = crate::backend::tool_call(name, &input);
+            t.status = status;
+            Block::Tool(t)
+        };
+        let read = |p: &str| call("Read", serde_json::json!({"file_path": p}), ToolStatus::Done);
+        let after = |b: &[Block]| super::after_steps(b).unwrap();
+        assert_eq!(
+            after(&[read("/a/src/ui/chat_view.rs"), read("C:\\a\\markdown.rs")]),
+            "Going over chat_view.rs and markdown.rs"
+        );
+        assert_eq!(
+            after(&[read("/a/x.rs"), read("/a/y.rs"), read("/a/z.rs")]),
+            "Going over the 3 files"
+        );
+        let bash = |c: &str, s| call("Bash", serde_json::json!({"command": c}), s);
+        assert_eq!(
+            after(&[bash("cargo test", ToolStatus::Done)]),
+            "Looking at what cargo test printed"
+        );
+        assert_eq!(
+            after(&[bash("cargo bench", ToolStatus::Failed)]),
+            "Looking into why cargo bench failed"
+        );
+        assert_eq!(
+            after(&[call("Edit", serde_json::json!({"file_path": "/a/theme.rs"}), ToolStatus::Done)]),
+            "Checking the change to theme.rs"
+        );
+        // Only finished calls: a running one says itself.
+        assert!(super::after_steps(&[Block::Text("hi".into())]).is_none());
+    }
+
+    #[test]
+    fn an_agent_reads_as_its_task_and_its_step() {
+        use crate::state::{AgentStep, ToolKind, ToolStatus};
+        let step = |kind, what: &str, described, running: bool| AgentStep {
+            id: "s".into(),
+            kind,
+            what: what.into(),
+            described,
+            detail: what.into(),
+            output: String::new(),
+            started: std::time::Instant::now(),
+            ended: (!running).then(std::time::Instant::now),
+            status: if running { ToolStatus::Running } else { ToolStatus::Done },
+            open: false,
+        };
+        let line = |task, steps: &[AgentStep]| super::agent_line(task, steps);
+        let task = Some("Map the chat pipeline");
+        assert_eq!(line(task, &[]), "Map the chat pipeline");
+        assert_eq!(
+            line(task, &[step(ToolKind::Read, "/a/src/backend.rs", false, true)]),
+            "Map the chat pipeline · Reading backend.rs"
+        );
+        // Between its steps: the task alone, not a finished step.
+        assert_eq!(
+            line(task, &[step(ToolKind::Read, "/a/x.rs", false, false)]),
+            "Map the chat pipeline"
+        );
+        assert_eq!(
+            line(task, &[step(ToolKind::Bash, "Run the test suite", true, true)]),
+            "Map the chat pipeline · Run the test suite"
+        );
+        assert_eq!(
+            line(task, &[step(ToolKind::Bash, "cargo test", false, true)]),
+            "Map the chat pipeline · Running cargo test"
+        );
+        assert_eq!(
+            line(task, &[step(ToolKind::Search, "fn layout", false, true)]),
+            "Map the chat pipeline · Searching for fn layout"
+        );
+        assert_eq!(
+            line(None, &[step(ToolKind::Edit, "C:\\a\\theme.rs", false, true)]),
+            "Agent · Editing theme.rs"
+        );
+        assert_eq!(line(None, &[]), "Running an agent");
+        assert_eq!(line(Some("  "), &[]), "Running an agent");
+        // Several at once, as Claude Code counts them.
+        assert_eq!(super::agents_line(3, 3), "Running 3 agents");
+        assert_eq!(super::agents_line(2, 3), "Running 2 of 3 agents");
+    }
+
+    #[test]
+    fn every_finished_step_has_its_words() {
+        use crate::state::{Block, ToolStatus};
+        use serde_json::json;
+        let call = |name: &str, input: serde_json::Value, status: ToolStatus| {
+            let mut t = crate::backend::tool_call(name, &input);
+            t.status = status;
+            Block::Tool(t)
+        };
+        let done = |name: &str, input| call(name, input, ToolStatus::Done);
+        let after = |b: &[Block]| super::after_steps(b).unwrap();
+        assert_eq!(
+            after(&[done("Grep", json!({"pattern": "fn layout"}))]),
+            "Going over the matches for fn layout"
+        );
+        assert_eq!(
+            after(&[done("WebSearch", json!({"query": "gpui list"}))]),
+            "Going over the results for gpui list"
+        );
+        assert_eq!(
+            after(&[done("WebFetch", json!({"url": "https://zed.dev/blog"}))]),
+            "Reading the page it fetched"
+        );
+        assert_eq!(
+            after(&[done("Write", json!({"file_path": "/a/new.rs"}))]),
+            "Checking the change to new.rs"
+        );
+        assert_eq!(
+            after(&[done("Bash", json!({"command": "a"})), done("Bash", json!({"command": "b"}))]),
+            "Looking at what the 2 commands printed"
+        );
+        assert_eq!(
+            after(&[done("mcp__github__create_issue", json!({}))]),
+            "Looking at what create issue (github) returned"
+        );
+        let agent = |task: &str| done("Task", json!({"description": task, "prompt": "x"}));
+        assert_eq!(
+            after(&[agent("Map the chat pipeline")]),
+            "Going over what map the chat pipeline found"
+        );
+        assert_eq!(
+            after(&[agent("README check")]),
+            "Going over what README check found"
+        );
+        assert_eq!(
+            after(&[agent("One"), agent("Two"), agent("Three")]),
+            "Going over what the 3 agents found"
+        );
+        assert_eq!(
+            after(&[call("Bash", json!({"command": "rm -rf build"}), ToolStatus::Declined)]),
+            "Finding another way, since you said no"
+        );
+        assert_eq!(
+            after(&[call("Bash", json!({"command": "sleep 99"}), ToolStatus::Interrupted)]),
+            "Picking up after the stop"
+        );
+        assert_eq!(
+            after(&[call("Read", json!({"file_path": "/a/gone.rs"}), ToolStatus::Failed)]),
+            "Looking into why reading gone.rs failed"
+        );
+        // Long commands are cut at a word.
+        let long = super::after_steps(&[done(
+            "Bash",
+            json!({"command": "cargo test --workspace --all-features -- --nocapture"}),
+        )])
+        .unwrap();
+        assert!(long.ends_with("… printed"), "{long}");
+        // The last read follows an edit: only the reads count.
+        assert_eq!(
+            after(&[
+                done("Edit", json!({"file_path": "/a/x.rs"})),
+                done("Read", json!({"file_path": "/a/y.rs"})),
+            ]),
+            "Going over y.rs"
+        );
     }
 
     #[test]

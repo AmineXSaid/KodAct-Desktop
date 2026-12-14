@@ -300,7 +300,7 @@ pub fn render(
                 .text_color(if stalled || interrupted {
                     t.extra.warning
                 } else if running {
-                    t.extra.live
+                    t.extra.working
                 } else if failed {
                     t.extra.danger
                 } else {

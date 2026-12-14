@@ -492,8 +492,8 @@ pub fn render(
         t.extra.warning
     } else {
         match status {
-            // Work going on is ember, as everywhere work runs.
-            ToolStatus::Running => t.extra.ember,
+            // Work going on is blue, as everywhere work runs.
+            ToolStatus::Running => t.extra.working,
             ToolStatus::Failed => t.extra.danger,
             ToolStatus::Interrupted => t.extra.warning,
             ToolStatus::Declined => t.colors.text_subtle,

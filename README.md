@@ -79,7 +79,7 @@ table in step.
 | Ctrl/⌘ B | Show or hide the sidebar |
 | Ctrl/⌘ Q | Quit |
 | Ctrl/⌘ N | New chat |
-| F2 | Rename this chat |
+| F2 | Rename this chat (in a sheet: edit the picked cell) |
 | Ctrl/⌘ Shift P | Projects |
 | Ctrl/⌘ Shift B | Board: every chat at work |
 | Ctrl/⌘ Shift R | Rules and memory |
@@ -108,6 +108,9 @@ table in step.
 | Ctrl/⌘ 0 | Open file: fit to the panel's width |
 | Ctrl/⌘ Alt T | Open file: thumbnails |
 | Ctrl/⌘ G | Open file: go to a page |
+| Ctrl/⌘ Home | Open sheet: go to its first cell |
+| Ctrl/⌘ Shift Home | Open sheet: select to its first cell |
+| Ctrl/⌘ Shift End | Open sheet: select to its last cell in use |
 | Ctrl/⌘ \ | Side panel beside or below the chat |
 | Ctrl/⌘ F | Find in the conversation |
 | Ctrl/⌘ Shift F | Find in the file beside the chat (else search the chats) |
@@ -117,7 +120,7 @@ table in step.
 | Alt → | Forward again |
 | Ctrl/⌘ [ | Back (also Alt+Left) |
 | Ctrl/⌘ ] | Forward (also Alt+Right) |
-| Ctrl/⌘ End | Jump to the latest message |
+| Ctrl/⌘ End | Jump to the latest message (in a sheet: its last cell in use) |
 | Ctrl/⌘ Shift C | Copy the last reply |
 | Ctrl/⌘ / | Choose a model |
 | Shift Tab | Next permission mode |
