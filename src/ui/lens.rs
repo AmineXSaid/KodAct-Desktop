@@ -71,8 +71,21 @@ fn row_width(tabs: usize, open_w: f32, closed_w: f32) -> f32 {
     open_w + (tabs - 1) as f32 * closed_w + (tabs as f32 + 1.) * GAP
 }
 
+fn lens_nav_target(i: usize, len: usize, key: &str) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    match key {
+        "left" => Some(if i == 0 { len - 1 } else { i - 1 }),
+        "right" => Some((i + 1) % len),
+        "home" => Some(0),
+        "end" => Some(len - 1),
+        _ => None,
+    }
+}
+
 impl RenderOnce for Lens {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
         let open = self.open;
         let compact = self.compact;
@@ -119,17 +132,38 @@ impl RenderOnce for Lens {
             move |d, k| d.left(px(x0 + (x1 - x0) * k)),
         );
         let hover = t.colors.hover;
+        let metas: Vec<(PanelTab, gpui::FocusHandle)> = self
+            .items
+            .iter()
+            .map(|item| {
+                let id = ElementId::Name(format!("lens-{:?}", item.which).into());
+                let focus = window
+                    .use_keyed_state(id, cx, |_, cx| cx.focus_handle())
+                    .read(cx)
+                    .clone();
+                (item.which, focus)
+            })
+            .collect();
         let tabs = self.items.into_iter().enumerate().map(|(i, item)| {
             let on = i == open;
             let id = ElementId::Name(format!("lens-{:?}", item.which).into());
+            let focus = metas[i].1.clone();
+            let nav_metas = metas.clone();
             let (st, key_st, which) = (self.state.clone(), self.state.clone(), item.which);
             let tip: SharedString = if item.key.is_empty() {
                 item.label.into()
             } else {
                 format!("{}   {}", item.label, super::shortcut(item.key)).into()
             };
+            let aria: SharedString = if item.live {
+                format!("{}, working", item.label).into()
+            } else {
+                item.label.into()
+            };
             div()
                 .id(id)
+                .role(gpui::accesskit::Role::Tab)
+                .aria_label(aria)
                 .relative()
                 .flex_none()
                 .h(h)
@@ -140,6 +174,8 @@ impl RenderOnce for Lens {
                 // The keyboard's ring, inset, as every control's; a click
                 // leaves the focus where it was, so no ring stays behind.
                 .map(|d| super::button::reachable(d, &t))
+                // The arrows move between tabs, so each tab keeps its focus.
+                .track_focus(&focus)
                 .cursor_pointer()
                 .map(|d| {
                     if on {
@@ -231,14 +267,21 @@ impl RenderOnce for Lens {
                     })
                 })
                 .on_click(move |_, _, cx| st.update(cx, |s, cx| s.show_panel(which, cx)))
-                .on_key_down(move |ev, _, cx| {
-                    if matches!(ev.keystroke.key.as_str(), "enter" | "space") {
+                .on_key_down(move |ev, window, cx| {
+                    let k = ev.keystroke.key.as_str();
+                    if let Some(next) = lens_nav_target(i, nav_metas.len(), k) {
+                        window.focus(&nav_metas[next].1, cx);
+                        key_st.update(cx, |s, cx| s.show_panel(nav_metas[next].0, cx));
+                        cx.stop_propagation();
+                    } else if matches!(k, "enter" | "space") {
                         key_st.update(cx, |s, cx| s.show_panel(which, cx));
                         cx.stop_propagation();
                     }
                 })
         });
         div()
+            .id("lens-tablist")
+            .role(gpui::accesskit::Role::TabList)
             .relative()
             .h_full()
             .flex()
@@ -295,5 +338,14 @@ mod tests {
                 normal_w + header_chrome
             );
         }
+    }
+
+    #[test]
+    fn lens_arrow_navigation_wraps_and_jumps_ends() {
+        assert_eq!(lens_nav_target(0, 5, "left"), Some(4));
+        assert_eq!(lens_nav_target(4, 5, "right"), Some(0));
+        assert_eq!(lens_nav_target(2, 5, "home"), Some(0));
+        assert_eq!(lens_nav_target(2, 5, "end"), Some(4));
+        assert_eq!(lens_nav_target(0, 0, "right"), None);
     }
 }

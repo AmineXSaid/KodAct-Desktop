@@ -474,6 +474,8 @@ impl Render for ProjectRail {
                 div()
                     .id("instr-rules")
                     .map(|d| super::button::reachable(d, &t))
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label("Open rules and memory files")
                     .flex()
                     .items_center()
                     .gap(t.space.sm)
@@ -515,49 +517,56 @@ impl Render for ProjectRail {
             // tooltip gives it whole.
             let long = action.chars().count() > 16;
             let tip = SharedString::from(action.clone());
-            div()
-                .id(SharedString::from(format!("rail-row-{title}")))
-                .map(|d| super::button::reachable(d, &t))
-                .flex()
-                .items_center()
-                .gap(t.space.md)
-                .h(t.size.row + px(10.))
-                .px(t.space.sm)
-                .rounded(t.radius.button)
-                .cursor_pointer()
-                .when(on, |d| d.bg(hover))
-                .hover(move |st| st.bg(hover))
-                .child(icon(glyph, t.size.icon_sm, t.colors.text_muted))
-                .child(
-                    div()
-                        .flex_none()
-                        .whitespace_nowrap()
-                        .text_color(t.colors.text_strong)
-                        .child(title),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_right()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis_middle()
-                        .text_size(t.text.body_sm)
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(if on {
-                            t.colors.text_muted
-                        } else {
-                            t.colors.text
-                        })
-                        .child(if on { "Close".to_string() } else { action }),
-                )
-                .when(long, |d| {
-                    d.tooltip(move |w, cx| {
-                        gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
+            let aria = SharedString::from(format!(
+                "{title}: {}",
+                if on { "Close" } else { action.as_str() }
+            ));
+            super::button::reachable(
+                div().id(SharedString::from(format!("rail-row-{title}"))),
+                &t,
+            )
+            .role(gpui::accesskit::Role::Button)
+            .aria_label(aria)
+            .flex()
+            .items_center()
+            .gap(t.space.md)
+            .h(t.size.row + px(10.))
+            .px(t.space.sm)
+            .rounded(t.radius.button)
+            .cursor_pointer()
+            .when(on, |d| d.bg(hover))
+            .hover(move |st| st.bg(hover))
+            .child(icon(glyph, t.size.icon_sm, t.colors.text_muted))
+            .child(
+                div()
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .text_color(t.colors.text_strong)
+                    .child(title),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_right()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis_middle()
+                    .text_size(t.text.body_sm)
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(if on {
+                        t.colors.text_muted
+                    } else {
+                        t.colors.text
                     })
+                    .child(if on { "Close".to_string() } else { action }),
+            )
+            .when(long, |d| {
+                d.tooltip(move |w, cx| {
+                    gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
                 })
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle(part, cx)))
+            })
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle(part, cx)))
         };
         let rows = div()
             .flex()
