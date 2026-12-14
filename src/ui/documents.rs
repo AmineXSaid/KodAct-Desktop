@@ -231,15 +231,14 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, scale: f32) -> 
                                 }),
                         ),
                 )
-                .when(count == 0, |d| d.child(empty(t, scale)))
+                .when(count == 0, |d| d.child(empty(t)))
                 .children(list),
         )
         .into_any_element()
 }
 
-/// No files yet: the kinds KodAct makes, what to ask for, and a way to ask.
-fn empty(t: &Theme, scale: f32) -> AnyElement {
-    use crate::office::Kind;
+/// No files yet: a stack of sheets, what to ask for, and a way to ask.
+fn empty(t: &Theme) -> AnyElement {
     div()
         .mt(t.space.lg)
         .flex()
@@ -252,12 +251,7 @@ fn empty(t: &Theme, scale: f32) -> AnyElement {
         .border_1()
         .border_color(t.colors.border)
         .bg(t.colors.surface)
-        .child(
-            div()
-                .flex()
-                .gap(t.space.md)
-                .children([Kind::Docx, Kind::Xlsx, Kind::Pptx, Kind::Pdf].map(|k| super::file_mark::render(k, 28., scale))),
-        )
+        .child(super::art::empty_picture(t, super::art::Art::Documents))
         .child(
             div()
                 .flex()

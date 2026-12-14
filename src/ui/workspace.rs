@@ -3310,12 +3310,13 @@ fn welcome_hero(
             )),
         );
 
-    // The dot: it drops in, then breathes a soft ring of its own colour.
+    // The dot: a small lit sphere (`art.rs`), the opening's own; it drops
+    // in, then breathes a soft ring of its own colour.
     let light = div()
         .flex_none()
         .size(px(dot))
         .rounded_full()
-        .bg(accent);
+        .child(super::art::Art::Sphere.image(t).size_full());
     let light = if reduced {
         light.into_any_element()
     } else {
