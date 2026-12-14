@@ -1,13 +1,11 @@
 //! The composer's Worktree chip, beside the project's (`worktree.rs`).
 //!
-//! - Before a chat's first message, in a git project: a toggle (a branch
-//!   icon while off, "Worktree" in words while on). On, the chat
-//!   gets its own worktree and branch as it starts, so it never edits the
-//!   files another chat is working on. Each project remembers the setting.
-//! - In a chat that has one: the branch's name; a click opens its folder.
-//!   Removing it is in the chat's menu and the command palette.
+//! In a chat that has its own worktree: the branch's name; a click opens its
+//! folder. Removing it is in the chat's menu and the command palette.
+//! Before a chat starts, whether it gets one is set in the setup chip's
+//! menu (`setup_chip.rs`); each project remembers the setting.
 
-use gpui::{accesskit, div, prelude::*, Entity, IntoElement, SharedString};
+use gpui::{div, prelude::*, Entity, IntoElement, SharedString};
 
 use super::icon;
 use crate::state::AppState;
@@ -59,37 +57,6 @@ pub fn chip(
                 .into_any_element(),
         );
     }
-    if !s.can_worktree(s.current_project) {
-        return None;
-    }
-    let on = s.worktree_next();
-    // Off, a quiet icon (the row is full); on, it says so in words.
-    let fg = if on { t.colors.primary } else { t.colors.text_muted };
-    Some(
-        super::button::selector(t, "worktree-toggle", false)
-            .flex_none()
-            .role(accesskit::Role::CheckBox)
-            .aria_label(SharedString::from(if on {
-                "Worktree: on"
-            } else {
-                "Worktree: off"
-            }))
-            .when(on, |d| d.bg(t.colors.primary_tint))
-            .child(icon("icons/git-branch.svg", t.size.icon_sm, fg))
-            .when(on && !narrow, |d| {
-                d.child(div().whitespace_nowrap().text_color(fg).child("Worktree"))
-            })
-            .tooltip(move |window, cx| {
-                gpui::component::tooltip::Tooltip::new(if on {
-                    "On: this chat gets its own worktree and branch, so other chats' edits never meet its own"
-                } else {
-                    "Off: this chat works in the project's folder. Turn on to give it its own worktree and branch"
-                })
-                .build(window, cx)
-            })
-            .on_click(move |_, _, cx| {
-                state.update(cx, |s, cx| s.toggle_worktree_next(cx));
-            })
-            .into_any_element(),
-    )
+    // Before it starts, the switch is in the setup chip's menu.
+    None
 }

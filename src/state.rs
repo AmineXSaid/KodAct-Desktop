@@ -5278,7 +5278,8 @@ impl AppState {
         } else {
             let from = self.mode;
             self.mode = mode;
-            self.modes_open = false;
+            // The setup menu stays open: reasoning and the worktree are set
+            // in it too.
             self.bypass_warning = false;
             self.keep_mode();
             if let Some(chat) = self.current {
