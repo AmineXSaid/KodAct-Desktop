@@ -134,6 +134,9 @@ pub struct SavedAttachment {
     /// A pasted text's words: it has no file to read them back from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// Lines picked in a file (first, last), for a code selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<(usize, usize)>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -443,6 +446,7 @@ fn save_messages(chat: &Chat, project: &Path) -> SavedChat {
                             text: (a.kind == crate::attach::Kind::Pasted)
                                 .then(|| a.text.as_deref().map(str::to_string))
                                 .flatten(),
+                            lines: a.lines,
                         })
                         .collect(),
                     turn: turn.as_ref().map(|t| t.to_string()),
@@ -626,6 +630,7 @@ pub fn messages_of(saved: &SavedChat) -> Vec<Message> {
                             size: a.size,
                             bytes,
                             text: a.text.as_deref().map(std::sync::Arc::from),
+                            lines: a.lines,
                             saved_at: a.saved_at.clone(),
                             extracted: a.opened_to.clone().map(|to| {
                                 std::sync::Arc::new(crate::stage::Extracted {
@@ -857,6 +862,28 @@ mod tests {
             .find(|a| a.kind == crate::attach::Kind::Pasted)
             .unwrap();
         assert_eq!(p.text.as_deref(), Some("line one\nline two"));
+    }
+
+    #[test]
+    fn a_code_selection_keeps_its_lines_through_the_transcript() {
+        let mut c = sample();
+        if let Some(Message::User { attachments, .. }) = c.messages.get_mut(0) {
+            attachments.push(
+                crate::attach::code_selection("src/main.rs", (3, 5), "a\nb\nc", 4).for_history(),
+            );
+        }
+        let saved = save_form(&c, Path::new("/work/app"));
+        let back: SavedChat =
+            serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        let m = messages_of(&back);
+        let Message::User { attachments, .. } = &m[0] else {
+            panic!()
+        };
+        let p = attachments.iter().find(|a| a.lines.is_some()).unwrap();
+        assert_eq!(
+            (p.lines, p.badge(), p.text.as_deref()),
+            (Some((3, 5)), "Code", Some("a\nb\nc"))
+        );
     }
 
     #[test]
