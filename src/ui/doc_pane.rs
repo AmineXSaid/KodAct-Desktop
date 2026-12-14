@@ -286,11 +286,8 @@ pub fn render(
             .and_then(|b| super::image_view::info(&file.name, b))
             .map(|i| super::image_view::describe(&i))
             .unwrap_or_default(),
-        Some((n, slides)) if paged => format!(
-            "{} {} of {n}",
-            if slides { "Slide" } else { "Page" },
-            super::page_field::label(top, n)
-        ),
+        // Pages: the toolbar's page picker ("3 / 10") says where you are;
+        // the footer doesn't say it again.
         _ => String::new(),
     };
     let zoom_text = match (fit.zoom, sheets_read.is_some()) {
@@ -1184,25 +1181,33 @@ pub fn render(
                                 .flex_1()
                                 .min_h_0()
                                 .flex()
-                                .relative()
-                                .children(fit.thumbs.then(|| thumb_rail(d, &fit, state.clone(), t)))
-                                .child(pages_view(
-                                    body.bg(t.extra.inset),
-                                    d,
-                                    &fit,
-                                    page_pick,
-                                    state.clone(),
-                                    t,
-                                ))
-                                // Over the slides, so it paints on top.
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_h_0()
+                                        .flex()
+                                        .relative()
+                                        .children(fit.thumbs.then(|| thumb_rail(d, &fit, state.clone(), t)))
+                                        .child(pages_view(
+                                            body.bg(t.extra.inset),
+                                            d,
+                                            &fit,
+                                            page_pick,
+                                            state.clone(),
+                                            t,
+                                        ))
+                                        // The last version's pages, while the new one draws.
+                                        .children(d.drawing.then(|| updating_chip(t))),
+                                )
+                                // Under the slides, in a strip of its own: it
+                                // never covers what is on a slide.
                                 .children(
                                     fit.deck
                                         .as_ref()
                                         .filter(|_| d.slides)
                                         .map(|deck| shape_bar(deck, &state, t)),
-                                )
-                                // The last version's pages, while the new one draws.
-                                .children(d.drawing.then(|| updating_chip(t))),
+                                ),
                             footer(),
                             fit.width,
                             t,
@@ -1770,7 +1775,7 @@ fn pages_view(
                         .gap(t.space.sm)
                         .text_size(t.text.caption)
                         .text_color(t.colors.text_muted)
-                        .child(format!("{noun} {} of {}", i + 1, d.total.max(shown)))
+                        .child(format!("{noun} {}", i + 1))
                         .child(
                             div()
                                 .id(SharedString::from(format!("page-comment-{i}")))
@@ -1967,10 +1972,6 @@ fn shape_bar(deck: &DeckView, state: &Entity<AppState>, t: &Theme) -> AnyElement
         .gap(px(2.))
         .p(px(4.))
         .rounded(t.radius.pill)
-        .bg(t.colors.surface)
-        .border_1()
-        .border_color(t.colors.border)
-        .shadow(t.elevation_popover())
         .child(tool_button("shape-rect", "icons/square.svg", "Add a rectangle").on_click(edit(ShapeOp::Add(New::Rectangle))))
         .child(tool_button("shape-ellipse", "icons/circle.svg", "Add an ellipse").on_click(edit(ShapeOp::Add(New::Ellipse))))
         .child(tool_button("shape-text", "icons/type.svg", "Add a text box").on_click(edit(ShapeOp::Add(New::TextBox))));
@@ -2065,15 +2066,28 @@ fn shape_bar(deck: &DeckView, state: &Entity<AppState>, t: &Theme) -> AnyElement
             t,
         )
     });
+    // A strip under the slides; the fill menu opens upward over them, as a
+    // menu does, and closes once a colour is picked.
     div()
-        .absolute()
-        .bottom(t.space.lg)
-        .left_0()
-        .right_0()
+        .flex_none()
+        .relative()
         .flex()
-        .flex_col()
-        .items_center()
-        .children(menu)
+        .justify_center()
+        .py(t.space.xs)
+        .border_t_1()
+        .border_color(t.colors.border)
+        .bg(t.colors.surface)
+        .children(menu.map(|m| {
+            div()
+                .absolute()
+                .bottom_full()
+                .left_0()
+                .right_0()
+                .pb(t.space.xs)
+                .flex()
+                .justify_center()
+                .child(m)
+        }))
         .child(bar)
         .into_any_element()
 }
