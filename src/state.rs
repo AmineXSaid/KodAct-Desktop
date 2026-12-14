@@ -2183,6 +2183,8 @@ pub enum Confirm {
         force: bool,
         body: String,
     },
+    /// Ask KodAct to commit, push and open a pull request?
+    CreatePr { chat: usize },
 }
 
 /// A command `/` offers, and the group it is listed under.
@@ -9681,25 +9683,12 @@ fix everything under 8, render it again to check, then tell me the scores before
         }
     }
 
-    /// Open or close the side panel: it opens on the Session tab (the Lens's
-    /// first) when a chat is showing, else on the plan.
-    pub fn toggle_panel(&mut self, cx: &mut Context<Self>) {
-        if self.doc.is_some() || self.panel.is_some() {
-            self.doc = None;
-            self.panel = None;
-            self.panel_full = false;
-            cx.notify();
-        } else {
-            let tab = if self.current.is_some() {
-                PanelTab::Session
-            } else {
-                PanelTab::Plan
-            };
-            self.show_panel(tab, cx);
-        }
-    }
-
     pub fn close_panel(&mut self, cx: &mut Context<Self>) {
+        self.doc_live = None;
+        self.doc_finding = false;
+        self.sheet_edits.clear();
+        self.sheet_extra_rows.clear();
+        self.sheet_extra_cols.clear();
         self.doc = None;
         self.panel = None;
         self.panel_full = false;

@@ -94,6 +94,9 @@ pub struct BrowserView {
     library_filter: Entity<InputState>,
     /// The Hand's last place, while it drags the page.
     hand_at: Option<gpui::Point<Pixels>>,
+    /// Input field for JS `prompt()` dialogs, and key identifying the prompt it was seeded for.
+    dialog_input: Entity<InputState>,
+    dialog_for: Option<String>,
     _subs: Vec<Subscription>,
 }
 
@@ -148,6 +151,7 @@ impl BrowserView {
         let mark_input = cx.new(|cx| InputState::new(window, cx).placeholder("Type, then Enter"));
         let library_filter =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search the design systems"));
+        let dialog_input = cx.new(|cx| InputState::new(window, cx).placeholder("Enter a response"));
         let mut subs = subs;
         subs.push(cx.subscribe(&library_filter, |_, _, ev: &InputEvent, cx| {
             if let InputEvent::Change = ev {
@@ -160,6 +164,31 @@ impl BrowserView {
             |this, _, ev: &InputEvent, window, cx| {
                 if let InputEvent::PressEnter { .. } = ev {
                     this.place_words(window, cx);
+                }
+            },
+        ));
+        subs.push(cx.subscribe_in(
+            &dialog_input,
+            window,
+            |this, input, ev: &InputEvent, _, cx| {
+                if let InputEvent::PressEnter { .. } = ev {
+                    if this
+                        .state
+                        .read(cx)
+                        .web_page
+                        .dialog
+                        .as_ref()
+                        .is_some_and(|d| d.kind == "prompt")
+                    {
+                        let text = input.read(cx).value().to_string();
+                        this.send(
+                            Cmd::Dialog {
+                                accept: true,
+                                text: Some(text),
+                            },
+                            cx,
+                        );
+                    }
                 }
             },
         ));
@@ -185,6 +214,8 @@ impl BrowserView {
             mark_input,
             library_filter,
             hand_at: None,
+            dialog_input,
+            dialog_for: None,
             _subs: subs,
         }
     }
@@ -483,7 +514,20 @@ impl Render for BrowserView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme().clone();
         let dialog = self.state.read(cx).web_page.dialog.clone();
-        let dialog = dialog.map(|d| dialog_card(&d, &t, cx));
+        if let Some(d) = dialog.as_ref().filter(|d| d.kind == "prompt") {
+            let key = format!("{}:{}", d.message, d.default);
+            if self.dialog_for.as_deref() != Some(key.as_str()) {
+                self.dialog_for = Some(key);
+                let default = d.default.clone();
+                self.dialog_input
+                    .update(cx, |i, cx| i.set_value(default, window, cx));
+                let handle = self.dialog_input.read(cx).focus_handle(cx);
+                window.focus(&handle, cx);
+            }
+        } else {
+            self.dialog_for = None;
+        }
+        let dialog = dialog.map(|d| dialog_card(&d, &self.dialog_input, &t, cx));
         let s = self.state.read(cx);
         let page = &s.web_page;
         let running = s.web.is_some();
@@ -1292,99 +1336,107 @@ impl Render for BrowserView {
             }))
             // The page's dialog (alert, confirm, prompt), answered here.
             .children(dialog)
-            // KodAct writing a page: which, and whether the panel follows it.
-            .children(design.clone().map(|(name, writing)| {
-                let following = following && writing;
-                let state = self.state.clone();
-                // Opaque, as it floats over the page, and its clicks are its
-                // own, not the page's under it.
-                crate::theme::popover(&t)
-                    .occlude()
-                    .absolute()
-                    .bottom(t.space.md)
-                    .left(t.space.md)
-                    .max_w(relative(0.9))
-                    .flex()
-                    .items_center()
-                    .gap(t.space.sm)
-                    .pl(t.space.md)
-                    .pr(t.space.xs)
-                    .py(t.space.xs)
-                    .text_size(t.text.caption)
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.colors.text)
-                    .child(if !writing {
-                        icon("icons/circle-check.svg", t.size.icon_xs, t.colors.primary).into_any_element()
-                    } else if following {
-                        icon("icons/loader-circle.svg", t.size.icon_xs, t.colors.primary)
-                            .with_animation(
-                                "web-design",
-                                Animation::new(Duration::from_millis(t.motion.spin_ms)).repeat(),
-                                |svg, d| svg.with_transformation(Transformation::rotate(percentage(d))),
-                            )
-                            .into_any_element()
-                    } else {
-                        icon("icons/pencil-ruler.svg", t.size.icon_xs, t.colors.primary).into_any_element()
-                    })
-                    .child(
-                        div()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(if writing {
-                                format!("KodAct is designing {name}")
-                            } else {
-                                format!("{name} is ready")
-                            }),
-                    )
-                    .child(
-                        // Show leads somewhere, so it is the stronger of the two.
-                        if following {
-                            crate::theme::text_button(&t, "Stop following")
-                        } else {
-                            crate::theme::ghost_button(&t, "Show")
-                        }
-                        .id("web-design-follow")
-                        .role(gpui::accesskit::Role::Button)
-                        .aria_label(if following { "Stop following" } else { "Show" })
-                        .map(|d| crate::ui::button::reachable(d, &t))
-                            .flex_none()
-                            .on_click(move |_, _, cx| {
-                                state.update(cx, |s, cx| s.design_set_follow(!following, cx))
-                            }),
-                    )
-            }))
-            // KodAct at the wheel: a badge over the page.
-            // It rises into place when KodAct takes the wheel.
-            .when_some(agent_f, |d, (_, leaving)| {
-                d.child(super::motion::float(
-                    crate::theme::popover(&t)
-                        .occlude()
+            // Bottom-left viewport status badges, stacked so designing + active agent never overlap.
+            .when(design.is_some() || agent_f.is_some(), |d| {
+                d.child(
+                    div()
                         .absolute()
                         .bottom(t.space.md)
                         .left(t.space.md)
+                        .max_w(relative(0.9))
                         .flex()
-                        .items_center()
-                        .gap(t.space.sm)
-                        .px(t.space.md)
-                        .py(t.space.xs)
-                        .text_size(t.text.caption)
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.colors.text)
-                        .child(
-                            icon("icons/loader-circle.svg", t.size.icon_xs, t.colors.primary).with_animation(
-                                "web-agent",
-                                Animation::new(Duration::from_millis(t.motion.spin_ms)).repeat(),
-                                |svg, d| svg.with_transformation(Transformation::rotate(percentage(d))),
-                            ),
-                        )
-                        .child("KodAct is using the browser"),
-                    "web-agent-badge",
-                    6.,
-                    leaving,
-                    &t,
-                ))
+                        .flex_col()
+                        .items_start()
+                        .gap(t.space.xs)
+                        // KodAct writing a page: which, and whether the panel follows it.
+                        .children(design.clone().map(|(name, writing)| {
+                            let following = following && writing;
+                            let state = self.state.clone();
+                            // Opaque, as it floats over the page, and its clicks are its
+                            // own, not the page's under it.
+                            crate::theme::popover(&t)
+                                .occlude()
+                                .max_w_full()
+                                .flex()
+                                .items_center()
+                                .gap(t.space.sm)
+                                .pl(t.space.md)
+                                .pr(t.space.xs)
+                                .py(t.space.xs)
+                                .text_size(t.text.caption)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(t.colors.text)
+                                .child(if !writing {
+                                    icon("icons/circle-check.svg", t.size.icon_xs, t.colors.primary).into_any_element()
+                                } else if following {
+                                    icon("icons/loader-circle.svg", t.size.icon_xs, t.colors.primary)
+                                        .with_animation(
+                                            "web-design",
+                                            Animation::new(Duration::from_millis(t.motion.spin_ms)).repeat(),
+                                            |svg, d| svg.with_transformation(Transformation::rotate(percentage(d))),
+                                        )
+                                        .into_any_element()
+                                } else {
+                                    icon("icons/pencil-ruler.svg", t.size.icon_xs, t.colors.primary).into_any_element()
+                                })
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_ellipsis()
+                                        .child(if writing {
+                                            format!("KodAct is designing {name}")
+                                        } else {
+                                            format!("{name} is ready")
+                                        }),
+                                )
+                                .child(
+                                    // Show leads somewhere, so it is the stronger of the two.
+                                    if following {
+                                        crate::theme::text_button(&t, "Stop following")
+                                    } else {
+                                        crate::theme::ghost_button(&t, "Show")
+                                    }
+                                    .id("web-design-follow")
+                                    .role(gpui::accesskit::Role::Button)
+                                    .aria_label(if following { "Stop following" } else { "Show" })
+                                    .map(|d| crate::ui::button::reachable(d, &t))
+                                    .flex_none()
+                                    .on_click(move |_, _, cx| {
+                                        state.update(cx, |s, cx| s.design_set_follow(!following, cx))
+                                    }),
+                                )
+                        }))
+                        // KodAct at the wheel: a badge over the page.
+                        // It rises into place when KodAct takes the wheel.
+                        .when_some(agent_f, |d, (_, leaving)| {
+                            d.child(super::motion::float(
+                                crate::theme::popover(&t)
+                                    .occlude()
+                                    .flex()
+                                    .items_center()
+                                    .gap(t.space.sm)
+                                    .px(t.space.md)
+                                    .py(t.space.xs)
+                                    .text_size(t.text.caption)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(t.colors.text)
+                                    .child(
+                                        icon("icons/loader-circle.svg", t.size.icon_xs, t.colors.primary).with_animation(
+                                            "web-agent",
+                                            Animation::new(Duration::from_millis(t.motion.spin_ms)).repeat(),
+                                            |svg, d| svg.with_transformation(Transformation::rotate(percentage(d))),
+                                        ),
+                                    )
+                                    .child("KodAct is using the browser"),
+                                "web-agent-badge",
+                                6.,
+                                leaving,
+                                &t,
+                            ))
+                        }),
+                )
             });
 
         // A page this chat designed has the design bar for its toolbar.
@@ -1702,10 +1754,15 @@ fn present_controls(t: &Theme, cx: &Context<BrowserView>) -> impl IntoElement {
 }
 
 /// A dialog the page opened, as a card over the page: what it says, and
-/// OK (with Cancel when it asks something). A prompt is answered with its
-/// suggested text.
-fn dialog_card(d: &PageDialog, t: &Theme, cx: &mut Context<BrowserView>) -> impl IntoElement {
+/// OK (with Cancel when it asks something), plus an editable input for `prompt()`.
+fn dialog_card(
+    d: &PageDialog,
+    input: &Entity<InputState>,
+    t: &Theme,
+    cx: &mut Context<BrowserView>,
+) -> impl IntoElement {
     let question = matches!(d.kind.as_str(), "confirm" | "prompt" | "beforeunload");
+    let is_prompt = d.kind == "prompt";
     let heading = match d.kind.as_str() {
         "confirm" => "The page asks",
         "prompt" => "The page asks for an answer",
@@ -1717,7 +1774,6 @@ fn dialog_card(d: &PageDialog, t: &Theme, cx: &mut Context<BrowserView>) -> impl
     } else {
         d.message.clone()
     };
-    let default = (d.kind == "prompt").then(|| d.default.clone());
     div()
         .absolute()
         .top_0()
@@ -1756,12 +1812,23 @@ fn dialog_card(d: &PageDialog, t: &Theme, cx: &mut Context<BrowserView>) -> impl
                         .text_color(t.colors.text)
                         .child(message),
                 )
-                .children(default.clone().filter(|v| !v.is_empty()).map(|v| {
-                    div()
-                        .text_size(t.text.caption)
-                        .text_color(t.colors.text_muted)
-                        .child(format!("OK answers \u{201c}{v}\u{201d}."))
-                }))
+                .when(is_prompt, |d_el| {
+                    d_el.child(
+                        div()
+                            .rounded(t.radius.button)
+                            .border_1()
+                            .border_color(t.colors.border)
+                            .bg(t.extra.inset)
+                            .px(t.space.sm)
+                            .py(px(2.))
+                            .child(
+                                Input::new(input)
+                                    .appearance(false)
+                                    .cleanable(false)
+                                    .text_size(t.text.body_sm),
+                            ),
+                    )
+                })
                 .child(
                     div()
                         .flex()
@@ -1800,10 +1867,12 @@ fn dialog_card(d: &PageDialog, t: &Theme, cx: &mut Context<BrowserView>) -> impl
                             .map(|d| crate::ui::button::reachable(d, t))
                             .on_click(cx.listener(
                                 move |this, _, _, cx| {
+                                    let text = is_prompt
+                                        .then(|| this.dialog_input.read(cx).value().to_string());
                                     this.send(
                                         Cmd::Dialog {
                                             accept: true,
-                                            text: default.clone(),
+                                            text,
                                         },
                                         cx,
                                     )

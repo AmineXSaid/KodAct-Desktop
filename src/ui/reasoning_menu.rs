@@ -49,6 +49,47 @@ fn note(e: Effort) -> &'static str {
     }
 }
 
+/// The thinking budgets offered: the model's default, none, then a few
+/// sizes (tokens).
+pub const BUDGETS: [(Option<u32>, &str); 5] = [
+    (None, "Auto"),
+    (Some(0), "Off"),
+    (Some(4_000), "4K"),
+    (Some(16_000), "16K"),
+    (Some(32_000), "32K"),
+];
+
+/// How long the model may think before it answers: KodAct CLI's
+/// `set_max_thinking_tokens`, for every chat from its next request.
+pub(super) fn thinking(t: &Theme, state: &Entity<AppState>, s: &AppState) -> gpui::AnyElement {
+    let mut seg = super::button::Segmented::new("session-thinking", "Thinking budget");
+    for (tokens, label) in BUDGETS {
+        let st = state.clone();
+        seg = seg.option(label, s.thinking_budget == tokens, move |_, _, cx| {
+            st.update(cx, |s, cx| s.set_thinking_budget(tokens, cx))
+        });
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap(t.space.sm)
+        .child(div().flex().child(seg))
+        .child(
+            div()
+                .text_size(t.text.caption)
+                .text_color(t.colors.text_muted)
+                .child(match s.thinking_budget {
+                    None => "The model thinks as long as it usually does.".to_string(),
+                    Some(0) => "The model answers without thinking first.".to_string(),
+                    Some(n) => format!(
+                        "The model thinks for at most {} tokens a reply.",
+                        n / 1000 * 1000
+                    ),
+                }),
+        )
+        .into_any_element()
+}
+
 /// Reasoning as a section of the composer's setup menu (`setup_chip`): a
 /// "Reasoning · model" header with "Check again", what asking the model
 /// found, and the levels it takes as one row of choices (Auto first).
@@ -158,6 +199,6 @@ pub fn section(t: &Theme, state: &Entity<AppState>, cx: &App) -> gpui::Div {
                 .flex_col()
                 .gap(px(4.))
                 .child(div().text_size(t.text.caption).text_color(t.colors.text_subtle).child("Thinking budget"))
-                .child(super::session_panel::thinking(t, state, s)),
+                .child(thinking(t, state, s)),
         )
 }

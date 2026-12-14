@@ -1369,6 +1369,10 @@ pub struct Sizes {
     pub code_chip_inset: f32,       // 0.0: extra vertical inset fraction on top of rows()
     pub code_chip_icon_shift: Pixels, // 0.5: left shift for file icon inside chip reach
     pub jump_clearance: Pixels,     // 64: bottom clearance above composer for Jump-to-latest
+    pub lens_open: Pixels,          // 136: the side panel's open view pill
+    pub lens_open_narrow: Pixels,   // 104: the open view pill when the panel is tight
+    pub lens_closed: Pixels,        // 30: a closed view tab in the Lens
+    pub lens_h: Pixels,             // 28: the Lens tab row's height
 }
 
 impl Default for Sizes {
@@ -1498,6 +1502,10 @@ impl Default for Sizes {
             code_chip_inset: 0.0,
             code_chip_icon_shift: px(0.5),
             jump_clearance: px(64.),
+            lens_open: px(136.),
+            lens_open_narrow: px(104.),
+            lens_closed: px(30.),
+            lens_h: px(28.),
         }
     }
 }

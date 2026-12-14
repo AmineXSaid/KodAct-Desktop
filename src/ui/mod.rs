@@ -202,6 +202,7 @@ gpui::actions!(
         ToggleSplit,
         ToggleDocFull,
         TogglePanel,
+        ShowSessionView,
         ShowPlanView,
         ShowAgentsView,
         ToggleAgentJumper,
