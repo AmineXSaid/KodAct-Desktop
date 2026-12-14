@@ -89,7 +89,9 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
         "Conversation",
     ),
     ("y", "Allow the waiting permission once", "Conversation"),
+    ("c", "Allow the waiting permission for this chat", "Conversation"),
     ("a", "Always allow what the permission asks", "Conversation"),
+    ("e", "Edit the waiting command before allowing it", "Conversation"),
     ("n", "Deny the waiting permission", "Conversation"),
     (
         "secondary-shift-x",

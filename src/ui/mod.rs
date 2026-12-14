@@ -10,6 +10,7 @@ pub mod agent_strip;
 pub mod agents_editor;
 pub mod agents_view;
 pub mod approvals;
+pub mod ask_card;
 pub mod ask_panel;
 pub mod askpass;
 pub mod attachment_editor;
@@ -245,9 +246,13 @@ gpui::actions!(
         SendReviewComments,
         AllowWaiting,
         AlwaysAllowWaiting,
+        AllowWaitingForChat,
+        EditWaitingCommand,
         DenyWaiting,
         AllowWaitingKey,
         AlwaysAllowWaitingKey,
+        AllowWaitingForChatKey,
+        EditWaitingCommandKey,
         DenyWaitingKey,
         JumpToLatest,
         GoBack,
