@@ -3498,6 +3498,8 @@ impl AppState {
             let home = if in_app.contains(&title) { app } else { scratch };
             let mut chat = Chat::new(id, home, title.into());
             chat.pinned = pinned;
+            // Finished while you were away: it waits, ready for review.
+            chat.unread = title == "Theme tokens refactor";
             chat.updated = updated;
             chat.minutes_ago = (secs / 60) as u32;
             chat.messages = vec![Message::User {

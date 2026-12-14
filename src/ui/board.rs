@@ -16,7 +16,8 @@ fn section(status: ChatStatus) -> &'static str {
         ChatStatus::NeedsYou => "Needs you",
         ChatStatus::Working => "Working",
         ChatStatus::Error => "Stopped on an error",
-        ChatStatus::Unread | ChatStatus::Idle => "Done",
+        ChatStatus::Unread => "Ready for review",
+        ChatStatus::Idle => "Done",
     }
 }
 
@@ -41,7 +42,11 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState) -> AnyElement {
                     .pt(if last.is_some() { t.space.lg } else { t.space.xs })
                     .text_size(t.text.caption)
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.colors.text_muted)
+                    .text_color(match caption {
+                        "Working" => t.extra.working,
+                        "Ready for review" => t.extra.ready,
+                        _ => t.colors.text_muted,
+                    })
                     .child(caption)
                     .child(div().text_color(t.colors.text_subtle).child(format!("{n}"))),
             );

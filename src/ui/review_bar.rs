@@ -37,7 +37,7 @@ pub fn render(t: &Theme, state: &Entity<AppState>, chat: usize, comments: &[&Lin
         .h(px(34.))
         .w_full()
         .px(t.space.md)
-        .bg(t.colors.surface)
+        .bg(t.extra.composer_bg)
         .border_1()
         .border_b_0()
         .border_color(t.extra.composer_edge)

@@ -578,7 +578,7 @@ impl Render for Sidebar {
                                 .gap(px(4.))
                                 .child(super::spinner::working(
                                     12.,
-                                    t.extra.warning,
+                                    t.extra.working,
                                     SharedString::from(format!("group-arc-{gkey}")),
                                 ))
                                 .child(
@@ -1471,12 +1471,14 @@ pub(super) fn second_line(
     };
     match status {
         // The step, and how long the reply has run, counting.
+        // "Working", in its blue, then the step.
         ChatStatus::Working => super::chat_view::step_of(c, s.mode).map(|(_, words)| {
             div()
                 .flex()
                 .items_center()
                 .gap(t.space.xs)
                 .min_w_0()
+                .child(said_as(t, "Working", t.extra.working))
                 .child(line(t.colors.text_muted).child(words))
                 .children(s.turn_started(c.id).map(|since| ticking(t, since, c.id)))
                 .into_any_element()
@@ -1497,6 +1499,9 @@ pub(super) fn second_line(
             _ => None,
         },
         ChatStatus::Unread | ChatStatus::Idle => {
+            // A reply you haven't seen: "Ready for review", in its green.
+            let ready = (status == ChatStatus::Unread)
+                .then(|| said_as(t, "Ready for review", t.extra.ready));
             let blocks: &[Block] = c.messages.iter().rev().find_map(|m| match m {
                 Message::Assistant { blocks } => Some(blocks.as_slice()),
                 _ => None,
@@ -1509,10 +1514,26 @@ pub(super) fn second_line(
                     Block::Text(text) => crate::preview_text::first_line(text, 120),
                     _ => None,
                 })?;
-                return Some(line(t.colors.text_subtle).child(said).into_any_element());
+                return Some(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(t.space.xs)
+                        .min_w_0()
+                        .children(ready)
+                        .child(line(t.colors.text_subtle).child(said))
+                        .into_any_element(),
+                );
             }
             let (adds, dels) = files.iter().fold((0, 0), |(a, d), f| (a + f.adds, d + f.dels));
             Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(t.space.xs)
+                    .min_w_0()
+                    .children(ready)
+                    .child(
                 div()
                     .flex()
                     .gap(t.space.xs)
@@ -1521,7 +1542,8 @@ pub(super) fn second_line(
                     .text_color(t.colors.text_subtle)
                     .child(format!("{} file{}", files.len(), if files.len() == 1 { "" } else { "s" }))
                     .child(div().text_color(t.extra.success).child(format!("+{adds}")))
-                    .child(div().text_color(t.extra.danger).child(format!("\u{2212}{dels}")))
+                    .child(div().text_color(t.extra.danger).child(format!("\u{2212}{dels}"))),
+                    )
                     .into_any_element(),
             )
         }
@@ -1633,10 +1655,10 @@ fn agent_rows(
             let mark: gpui::AnyElement = match call.status {
                 ToolStatus::Running => super::spinner::working(
                     10.,
-                    t.extra.warning,
+                    t.extra.working,
                     SharedString::from(format!("agent-arc-{}-{i}", c.id)),
                 ),
-                ToolStatus::Done => icon("icons/circle-check.svg", t.size.icon_xs, t.extra.success)
+                ToolStatus::Done => icon("icons/circle-check.svg", t.size.icon_xs, t.extra.ready)
                     .into_any_element(),
                 _ => icon("icons/circle-x.svg", t.size.icon_xs, t.colors.text_subtle)
                     .into_any_element(),
@@ -1678,20 +1700,32 @@ fn agent_rows(
         .collect()
 }
 
+/// A chat's state as a word in its colour, then a dot: "Working · ".
+fn said_as(t: &crate::theme::Theme, word: &'static str, color: gpui::Hsla) -> gpui::Div {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(t.space.xs)
+        .text_size(t.text.caption)
+        .child(div().font_weight(gpui::FontWeight::MEDIUM).text_color(color).child(word))
+        .child(div().text_color(t.colors.text_subtle).child("\u{00b7}"))
+}
+
 pub fn status_mark(status: ChatStatus, id: usize, t: &crate::theme::Theme) -> gpui::AnyElement {
     let inner: gpui::AnyElement = match status {
         // A ring that turns while it works; the hand in the accent while it
         // waits on you, the same hand the chat and the notification show.
-        ChatStatus::Working => super::spinner::working(12., t.extra.warning, ("chat-working", id)),
+        ChatStatus::Working => super::spinner::working(12., t.extra.working, ("chat-working", id)),
         ChatStatus::NeedsYou => {
             icon("icons/hand.svg", t.size.icon_sm, t.extra.waits).into_any_element()
         }
         ChatStatus::Error => {
             icon("icons/triangle-alert.svg", t.size.icon_xs, t.extra.danger).into_any_element()
         }
-        // Done while you were away: a green check in a circle.
+        // Done while you were away: a green check, ready for review.
         ChatStatus::Unread => {
-            icon("icons/circle-check.svg", t.size.icon_xs, t.extra.success).into_any_element()
+            icon("icons/circle-check.svg", t.size.icon_xs, t.extra.ready).into_any_element()
         }
         // At rest: nothing. A mark here always means something.
         ChatStatus::Idle => div().into_any_element(),

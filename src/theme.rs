@@ -749,6 +749,11 @@ pub struct ExtraColors {
     // working node. Finished work cools to ink. `live` is the ember.
     pub ember: Hsla,
     pub ember_wash: Hsla,
+    // A chat's state in a list (sidebar, Board), a matched pair: the same
+    // OKLCh lightness and chroma, blue while it works, green once its reply
+    // is ready for you to review.
+    pub working: Hsla,
+    pub ready: Hsla,
     pub white_hot: Hsla,
     // A key cap's border (the mock's `--line2`): a step stronger than a hairline.
     pub key_line: Hsla,
@@ -773,10 +778,12 @@ pub struct ExtraColors {
     // A table's header row: a pale blue by day; a neutral step at night,
     // where a blue band over black read as a bar floating over lines.
     pub table_head: Hsla,
-    // The composer: a white card by day; at night the session's own ground
-    // under a soft edge, so it sits in the chat instead of floating above it.
+    // The composer: a white card by day; at night a step above the cards,
+    // so the screen's one place to write is its clearest surface. Its edge
+    // brightens while you type in it.
     pub composer_bg: Hsla,
     pub composer_edge: Hsla,
+    pub composer_edge_focus: Hsla,
     // A link in a reply: KodAct's burgundy as ink (the interface's own links
     // stay ink, `colors.primary`), with a faint underline of its own hue.
     pub reply_link: Hsla,
@@ -898,6 +905,8 @@ impl ExtraColors {
                 toggle_on: rgb(0xf5f5f5).into(),
                 live: rgb(0xb0b0b0).into(),
                 ember: rgb(0xe9a35c).into(),
+                working: rgb(0x67b0f9).into(),
+                ready: rgb(0x6dc17b).into(),
                 ember_wash: exact(233, 163, 92, 0.10),
                 white_hot: rgb(0xfff7ef).into(),
                 key_line: hsla(0., 0., 1., 0.11),
@@ -911,8 +920,9 @@ impl ExtraColors {
                 code_inline_edge: exact(255, 255, 255, 0.10),
                 wash: 0.09,
                 table_head: rgb(0x1d1d1d).into(),
-                composer_bg: rgb(0x111111).into(),
-                composer_edge: hsla(0., 0., 1., 0.08),
+                composer_bg: rgb(0x171717).into(),
+                composer_edge: hsla(0., 0., 1., 0.12),
+                composer_edge_focus: hsla(0., 0., 1., 0.26),
                 reply_link: rgb(0xf5f5f5).into(),
                 user_bubble: rgb(0x1d1d1d).into(),
                 thought: rgb(0x7cc0f5).into(),
@@ -1011,6 +1021,8 @@ impl ExtraColors {
                 toggle_on: rgb(0x1a1816).into(),
                 live: rgb(0x616161).into(),
                 ember: rgb(0xa85a12).into(),
+                working: rgb(0x1666aa).into(),
+                ready: rgb(0x1d7635).into(),
                 ember_wash: exact(168, 90, 18, 0.09),
                 // By day a blow lands a bright orange (Signal, live: TOKENS.md's
                 // light heat_hot): white would vanish on paper.
@@ -1027,6 +1039,7 @@ impl ExtraColors {
                 table_head: Hsla::from(rgb(0x2a7fc9)).opacity(0.10),
                 composer_bg: rgb(0xffffff).into(),
                 composer_edge: ink(0.12),
+                composer_edge_focus: ink(0.30),
                 reply_link: rgb(0x18181b).into(),
                 user_bubble: rgb(0xececee).into(),
                 thought: rgb(0x2f7cc0).into(),

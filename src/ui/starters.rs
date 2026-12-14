@@ -106,8 +106,8 @@ pub fn render(
             .rounded(t.size.composer_radius)
             .text_size(t.text.caption)
             .border_1()
+            // An edge and no fill: they follow the box, never match it.
             .border_color(t.extra.composer_edge)
-            .bg(t.extra.composer_bg)
             .cursor_pointer()
             .text_color(t.colors.text)
             .hover(move |d| d.bg(wash))
@@ -160,8 +160,8 @@ pub fn render(
             .h(t.size.hit)
             .rounded(t.size.composer_radius)
             .border_1()
+            // An edge and no fill: they follow the box, never match it.
             .border_color(t.extra.composer_edge)
-            .bg(t.extra.composer_bg)
             .cursor_pointer()
             .text_size(t.text.body_sm)
             .text_color(t.colors.text_muted)

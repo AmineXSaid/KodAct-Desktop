@@ -591,9 +591,9 @@ pub const HUES: [(&str, &str, (f32, f32)); 8] = [
     ("red", "a fault or a destructive choice: an error, a removed line, Bypass permissions", (20., 45.)),
     ("amber", "work under way and what stops it: running, stopped, a nudge", (50., 85.)),
     ("gold", "memory: what KodAct keeps between chats", (86., 100.)),
-    ("green", "a change that landed: success, an added line, Edit automatically", (125., 165.)),
+    ("green", "a change that landed: success, an added line, a reply ready for review, Edit automatically", (125., 165.)),
     ("plum", "a chat waits on you: a question, a permission", (315., 340.)),
-    ("blue", "the model's own work: its reasoning, its tools, Plan mode", (230., 262.)),
+    ("blue", "the model's own work: a chat at work, its reasoning, its tools, Plan mode", (230., 262.)),
     ("violet", "what you add or let run on its own: skills, Auto mode", (275., 305.)),
 ];
 
@@ -652,6 +652,8 @@ fn every_hue_means_one_thing() {
             ("green", "mode_edit", x.mode_edit),
             ("plum", "waits", x.waits),
             ("blue", "thought", x.thought),
+            ("blue", "working", x.working),
+            ("green", "ready", x.ready),
             ("blue", "ctx_tools", x.ctx_tools),
             ("blue", "ctx_mcp", x.ctx_mcp),
             ("blue", "mode_plan", x.mode_plan),
@@ -676,3 +678,21 @@ fn every_hue_means_one_thing() {
     }
 }
 
+
+/// Working and ready for review: a pair, like the two states of one task.
+/// The same OKLab lightness and chroma, so neither shouts over the other,
+/// and both read as text at AA on every ground a list row sits on.
+#[test]
+fn working_and_ready_are_a_matched_pair() {
+    for (mode, t) in both() {
+        let (w, r) = (oklab(rgba(t.extra.working)), oklab(rgba(t.extra.ready)));
+        assert!((w.0 - r.0).abs() <= 0.02, "{mode}: lightness {:.3} vs {:.3}", w.0, r.0);
+        assert!((w.1 - r.1).abs() <= 0.02, "{mode}: chroma {:.3} vs {:.3}", w.1, r.1);
+        for (ground, bg) in grounds(&t) {
+            for (name, fg) in [("working", t.extra.working), ("ready", t.extra.ready)] {
+                let c = contrast(fg, bg);
+                assert!(c >= AA_TEXT, "{mode}: {name} on {ground} is {c:.2}:1");
+            }
+        }
+    }
+}
