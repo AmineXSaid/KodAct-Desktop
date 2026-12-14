@@ -398,15 +398,6 @@ impl Render for Sidebar {
                         ))
                         .child(
                             div()
-                                .size(px(18.))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(icon("icons/folder.svg", t.size.icon_xs, t.colors.text_subtle)),
-                        )
-                        .child(
-                            div()
                                 .flex_1()
                                 .min_w_0()
                                 .overflow_hidden()
@@ -470,7 +461,6 @@ impl Render for Sidebar {
                 &t,
                 project.map(|_| name.as_ref()),
                 where_.as_ref().and_then(|(glyph, _)| *glyph),
-                in_pinned,
             );
             let place_tip = where_.map(|(_, tip)| tip);
             let gk = gkey.clone();
@@ -521,7 +511,7 @@ impl Render for Sidebar {
                             t.colors.text_subtle,
                         ))
                     })
-                    .child(lead)
+                    .children(lead)
                     .child(
                         div()
                             .flex_1()
@@ -553,12 +543,14 @@ impl Render for Sidebar {
                                 .child(f)
                         }))
                     })
-                    // Its live state: the hand when something in it waits
-                    // on you, the arc and how many while work runs.
-                    .when(waiting > 0, |d| {
+                    // Its live state, where its rows don't show it (a
+                    // project, whose chats open on its page, or a folded
+                    // part): the hand when something in it waits on you,
+                    // the arc and how many while work runs.
+                    .when(waiting > 0 && (project.is_some() || folded), |d| {
                         d.child(icon("icons/hand.svg", t.size.icon_xs, t.extra.waits))
                     })
-                    .when(working > 0, |d| {
+                    .when(working > 0 && (project.is_some() || folded), |d| {
                         d.child(
                             div()
                                 .flex()
@@ -1546,24 +1538,22 @@ fn part_captions(is_project: impl Iterator<Item = bool>) -> Vec<Option<&'static 
         .collect()
 }
 
-/// A part's lead in the list: a project's initials on a small tile, the
-/// pin for what you pinned, a speech mark for plain chats.
-/// A group's lead mark: a project's initials, or its machine's glyph when it
-/// lives on another machine (so two projects of the same name, one here and
-/// one over SSH, read apart); Pinned and Recents their own icons.
+/// A project's lead mark in the list: its initials on a small tile, or its
+/// machine's glyph when it lives on another machine (so two projects of the
+/// same name, one here and one over SSH, read apart). Pinned and Recents
+/// have none: their chevron and name sit where a row's title does.
 fn group_lead(
     t: &crate::theme::Theme,
     project: Option<&str>,
     remote: Option<&'static str>,
-    pinned: bool,
-) -> gpui::AnyElement {
+) -> Option<gpui::AnyElement> {
     let slot = div()
         .size(px(18.))
         .flex_none()
         .flex()
         .items_center()
         .justify_center();
-    match project {
+    Some(match project {
         Some(_) if remote.is_some() => slot
             .rounded(t.radius.small)
             .bg(t.extra.selected)
@@ -1589,14 +1579,8 @@ fn group_lead(
                 .child(letters)
                 .into_any_element()
         }
-        None => slot
-            .child(icon(
-                if pinned { "icons/pin.svg" } else { "icons/message-square.svg" },
-                t.size.icon_xs,
-                t.colors.text_subtle,
-            ))
-            .into_any_element(),
-    }
+        None => return None,
+    })
 }
 
 /// Under a live chat, the agents its reply started: each with the arc while
