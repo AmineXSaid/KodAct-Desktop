@@ -282,6 +282,7 @@ pub fn menu(
         let st = state.clone();
         div()
             .id("design-end")
+            .map(|d| super::button::reachable(d, t))
             .flex_none()
             .flex()
             .items_center()

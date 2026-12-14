@@ -130,7 +130,7 @@ Contrast is the WCAG ratio of text on `stage`, of a colour on `surface`, or of w
 | `text` | `#18181b` | 17.3:1 | `#f5f5f5` | 19.3:1 | body text |
 | `text_body` | `#18181b` | 17.3:1 | `#f5f5f5` | 19.3:1 | secondary prose |
 | `text_muted` | `#696972` | 5.3:1 | `#a1a1a1` | 8.1:1 | labels, captions, icons |
-| `text_subtle` | `#71717b` | 4.7:1 | `#a1a1a1` | 8.1:1 | placeholders and disabled only |
+| `text_subtle` | `#6a6a73` | 5.2:1 | `#a1a1a1` | 8.1:1 | placeholders and meta lines; AA on every ground |
 | `border` | `#000000 @ 7.5%` | 1.2:1 | `#ffffff @ 8.0%` | 1.1:1 | hairlines |
 | `border_strong` | `#d4d4d8` | 1.5:1 | `#2a2a2a` | 1.3:1 | outlined buttons, a switch at rest |
 | `primary` | `#1a1816` | 17.7:1 | `#f5f5f5` | 17.3:1 | links, selected text, the focus edge |

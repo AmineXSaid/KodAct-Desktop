@@ -152,6 +152,7 @@ pub fn render(
         let title: SharedString = c.title.clone();
         div()
             .id("resume")
+            .map(|d| super::button::reachable(d, t))
             .flex()
             .items_center()
             .gap(t.space.sm)

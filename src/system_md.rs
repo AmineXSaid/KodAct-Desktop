@@ -384,7 +384,7 @@ fn render() -> String {
             |t| t.colors.text_subtle,
             |t| t.colors.text_subtle,
             |t| t.extra.stage,
-            "placeholders and disabled only",
+            "placeholders and meta lines; AA on every ground",
         ),
         (
             "border",

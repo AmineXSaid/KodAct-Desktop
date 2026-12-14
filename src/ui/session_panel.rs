@@ -369,6 +369,7 @@ fn environment(
             "Runs on",
             div()
                 .id("session-remote")
+                .map(|d| super::button::reachable(d, t))
                 .min_w_0()
                 .cursor_pointer()
                 .hover(move |d| d.text_color(hover))
@@ -395,6 +396,7 @@ fn environment(
                     // always has; the whole path is in the tooltip.
                     div()
                         .id("session-folder")
+                        .map(|d| super::button::reachable(d, t))
                         .role(gpui::accesskit::Role::Button)
                         .aria_label("Move the chat to another project")
                         .min_w_0()
@@ -887,6 +889,7 @@ fn changed(t: &Theme, state: &Entity<AppState>, files: &[Changed], pr: bool) -> 
             let id = SharedString::from(format!("session-file-in-{}", f.label));
             let row = div()
                 .id(("session-file", i))
+                .map(|d| super::button::reachable(d, t))
                 .flex()
                 .items_center()
                 .gap(t.space.sm)

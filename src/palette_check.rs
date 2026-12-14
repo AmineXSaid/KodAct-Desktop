@@ -6,7 +6,8 @@
 //!   light and dark alike, and stay near-neutral: paper and ink.
 //! - Text that carries meaning reads at WCAG AA (4.5:1) on every surface it
 //!   sits on, hover washes included; icons and hairlines reach their own
-//!   floors. `text_subtle` is for placeholders and disabled text only.
+//!   floors. `text_subtle` (placeholders, meta lines) is held to AA too:
+//!   a time or a count in a row is content.
 //! - Coloured text (status, modes, ping chips, links) reads at AA on its own
 //!   tint and on the card behind it.
 
@@ -96,6 +97,19 @@ fn grounds(t: &Theme) -> Vec<(String, Hsla)> {
         base.iter()
             .map(|(n, c)| (format!("{n}+hover"), Hsla::from(over(t.colors.hover, *c)))),
     );
+    // The side panel, the wells inside cards (code, a command), the
+    // window's own ground (fields, the commit window), the permission
+    // card's action bar, and a waiting chat's wash.
+    for (n, c) in [
+        ("panel", t.extra.panel),
+        ("inset", Hsla::from(over(t.extra.inset, t.colors.surface))),
+        ("canvas", t.colors.canvas),
+        ("perm_bar", Hsla::from(over(t.extra.perm_bar, t.colors.surface))),
+        ("waits_tint", Hsla::from(over(t.extra.waits_tint, t.colors.surface))),
+        ("user_bubble", Hsla::from(over(t.extra.user_bubble, t.extra.stage))),
+    ] {
+        out.push((n.to_string(), c));
+    }
     // The current row in the sidebar's sheet: the accent's wash, softened.
     out.push((
         "stage+accent_soft".into(),
@@ -352,8 +366,9 @@ fn text_reads_on_every_surface() {
                 ("text_strong", t.colors.text_strong, AA_TEXT),
                 ("text_body", t.colors.text_body, AA_TEXT),
                 ("text_muted", t.colors.text_muted, AA_TEXT),
-                // Placeholders and disabled text: legible, never body copy.
-                ("text_subtle", t.colors.text_subtle, 2.5),
+                // Placeholders, and the meta lines that took its name
+                // (times, counts, paths): AA too, since they carry meaning.
+                ("text_subtle", t.colors.text_subtle, AA_TEXT),
             ] {
                 // Orca's secondary ink on Orca's selected row (the owner's
                 // call) reads at 4.3:1: allowed there, and only there. A
@@ -678,3 +693,4 @@ fn every_hue_means_one_thing() {
         }
     }
 }
+

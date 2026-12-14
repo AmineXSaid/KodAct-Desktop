@@ -153,6 +153,7 @@ pub fn render(files: &[Changed], open: bool, cx: &ItemContext, t: &Theme) -> Any
         let (st, path) = (cx.state.clone(), f.path.clone());
         div()
             .id(SharedString::from(format!("edited-{chat}-{msg}-{i}")))
+            .map(|d| super::button::reachable(d, t))
             .flex()
             .items_center()
             .gap(t.space.sm)
@@ -242,6 +243,7 @@ pub fn render(files: &[Changed], open: bool, cx: &ItemContext, t: &Theme) -> Any
             d.child(
                 div()
                     .id(SharedString::from(format!("edited-all-{chat}-{msg}")))
+                    .map(|d| super::button::reachable(d, t))
                     .flex()
                     .items_center()
                     .px(t.space.md)

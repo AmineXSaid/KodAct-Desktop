@@ -277,6 +277,7 @@ pub fn render(
         let mid = (target + tick.size * total / 2. - view / 2.).max(0.);
         div()
             .id(("turn-tick", i))
+            .map(|d| super::button::reachable(d, t))
             .absolute()
             .left_0()
             .right_0()

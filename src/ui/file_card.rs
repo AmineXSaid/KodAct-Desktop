@@ -240,6 +240,7 @@ fn document_card(
     let to_open = file.clone();
     div()
         .id(SharedString::from(format!("file-{key}")))
+        .map(|d| super::button::reachable(d, t))
         .group(group)
         .w(px(TILE_W))
         .max_w_full()
@@ -409,6 +410,7 @@ pub fn render(
     let to_open = file.clone();
     div()
         .id(SharedString::from(format!("file-{key}")))
+        .map(|d| super::button::reachable(d, t))
         .w_full()
         .max_w(px(CARD))
         .flex()
@@ -539,6 +541,7 @@ fn inline_diagram(
                 .child(
                     div()
                         .id(SharedString::from(format!("zoom-reset-{key}")))
+                        .map(|d| super::button::reachable(d, t))
                         .min_w(px(44.))
                         .h(px(22.))
                         .flex()
@@ -567,6 +570,7 @@ fn inline_diagram(
         .child(
             div()
                 .id(SharedString::from(format!("zoom-fit-{key}")))
+                .map(|d| super::button::reachable(d, t))
                 .flex_none()
                 .h(t.size.control)
                 .px(t.space.sm)
@@ -701,6 +705,7 @@ fn diagram_card(
     });
     div()
         .id(SharedString::from(format!("file-{key}")))
+        .map(|d| super::button::reachable(d, t))
         .w_full()
         .max_w(px(CARD))
         .flex()
