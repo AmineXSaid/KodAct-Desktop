@@ -1444,15 +1444,146 @@ fn thinking(
         .into_any_element()
 }
 
+/// What a change's row shows beside its text: its line numbers in the
+/// file as it was and as it will be (when the change's place is known),
+/// and the bytes to mark as the words that changed.
+#[derive(Debug, PartialEq)]
+struct RowMeta {
+    old: Option<usize>,
+    new: Option<usize>,
+    marks: Vec<std::ops::Range<usize>>,
+}
+
+/// Each row's numbers, counted from `start` (the line the change's first
+/// row sits on: above a single edit the file is the same before and
+/// after), and inside each removed line paired with the added one at the
+/// same place in its run, what changed.
+fn row_meta(diff: &[crate::state::DiffLine], start: Option<usize>) -> Vec<RowMeta> {
+    let (mut o, mut n) = (start.unwrap_or(0), start.unwrap_or(0));
+    let mut out: Vec<RowMeta> = diff
+        .iter()
+        .map(|l| {
+            let (old, new) = match l.kind {
+                DiffKind::Same => {
+                    (o, n) = (o + 1, n + 1);
+                    (Some(o - 1), Some(n - 1))
+                }
+                DiffKind::Del => {
+                    o += 1;
+                    (Some(o - 1), None)
+                }
+                DiffKind::Add => {
+                    n += 1;
+                    (None, Some(n - 1))
+                }
+            };
+            let known = start.is_some();
+            RowMeta {
+                old: old.filter(|_| known),
+                new: new.filter(|_| known),
+                marks: vec![],
+            }
+        })
+        .collect();
+    let mut i = 0;
+    while i < diff.len() {
+        if diff[i].kind != DiffKind::Del {
+            i += 1;
+            continue;
+        }
+        let dels = i;
+        while i < diff.len() && diff[i].kind == DiffKind::Del {
+            i += 1;
+        }
+        let adds = i;
+        while i < diff.len() && diff[i].kind == DiffKind::Add {
+            i += 1;
+        }
+        for k in 0..(adds - dels).min(i - adds) {
+            let (gone, came) =
+                crate::text_diff::changed_spans(&diff[dels + k].text, &diff[adds + k].text);
+            out[dels + k].marks = gone;
+            out[adds + k].marks = came;
+        }
+    }
+    out
+}
+
+/// The line a change's first row sits on, from what the transcript numbers
+/// (`first_changed_line`'s sources): a whole file written starts at 1.
+fn diff_start(call: &ToolCall, read_before: Option<&str>) -> Option<usize> {
+    if call.kind == ToolKind::Write {
+        return Some(1);
+    }
+    let solid = |l: &&crate::state::DiffLine| l.text.trim().len() >= 3;
+    // An added row the result numbers, less the rows above it in the new file.
+    let from_result = call
+        .diff
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.kind == DiffKind::Add && solid(l))
+        .find_map(|(i, l)| numbered_line(&call.output, &l.text).map(|n| (i, n)))
+        .and_then(|(i, n)| {
+            n.checked_sub(call.diff[..i].iter().filter(|l| l.kind != DiffKind::Del).count())
+        });
+    if from_result.is_some() {
+        return from_result;
+    }
+    // Else a kept or removed row an earlier Read numbers, less the rows
+    // above it in the old file.
+    let listing = read_before?;
+    call.diff
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.kind != DiffKind::Add && solid(l))
+        .find_map(|(i, l)| numbered_line(listing, &l.text).map(|n| (i, n)))
+        .and_then(|(i, n)| {
+            n.checked_sub(call.diff[..i].iter().filter(|l| l.kind != DiffKind::Add).count())
+        })
+        .filter(|n| *n > 0)
+}
+
+/// A row's two line numbers, in the data face, quiet.
+fn gutter(m: &RowMeta, t: &Theme) -> gpui::Div {
+    div()
+        .flex()
+        .flex_none()
+        .text_color(t.colors.text_subtle)
+        .children([m.old, m.new].map(|n| {
+            div()
+                .w(t.size.diff_gutter)
+                .pr(t.space.sm)
+                .text_right()
+                .child(n.map(|n| n.to_string()).unwrap_or_default())
+        }))
+}
+
+/// A row's text, coloured by its language, the changed words marked.
+fn row_text(l: &crate::state::DiffLine, m: Option<&RowMeta>, lang: &str, t: &Theme) -> gpui::StyledText {
+    let mark = match l.kind {
+        DiffKind::Add => t.extra.diff_add_strong,
+        _ => t.extra.diff_del_strong,
+    };
+    markdown::code_text_marked(
+        if l.text.is_empty() { " " } else { &l.text },
+        lang,
+        t,
+        m.map_or(&[][..], |m| m.marks.as_slice()),
+        mark,
+    )
+}
+
 /// A change, a line per row: added and removed lines tinted, coloured by
-/// the file's language.
-fn diff_lines(diff: &[crate::state::DiffLine], lang: &str, t: &Theme) -> gpui::Div {
+/// the file's language, numbered from `start` when it is known, the words a
+/// rewritten line changed marked.
+fn diff_lines(diff: &[crate::state::DiffLine], start: Option<usize>, lang: &str, t: &Theme) -> gpui::Div {
+    let meta = row_meta(diff, start);
     div()
         .py(t.space.xs)
         .font_family(t.font_mono.clone())
         .text_size(t.text.caption + px(0.5))
         .line_height(relative(1.65))
-        .children(diff.iter().map(|l| {
+        .children(diff.iter().zip(&meta).map(|(l, m)| {
             let (bg, sign, fg) = match l.kind {
                 DiffKind::Add => (Some(t.extra.diff_add), "+", t.extra.success),
                 DiffKind::Del => (Some(t.extra.diff_del), "−", t.extra.danger),
@@ -1460,14 +1591,12 @@ fn diff_lines(diff: &[crate::state::DiffLine], lang: &str, t: &Theme) -> gpui::D
             };
             div()
                 .flex()
-                .px(t.space.md)
+                .pr(t.space.md)
+                .pl(if start.is_some() { px(0.) } else { t.space.md })
                 .when_some(bg, |d, bg| d.bg(bg))
+                .when(start.is_some(), |d| d.child(gutter(m, t)))
                 .child(div().w(t.space.lg).flex_none().text_color(fg).child(sign))
-                .child(div().whitespace_nowrap().child(markdown::code_text(
-                    if l.text.is_empty() { " " } else { &l.text },
-                    lang,
-                    t,
-                )))
+                .child(div().whitespace_nowrap().child(row_text(l, Some(m), lang, t)))
         }))
 }
 
@@ -1477,6 +1606,7 @@ fn diff_lines(diff: &[crate::state::DiffLine], lang: &str, t: &Theme) -> gpui::D
 /// your avatar. The comments go with your next message (`review_bar.rs`).
 fn diff_review(
     diff: &[crate::state::DiffLine],
+    start: Option<usize>,
     lang: &str,
     b: usize,
     cx: &ItemContext,
@@ -1484,6 +1614,7 @@ fn diff_review(
 ) -> gpui::Div {
     use gpui::AnimationExt as _;
     let (chat, msg) = (cx.chat, cx.index);
+    let meta = row_meta(diff, start);
     let mut rows = div()
         .py(t.space.xs)
         .font_family(t.font_mono.clone())
@@ -1503,7 +1634,8 @@ fn diff_review(
                 .group(group.clone())
                 .relative()
                 .flex()
-                .px(t.space.md)
+                .pr(t.space.md)
+                .pl(if start.is_some() { px(0.) } else { t.space.md })
                 .cursor_pointer()
                 .when_some(bg, |d, bg| d.bg(bg))
                 .child(
@@ -1517,12 +1649,9 @@ fn diff_review(
                         .opacity(0.)
                         .group_hover(group.clone(), |s| s.opacity(1.)),
                 )
+                .when(start.is_some(), |d| d.child(gutter(&meta[i], t)))
                 .child(div().w(t.space.lg).flex_none().text_color(fg).child(sign))
-                .child(div().flex_1().min_w_0().whitespace_nowrap().child(markdown::code_text(
-                    if l.text.is_empty() { " " } else { &l.text },
-                    lang,
-                    t,
-                )))
+                .child(div().flex_1().min_w_0().whitespace_nowrap().child(row_text(l, meta.get(i), lang, t)))
                 .child(
                     div()
                         .absolute()
@@ -2672,6 +2801,7 @@ pub(super) fn tool_body(
     // them; the rest are one click on.
     let fold_at = DIFF_FOLD;
     let diff_truncated = call.diff.len() > fold_at;
+    let start = diff_start(call, read_before(blocks, b, &call.target));
     let shown_diff = if diff_truncated && !diff_expanded {
         &call.diff[..fold_at]
     } else {
@@ -2743,7 +2873,7 @@ pub(super) fn tool_body(
                                 "Not applied"
                             }),
                     )
-                    .child(diff_lines(shown_diff, lang, t).opacity(0.75))
+                    .child(diff_lines(shown_diff, start, lang, t).opacity(0.75))
                     .when(diff_truncated, |d| {
                         d.child(show_more_toggle(
                             format!("diff-more-btn-{key}"),
@@ -2762,7 +2892,7 @@ pub(super) fn tool_body(
     Some(if !call.diff.is_empty() {
         frame()
             .children(path_bar)
-            .child(diff_review(shown_diff, lang, b, cx, t))
+            .child(diff_review(shown_diff, start, lang, b, cx, t))
             .when(diff_truncated, |d| {
                 d.child(show_more_toggle(
                     format!("diff-more-btn-{key}"),
@@ -3260,7 +3390,7 @@ fn answered(
                         .border_color(t.colors.border)
                         .text_size(t.text.body_sm)
                         .text_color(t.colors.text_body)
-                        .child(n.clone())
+                        .child(note_body(n, format!("note-{}-{}-{b}", cx.chat, cx.index), cx, t))
                 })),
         )
         .into_any_element()
@@ -3512,7 +3642,7 @@ fn permission(
     if !yours {
         return permission_card(title, detail, verdict, info, blocks, b, true, cx, t);
     }
-    let line = answer_line(verdict, info, blocks, since.is_some(), &key, t);
+    let line = answer_line(verdict, info, blocks, since.is_some(), &key, cx, t);
     let Some(at) = since.filter(|_| !super::motion::reduced_motion()) else {
         return line;
     };
@@ -3560,6 +3690,7 @@ fn answer_line(
     blocks: &[Block],
     fresh: bool,
     key: &str,
+    cx: &ItemContext,
     t: &Theme,
 ) -> AnyElement {
     let denied = verdict == Verdict::Denied;
@@ -3653,9 +3784,32 @@ fn answer_line(
                 .border_color(t.colors.border)
                 .text_size(t.text.body_sm)
                 .text_color(t.colors.text_body)
-                .child(n.clone())
+                .child(note_body(n, format!("note-{key}"), cx, t))
         }))
         .into_any_element()
+}
+
+/// What you said with an answer: a line as it is; several (comments on the
+/// change, quoted) as the Markdown they are.
+fn note_body(n: &SharedString, key: String, cx: &ItemContext, t: &Theme) -> AnyElement {
+    if !n.contains('\n') {
+        return div().child(n.clone()).into_any_element();
+    }
+    markdown::render_as(
+        n,
+        t,
+        &CopyContext {
+            state: cx.state.clone(),
+            key,
+            copied: cx.copied.clone(),
+            scale: cx.scale,
+            sources: cx.sources.clone(),
+            zooms: cx.zooms.clone(),
+            streaming: false,
+        },
+        markdown::Look::Aside,
+    )
+    .into_any_element()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3720,6 +3874,15 @@ fn permission_card(
         .filter(|c| c.kind == ToolKind::Bash)
         .map(|c| c.target.clone());
     use super::button::Button;
+    // Comments on the waiting change go with Deny as its reason: it says so.
+    let commented = info
+        .row
+        .map_or(0, |row| cx.comments.iter().filter(|c| c.block == row).count());
+    let deny_label: SharedString = match commented {
+        0 => "Deny".into(),
+        1 => "Deny with 1 comment".into(),
+        n => format!("Deny with {n} comments").into(),
+    };
     // What it is about, as the header names it: the verb and its icon.
     let verb: SharedString = match (call.map(|c| c.kind), is_plan, is_js) {
         (_, true, _) => "KodAct has a plan".into(),
@@ -3842,6 +4005,15 @@ fn permission_card(
             )
             .when(new_file, |d| d.child(chip("New file")))
             .children(counts.map(|(a, d, _)| diff_counts(a, d, t)))
+            // The whole change, beside the chat, before you answer.
+            .children(info.row.map(|row| {
+                let (st, chat, msg, path) = (cx.state.clone(), cx.chat, cx.index, c.target.to_string());
+                Button::icon(id("open"), "icons/panel-right.svg", "Open the whole change beside the chat")
+                    .compact()
+                    .on_click(move |_, _, app| {
+                        st.update(app, |s, cx| s.open_change(chat, msg, &path, Some(row), cx))
+                    })
+            }))
     });
     // The code it would run or write: a change folds to its first lines
     // until you open all of it; a command or script shows whole.
@@ -3893,15 +4065,19 @@ fn permission_card(
                 ))
                 .into_any_element(),
         )
-    } else if let Some(c) = diff {
+    } else if let (Some(c), Some(row)) = (diff, info.row) {
         let lang = markdown::lang_of(&c.target);
         let total = c.diff.len();
+        // Numbered where the transcript places it; each line open to a
+        // comment, as an applied change's are: comments go with Deny as its
+        // reason, or with your next message.
+        let start = diff_start(c, read_before(blocks, row, &c.target));
         Some(if folded && total > ASK_FOLD {
             div()
                 .relative()
                 .overflow_hidden()
                 .bg(t.extra.inset)
-                .child(diff_lines(&c.diff[..ASK_FOLD], lang, t))
+                .child(diff_lines(&c.diff[..ASK_FOLD], start, lang, t))
                 // The cut fades into the card, so it reads as more below.
                 .child(
                     div()
@@ -3924,7 +4100,7 @@ fn permission_card(
                 .overflow_y_scroll()
                 .when(total > 28, super::hold_wheel)
                 .bg(t.extra.inset)
-                .child(diff_lines(&c.diff, lang, t))
+                .child(diff_review(&c.diff, start, lang, row, cx, t))
                 .into_any_element()
         })
     } else {
@@ -3996,9 +4172,12 @@ fn permission_card(
         div()
             .flex()
             .items_center()
+            .min_w_0()
+            .max_w_full()
             .gap(t.space.xs + px(2.))
             .child(icon(path, t.size.icon_xs, t.colors.text_subtle))
-            .child(text)
+            // A long folder is cut from its start: its end names it.
+            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis_start().child(text))
     };
     let facts = (!is_plan && !is_js && call.is_some()).then(|| {
         let host = match &cx.place {
@@ -4164,7 +4343,7 @@ fn permission_card(
                     })
                     .child(div().flex_1())
                     .child(
-                        Button::ghost(id("deny"), "Deny")
+                        Button::ghost(id("deny"), deny_label.clone())
                             .hint(ASK_KEYS.2)
                             .on_click(answer(Verdict::Denied)),
                     )
@@ -4287,6 +4466,73 @@ fn test_passed(out: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    fn rows(spec: &[(char, &str)]) -> Vec<crate::state::DiffLine> {
+        spec.iter()
+            .map(|(k, t)| crate::state::DiffLine {
+                kind: match k {
+                    '+' => super::DiffKind::Add,
+                    '-' => super::DiffKind::Del,
+                    _ => super::DiffKind::Same,
+                },
+                text: (*t).into(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_changes_rows_are_numbered_old_and_new_and_rewrites_marked() {
+        let diff = rows(&[
+            ('+', "pub fn greeting() {}"),
+            ('+', ""),
+            (' ', "fn main() {"),
+            ('-', "    println!(\"Hello, world\");"),
+            ('+', "    println!(\"{}\", greeting());"),
+            (' ', "}"),
+        ]);
+        let m = super::row_meta(&diff, Some(10));
+        let nums: Vec<_> = m.iter().map(|r| (r.old, r.new)).collect();
+        assert_eq!(
+            nums,
+            vec![
+                (None, Some(10)),
+                (None, Some(11)),
+                (Some(10), Some(12)),
+                (Some(11), None),
+                (None, Some(13)),
+                (Some(12), Some(14)),
+            ]
+        );
+        // The rewritten println: its words marked on both sides, nothing
+        // else.
+        assert!(!m[3].marks.is_empty() && !m[4].marks.is_empty());
+        assert!(m.iter().enumerate().all(|(i, r)| r.marks.is_empty() || i == 3 || i == 4));
+        // Its place unknown: no numbers, still the marks.
+        let bare = super::row_meta(&diff, None);
+        assert!(bare.iter().all(|r| r.old.is_none() && r.new.is_none()));
+        assert_eq!(bare[3].marks, m[3].marks);
+    }
+
+    #[test]
+    fn a_waiting_edit_is_placed_by_the_read_before_it() {
+        let mut call = crate::backend::tool_call(
+            "Edit",
+            &serde_json::json!({
+                "file_path": "/p/src/main.rs",
+                "old_string": "fn main() {\n    println!(\"Hello, world\");\n}",
+                "new_string": "fn main() {\n    println!(\"{}\", greeting());\n}",
+            }),
+        );
+        // Kept context rows now, not removed and added again.
+        assert_eq!(call.diff.iter().filter(|l| l.kind == super::DiffKind::Same).count(), 2);
+        let read = "     1\tuse std::io;\n     2\t\n     3\tfn main() {\n     4\t    println!(\"Hello, world\");\n     5\t}";
+        assert_eq!(super::diff_start(&call, Some(read)), Some(3));
+        // Nothing numbers it: never guessed.
+        assert_eq!(super::diff_start(&call, None), None);
+        // A whole file written starts at its first line.
+        call.kind = super::ToolKind::Write;
+        assert_eq!(super::diff_start(&call, None), Some(1));
+    }
+
     #[test]
     fn the_quote_action_says_what_it_does() {
         // A quote mark alone read as "format as a quote"; the reply arrow and
