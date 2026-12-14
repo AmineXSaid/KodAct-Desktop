@@ -58,6 +58,9 @@ pub struct ChatView {
     /// The comment box's field, and the line it was last emptied for.
     comment: Option<gpui::Entity<gpui::component::input::TextareaState>>,
     comment_for: Option<(usize, usize, usize, usize)>,
+    /// The waiting command's editor, and the card it was last filled for.
+    command: Option<gpui::Entity<gpui::component::input::TextareaState>>,
+    command_for: Option<(usize, usize, usize)>,
     _other_subs: Vec<gpui::Subscription>,
 }
 
@@ -103,6 +106,8 @@ impl ChatView {
             reveal_tries: 0,
             comment: None,
             comment_for: None,
+            command: None,
+            command_for: None,
             _other_subs: vec![],
         };
         view.sync(cx);
@@ -721,9 +726,52 @@ impl ChatView {
     }
 }
 
+impl ChatView {
+    /// The editor of a waiting command, filled with it when you open it;
+    /// Ctrl Enter allows what you wrote.
+    fn command_field(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Entity<gpui::component::input::TextareaState>> {
+        use gpui::component::input::{InputEvent, TextareaState};
+        let draft = self.state.read(cx).command_draft?;
+        let input = match &self.command {
+            Some(i) => i.clone(),
+            None => {
+                let i = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8));
+                let state = self.state.clone();
+                self._other_subs.push(cx.subscribe_in(&i, window, move |_, i, ev: &InputEvent, _, cx| {
+                    if let InputEvent::PressEnter { secondary: true, .. } = ev {
+                        let text = i.read(cx).value().to_string();
+                        state.update(cx, |s, cx| s.allow_edited(text, cx));
+                    }
+                }));
+                self.command = Some(i.clone());
+                i
+            }
+        };
+        if self.command_for != Some(draft) {
+            self.command_for = Some(draft);
+            let text = self
+                .state
+                .read(cx)
+                .waiting_command()
+                .map(|(.., c)| c)
+                .unwrap_or_default();
+            input.update(cx, |i, cx| {
+                i.set_value(text, window, cx);
+                i.focus(window, cx);
+            });
+        }
+        Some(input)
+    }
+}
+
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let comment = self.comment_field(window, cx);
+        let command = self.command_field(window, cx);
         self.finish_reveal(window, cx);
         self.step_glide(window, cx);
         // Away once you are more than `FOLLOW` px up from the end.
@@ -917,6 +965,11 @@ impl Render for ChatView {
                             .filter(|(c, m, _, _)| *c == chat.id && *m == ix)
                             .map(|(_, _, b, l)| (b, l)),
                         comment_field: comment.clone(),
+                        command_field: s
+                            .command_draft
+                            .filter(|(c, m, _)| *c == chat.id && *m == ix)
+                            .and(command.clone())
+                            .map(|f| (s.command_draft.map_or(0, |d| d.2), f)),
                         budget: s
                             .goals
                             .get(&chat.id)

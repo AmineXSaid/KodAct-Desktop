@@ -301,6 +301,8 @@ pub enum Verdict {
     Pending,
     Allowed,
     AllowedAlways,
+    /// Allowed for the rest of this chat, through KodAct restarts.
+    AllowedChat,
     Denied,
     /// A plan approved, its edits then made without asking.
     PlanAutoAccept,
@@ -395,8 +397,9 @@ pub struct InboxAsk {
 /// How an ask is answered in the inbox.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AskKind {
-    /// A tool's permission: Allow once or Deny, as on its card.
-    Permission,
+    /// A tool's permission: Allow once or Deny, as on its card, and Allow
+    /// for this chat when KodAct can keep a rule for it.
+    Permission { for_chat: bool },
     /// One question with these choices: a button each.
     Choice(Vec<String>),
     /// More than the inbox can answer (several questions, several picks, a
@@ -408,6 +411,7 @@ pub enum AskKind {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AskAnswer {
     Allow,
+    AllowChat,
     Deny,
     Pick(usize),
 }
@@ -442,17 +446,17 @@ fn ask_of(chat: &Chat) -> Option<InboxAsk> {
             Some(c) if c.kind == ToolKind::Bash => (
                 "Allow KodAct to run".into(),
                 Some(c.target.lines().next().unwrap_or_default().to_string().into()),
-                AskKind::Permission,
+                AskKind::Permission { for_chat: !info.every_time },
             ),
             Some(c) if matches!(c.kind, ToolKind::Edit | ToolKind::Write) => (
                 "Allow KodAct to change".into(),
                 Some(c.target.rsplit(['/', '\\']).next().unwrap_or_default().to_string().into()),
-                AskKind::Permission,
+                AskKind::Permission { for_chat: !info.every_time },
             ),
             _ => (
                 if detail.trim().is_empty() { title.clone() } else { detail.clone() },
                 None,
-                AskKind::Permission,
+                AskKind::Permission { for_chat: !info.every_time },
             ),
         }
     };
@@ -600,6 +604,9 @@ pub struct PermInfo {
     pub step: usize,
     /// KodAct CLI asks about this tool every time: no "Always allow".
     pub every_time: bool,
+    /// The command as KodAct asked to run it, when you edited it before
+    /// allowing.
+    pub edited: Option<SharedString>,
 }
 
 /// One question AskUserQuestion puts to you, and what you chose.
@@ -849,6 +856,15 @@ pub fn rule_name(suggestions: &serde_json::Value) -> Option<String> {
                 _ => tool.to_string(),
             })
         })
+}
+
+/// Tools whose command you can edit before allowing it.
+const EDITABLE_TOOLS: &[&str] = &["Bash", "PowerShell"];
+
+/// What "Allow for this chat" remembers of an ask: its suggested rule
+/// (`Bash(npm test:*)`), or the tool itself when none is suggested.
+pub fn chat_rule(tool: &str, suggestions: &serde_json::Value) -> String {
+    rule_name(suggestions).unwrap_or_else(|| tool.to_string())
 }
 
 /// One entry in a sub-agent's chronological activity stream: prose or a tool step.
@@ -1239,6 +1255,9 @@ pub struct Chat {
     /// Its first message makes the worktree, then sends (the composer's
     /// Worktree toggle was on). Not kept on disk.
     pub worktree_wanted: bool,
+    /// What you allowed for the rest of the chat (`chat_rule`): the app
+    /// answers the same ask for you, even after KodAct restarts.
+    pub chat_rules: Vec<String>,
 }
 
 /// The width a web page previews at in the file view: the panel's own, a
@@ -1536,6 +1555,7 @@ impl Chat {
             detailed: false,
             worktree: None,
             worktree_wanted: false,
+            chat_rules: vec![],
         }
     }
 
@@ -2906,6 +2926,9 @@ pub struct AppState {
     pub line_comments: Vec<LineComment>,
     /// The line whose comment box is open: (chat, message, block, line).
     pub comment_draft: Option<(usize, usize, usize, usize)>,
+    /// The waiting command you are editing before you allow it: its card
+    /// (chat, message, block).
+    pub command_draft: Option<(usize, usize, usize)>,
     /// Chats whose running turn is a compaction.
     compacting: std::collections::HashSet<usize>,
     /// KodAct CLI's own files, for the Settings editors.
@@ -3282,6 +3305,7 @@ impl AppState {
             inbox_leaving: vec![],
             line_comments: vec![],
             comment_draft: None,
+            command_draft: None,
             compacting: Default::default(),
             engine: Default::default(),
             diagnosis: None,
@@ -4018,6 +4042,7 @@ impl AppState {
                 versions,
                 design: c.design,
                 worktree: c.worktree,
+                chat_rules: c.chat_rules,
                 ..Chat::new(id, project, c.title.into())
             });
             if let Some(d) = c.design_pages {
@@ -10173,6 +10198,7 @@ fix everything under 8, render it again to check, then tell me the scores before
         self.inbox_leaving.push((ask, index, std::time::Instant::now()));
         match answer {
             AskAnswer::Allow => self.answer(chat, msg, block, Verdict::Allowed, cx),
+            AskAnswer::AllowChat => self.answer(chat, msg, block, Verdict::AllowedChat, cx),
             AskAnswer::Deny => self.answer(chat, msg, block, Verdict::Denied, cx),
             AskAnswer::Pick(o) => {
                 self.pick_option(chat, msg, block, 0, o, cx);
@@ -12251,11 +12277,90 @@ fix everything under 8, render it again to check, then tell me the scores before
         }
     }
 
+    /// The command waiting on you in the open chat, editable before you
+    /// allow it: its card (chat, msg, block) and the command.
+    pub fn waiting_command(&self) -> Option<(usize, usize, usize, String)> {
+        let (chat, msg, block, _) = self.waiting_tool()?;
+        if let Some(ask) = self.asks.get(&chat).filter(|a| a.msg == msg && a.block == block) {
+            if !EDITABLE_TOOLS.contains(&ask.tool_name.as_str()) {
+                return None;
+            }
+            let cmd = ask.input["command"].as_str()?;
+            return Some((chat, msg, block, cmd.to_string()));
+        }
+        // No KodAct behind it (the demo): the command its row shows.
+        let c = self.chats.iter().find(|c| c.id == chat)?;
+        let Some(Message::Assistant { blocks }) = c.messages.get(msg) else { return None };
+        let Some(Block::Permission { info, .. }) = blocks.get(block) else { return None };
+        match blocks.get(info.row?) {
+            Some(Block::Tool(t)) if t.kind == ToolKind::Bash => {
+                Some((chat, msg, block, t.target.to_string()))
+            }
+            _ => None,
+        }
+    }
+
+    /// Open the waiting command for editing (or shut the editor).
+    pub fn edit_command(&mut self, cx: &mut Context<Self>) {
+        let at = self.waiting_command().map(|(c, m, b, _)| (c, m, b));
+        self.command_draft = if self.command_draft.is_some() { None } else { at };
+        cx.notify();
+    }
+
+    pub fn cancel_command_edit(&mut self, cx: &mut Context<Self>) {
+        self.command_draft = None;
+        cx.notify();
+    }
+
+    /// Allow the command you edited: KodAct runs your version, and the
+    /// card keeps the one it asked for.
+    pub fn allow_edited(&mut self, command: String, cx: &mut Context<Self>) {
+        let Some((chat, msg, block)) = self.command_draft.take() else { return };
+        let command = command.trim().to_string();
+        let was = self
+            .waiting_command()
+            .filter(|(c, m, b, _)| (*c, *m, *b) == (chat, msg, block))
+            .map(|(.., was)| was)
+            .filter(|was| !command.is_empty() && command != *was);
+        if let Some(was) = was {
+            if let Some(a) = self.asks.get_mut(&chat).filter(|a| a.msg == msg && a.block == block) {
+                a.input["command"] = command.clone().into();
+            }
+            // The card keeps what KodAct asked for; its row shows what runs.
+            let mut row = None;
+            if let Some(Message::Assistant { blocks }) =
+                self.chat_mut(chat).and_then(|c| c.messages.get_mut(msg))
+            {
+                if let Some(Block::Permission { info, .. }) = blocks.get_mut(block) {
+                    info.edited = Some(was.into());
+                    row = info.row;
+                }
+                if let Some(Block::Tool(t)) = row.and_then(|r| blocks.get_mut(r)) {
+                    t.target = command.clone().into();
+                }
+            }
+        }
+        self.answer_with(chat, msg, block, Verdict::Allowed, None, cx);
+    }
+
+    /// You allowed this ask for the rest of the chat.
+    pub fn chat_allows(&self, chat: usize, tool: &str, suggestions: &serde_json::Value) -> bool {
+        let rule = chat_rule(tool, suggestions);
+        self.chats
+            .iter()
+            .find(|c| c.id == chat)
+            .is_some_and(|c| c.chat_rules.contains(&rule))
+    }
+
     /// Answer the tool the open chat waits on (its card's keys: Enter, Shift
     /// Enter, Esc). False when nothing waits, or Always isn't offered.
     pub fn answer_waiting(&mut self, verdict: Verdict, cx: &mut Context<Self>) -> bool {
         match self.waiting_tool() {
-            Some((_, _, _, false)) if verdict == Verdict::AllowedAlways => false,
+            Some((_, _, _, false))
+                if matches!(verdict, Verdict::AllowedAlways | Verdict::AllowedChat) =>
+            {
+                false
+            }
             Some((chat, msg, block, _)) => {
                 self.answer(chat, msg, block, verdict, cx);
                 true
@@ -12721,6 +12826,10 @@ fix everything under 8, render it again to check, then tell me the scores before
         note: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        // Answered any way: its command editor goes with it.
+        if verdict != Verdict::Pending && self.command_draft == Some((chat, msg, block)) {
+            self.command_draft = None;
+        }
         // Denied without words: the comments you left on the change (its
         // card's lines) say why, and go with the denial.
         let note = match (verdict, note) {
@@ -12771,6 +12880,16 @@ fix everything under 8, render it again to check, then tell me the scores before
                     self.set_decider(chat, msg, block, Decider::Rule(rule.into()));
                 }
             }
+            // Kept with the chat, so a restarted KodAct is answered too.
+            if verdict == Verdict::AllowedChat {
+                let rule = chat_rule(&ask.tool_name, &ask.suggestions);
+                if let Some(c) = self.chat_mut(chat) {
+                    if !c.chat_rules.contains(&rule) {
+                        c.chat_rules.push(rule);
+                    }
+                }
+                self.mark_dirty(chat, cx);
+            }
             // A plan's own answers set the mode in the same reply.
             let plan = match verdict {
                 Verdict::PlanAutoAccept => Some((
@@ -12798,7 +12917,10 @@ fix everything under 8, render it again to check, then tell me the scores before
                 cx.notify();
                 return;
             }
-            let allow = matches!(verdict, Verdict::Allowed | Verdict::AllowedAlways);
+            let allow = matches!(
+                verdict,
+                Verdict::Allowed | Verdict::AllowedAlways | Verdict::AllowedChat
+            );
             // Questions: your answers ride in the call's input; skipping
             // (or your own words typed as a denial) says so.
             if ask.tool_name == crate::backend::QUESTION_TOOL {
@@ -12822,7 +12944,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                         (false, Some(n)) => l.session.answer(
                             &ask.request_id,
                             false,
-                            false,
+                            crate::backend::Scope::Once,
                             &ask.input,
                             &ask.suggestions,
                             Some(n),
@@ -12851,7 +12973,11 @@ fix everything under 8, render it again to check, then tell me the scores before
                 l.session.answer(
                     &ask.request_id,
                     allow,
-                    verdict == Verdict::AllowedAlways,
+                    match verdict {
+                        Verdict::AllowedAlways => crate::backend::Scope::Always,
+                        Verdict::AllowedChat => crate::backend::Scope::Chat,
+                        _ => crate::backend::Scope::Once,
+                    },
                     &ask.input,
                     &ask.suggestions,
                     note.as_deref(),
@@ -14509,7 +14635,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                     if let Some(l) = self.sessions.get(&chat) {
                         let _ =
                             l.session
-                                .answer(&request_id, false, false, &input, &suggestions, None);
+                                .answer(&request_id, false, crate::backend::Scope::Once, &input, &suggestions, None);
                     }
                     return;
                 }
@@ -14798,7 +14924,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                     if let Some(l) = self.sessions.get(&chat) {
                         let _ =
                             l.session
-                                .answer(&request_id, true, false, &input, &suggestions, None);
+                                .answer(&request_id, true, crate::backend::Scope::Once, &input, &suggestions, None);
                         let _ = l.session.set_mode(ModeId::Bypass);
                     }
                     return;
@@ -14811,7 +14937,24 @@ fix everything under 8, render it again to check, then tell me the scores before
                     if let Some(l) = self.sessions.get(&chat) {
                         let _ =
                             l.session
-                                .answer(&request_id, true, false, &input, &suggestions, None);
+                                .answer(&request_id, true, crate::backend::Scope::Once, &input, &suggestions, None);
+                    }
+                    return;
+                }
+                // Allowed for this chat before (perhaps before KodAct
+                // restarted): answered for you, and KodAct told again.
+                if !crate::backend::always_asks(&tool_name)
+                    && self.chat_allows(chat, &tool_name, &suggestions)
+                {
+                    if let Some(l) = self.sessions.get(&chat) {
+                        let _ = l.session.answer(
+                            &request_id,
+                            true,
+                            crate::backend::Scope::Chat,
+                            &input,
+                            &suggestions,
+                            None,
+                        );
                     }
                     return;
                 }
@@ -19719,6 +19862,21 @@ mod tests {
         assert!(on.last().is_some_and(|p| p.scratch));
         let ids: std::collections::HashSet<_> = on.iter().map(|p| p.id).collect();
         assert_eq!(ids.len(), on.len());
+    }
+
+    #[test]
+    fn a_chat_rule_is_the_suggested_rule_or_the_tool() {
+        let sugg = super::command_rules(serde_json::json!([
+            {"type": "addRules", "destination": "localSettings", "rules": [{"toolName": "Bash", "ruleContent": "npm test -- --watch"}]}
+        ]));
+        // The rule is widened to the command, so the next `npm test` matches.
+        assert_eq!(super::chat_rule("Bash", &sugg), "Bash(npm test:*)");
+        let again = super::command_rules(serde_json::json!([
+            {"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "npm test src/a.test.ts"}]}
+        ]));
+        assert_eq!(super::chat_rule("Bash", &again), super::chat_rule("Bash", &sugg));
+        // Nothing suggested: the tool itself.
+        assert_eq!(super::chat_rule("Edit", &serde_json::json!([{"type": "setMode"}])), "Edit");
     }
 
     #[test]

@@ -741,7 +741,27 @@ impl CommandPalette {
                     Box::new(DenyWaiting),
                 ),
             );
+            if s.waiting_command().is_some() {
+                out.insert(
+                    0,
+                    act(
+                        "Edit the waiting command before allowing it",
+                        "icons/pencil.svg",
+                        Some(super::message::ASK_EDIT_KEY.into()),
+                        Box::new(EditWaitingCommand),
+                    ),
+                );
+            }
             if always {
+                out.insert(
+                    0,
+                    act(
+                        "Allow the waiting request for this chat",
+                        "icons/circle-check.svg",
+                        Some(super::message::ASK_CHAT_KEY.into()),
+                        Box::new(AllowWaitingForChat),
+                    ),
+                );
                 out.insert(
                     0,
                     act(

@@ -163,6 +163,8 @@ fn bind_keys(cx: &mut App) {
         // a letter typed straight after another is a word, not an answer).
         KeyBinding::new("y", AllowWaitingKey, Some("Workspace && !Input && !Terminal && !Browser")),
         KeyBinding::new("a", AlwaysAllowWaitingKey, Some("Workspace && !Input && !Terminal && !Browser")),
+        KeyBinding::new("c", AllowWaitingForChatKey, Some("Workspace && !Input && !Terminal && !Browser")),
+        KeyBinding::new("e", EditWaitingCommandKey, Some("Workspace && !Input && !Terminal && !Browser")),
         KeyBinding::new("n", DenyWaitingKey, Some("Workspace && !Input && !Terminal && !Browser")),
         // Not Ctrl+Shift+Esc: Windows keeps that for the Task Manager.
         KeyBinding::new("secondary-shift-x", StopAgents, Some("Workspace")),

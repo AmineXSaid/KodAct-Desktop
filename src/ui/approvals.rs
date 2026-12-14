@@ -232,7 +232,7 @@ fn row(
     // A permission waits on a running call (the rose mark, still); a
     // question on your words (the rose dot).
     let mark: AnyElement = match ask.kind {
-        AskKind::Permission => super::activity::waiting(t, f32::from(t.size.icon_xs)),
+        AskKind::Permission { .. } => super::activity::waiting(t, f32::from(t.size.icon_xs)),
         _ => div()
             .size(px(7.))
             .mx(px(2.5))
@@ -313,10 +313,17 @@ fn row(
     // Y and N answer the chat you are looking at: their keys show there only.
     let here = current == Some(ask.chat);
     let acts = div().flex().flex_wrap().gap(px(6.)).map(|d| match &ask.kind {
-        AskKind::Permission => d
+        AskKind::Permission { for_chat } => d
             .child({
                 let b = Button::primary(id("allow"), "Allow once").compact();
                 if here { b.hint("Y") } else { b }.on_click(answer(AskAnswer::Allow))
+            })
+            .when(*for_chat, |d| {
+                d.child({
+                    let b = Button::ghost(id("chat"), "Allow for this chat").compact();
+                    if here { b.hint(super::message::ASK_CHAT_KEY) } else { b }
+                        .on_click(answer(AskAnswer::AllowChat))
+                })
             })
             .child({
                 let b = Button::ghost(id("deny"), "Deny").compact();

@@ -2405,6 +2405,9 @@ impl Render for Workspace {
                         cx.notify();
                     } else if s.doc.is_some() && !s.busy() {
                         s.close_doc(cx);
+                    } else if s.command_draft.is_some() {
+                        // Editing a waiting command: Esc puts it back.
+                        s.cancel_command_edit(cx);
                     } else if s.answer_waiting(crate::state::Verdict::Denied, cx) {
                         // A tool waiting on you: Esc denies it (its card's key).
                     } else {
@@ -2562,6 +2565,18 @@ impl Render for Workspace {
                     s.answer_waiting(crate::state::Verdict::AllowedAlways, cx)
                 });
             }))
+            .on_action(cx.listener(|this, _: &AllowWaitingForChat, _, cx| {
+                this.state.update(cx, |s, cx| {
+                    s.answer_waiting(crate::state::Verdict::AllowedChat, cx)
+                });
+            }))
+            .on_action(cx.listener(|this, _: &EditWaitingCommand, _, cx| {
+                this.state.update(cx, |s, cx| {
+                    if s.waiting_command().is_some() {
+                        s.edit_command(cx);
+                    }
+                });
+            }))
             .on_action(cx.listener(|this, _: &DenyWaiting, _, cx| {
                 this.state.update(cx, |s, cx| {
                     s.answer_waiting(crate::state::Verdict::Denied, cx)
@@ -2577,6 +2592,16 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &AlwaysAllowWaitingKey, window, cx| {
                 if !this.typing() {
                     window.dispatch_action(Box::new(AlwaysAllowWaiting), cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &AllowWaitingForChatKey, window, cx| {
+                if !this.typing() {
+                    window.dispatch_action(Box::new(AllowWaitingForChat), cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &EditWaitingCommandKey, window, cx| {
+                if !this.typing() {
+                    window.dispatch_action(Box::new(EditWaitingCommand), cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &DenyWaitingKey, window, cx| {
