@@ -19,6 +19,7 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("secondary-n", "New chat", "Chats"),
     ("f2", "Rename this chat", "Chats"),
     ("secondary-shift-p", "Projects", "Chats"),
+    ("secondary-shift-b", "Board: every chat at work", "Chats"),
     ("secondary-shift-r", "Rules and memory", "Chats"),
     ("secondary-shift-d", "Design: start from the library", "Chats"),
     ("secondary-shift-i", "Install a skill", "General"),
@@ -93,6 +94,9 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("a", "Always allow what the permission asks", "Conversation"),
     ("e", "Edit the waiting command before allowing it", "Conversation"),
     ("n", "Deny the waiting permission", "Conversation"),
+    ("down", "Inbox: the next ask", "Conversation"),
+    ("up", "Inbox: the ask before", "Conversation"),
+    ("enter", "Inbox: open the ask's chat", "Conversation"),
     (
         "secondary-shift-x",
         "Stop every agent; the reply goes on",
@@ -127,6 +131,8 @@ pub fn keys(binding: &str) -> Vec<String> {
             "end" => "End".to_string(),
             "tab" => "Tab".to_string(),
             "enter" => "Enter".to_string(),
+            "up" => "↑".to_string(),
+            "down" => "↓".to_string(),
             k if k.len() == 1 => k.to_uppercase(),
             k => k.to_uppercase(),
         })

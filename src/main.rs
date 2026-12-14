@@ -144,6 +144,7 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-u", AttachFiles, Some("Workspace")),
         KeyBinding::new("secondary-shift-t", ToggleTasks, Some("Workspace")),
         KeyBinding::new("secondary-j", ShowApprovals, None),
+        KeyBinding::new("secondary-shift-b", ShowBoard, None),
         KeyBinding::new("secondary-\\", ToggleSplit, Some("Workspace")),
         KeyBinding::new("alt-f", ToggleDocFull, Some("Workspace")),
         KeyBinding::new("secondary-shift-e", TogglePanel, Some("Workspace")),
@@ -165,6 +166,10 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("a", AlwaysAllowWaitingKey, Some("Workspace && !Input && !Terminal && !Browser")),
         KeyBinding::new("c", AllowWaitingForChatKey, Some("Workspace && !Input && !Terminal && !Browser")),
         KeyBinding::new("e", EditWaitingCommandKey, Some("Workspace && !Input && !Terminal && !Browser")),
+        // The inbox, while it is open: move between its asks, open one.
+        KeyBinding::new("down", InboxNext, Some("Workspace && !Input && !Terminal && !Browser")),
+        KeyBinding::new("up", InboxPrevious, Some("Workspace && !Input && !Terminal && !Browser")),
+        KeyBinding::new("enter", InboxOpen, Some("Workspace && !Input && !Terminal && !Browser")),
         KeyBinding::new("n", DenyWaitingKey, Some("Workspace && !Input && !Terminal && !Browser")),
         // Not Ctrl+Shift+Esc: Windows keeps that for the Task Manager.
         KeyBinding::new("secondary-shift-x", StopAgents, Some("Workspace")),

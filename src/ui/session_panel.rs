@@ -1026,7 +1026,13 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
             folded("Used in this chat", used_empty),
             false,
             None,
-            used_card(t, state, s, c, &did, runs),
+            div()
+                .flex()
+                .flex_col()
+                .gap(t.space.sm)
+                .children(spend_line(t, c))
+                .child(used_card(t, state, s, c, &did, runs))
+                .into_any_element(),
         ))
         .child(card(
             t,
@@ -1052,6 +1058,45 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
         .pb(t.space.md)
         .child(cards)
         .into_any_element()
+}
+
+/// What the chat has spent, quietly: tokens written over its turns, and
+/// its cost when KodAct reported one ("~" when counted from the text).
+fn spend_line(t: &Theme, c: &crate::state::Chat) -> Option<AnyElement> {
+    let (written, estimated, cost) = c.spent();
+    if written == 0 && cost.is_none() {
+        return None;
+    }
+    let mut parts = vec![];
+    if written > 0 {
+        let tilde = if estimated { "~" } else { "" };
+        parts.push(format!("{tilde}{} tokens written", crate::context::short(written)));
+    }
+    if let Some(c) = cost {
+        parts.push(money(c));
+    }
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap(t.space.sm)
+            .px(t.space.xs)
+            .text_size(t.text.caption)
+            .text_color(t.colors.text_muted)
+            .font_features(Theme::tabular_nums())
+            .child("Spent")
+            .child(div().text_color(t.colors.text).child(parts.join(" · ")))
+            .into_any_element(),
+    )
+}
+
+/// A cost as people read it: "$0.31", or "<$0.01" for less than a cent.
+pub fn money(usd: f64) -> String {
+    if usd < 0.005 {
+        "<$0.01".into()
+    } else {
+        format!("${usd:.2}")
+    }
 }
 
 /// How long the sheen takes to cross the live line's track.

@@ -391,6 +391,8 @@ pub struct InboxAsk {
     /// What it asks, in words; `code` is the command or file it names.
     pub text: SharedString,
     pub code: Option<SharedString>,
+    /// A change's lines added and removed.
+    pub counts: Option<(usize, usize)>,
     pub kind: AskKind,
 }
 
@@ -468,6 +470,13 @@ fn ask_of(chat: &Chat) -> Option<InboxAsk> {
         since: info.at,
         text,
         code,
+        counts: call.filter(|c| !c.diff.is_empty()).map(|c| {
+            c.diff.iter().fold((0, 0), |(a, d), l| match l.kind {
+                DiffKind::Add => (a + 1, d),
+                DiffKind::Del => (a, d + 1),
+                DiffKind::Same => (a, d),
+            })
+        }),
         kind,
     })
 }
@@ -856,6 +865,41 @@ pub fn rule_name(suggestions: &serde_json::Value) -> Option<String> {
                 _ => tool.to_string(),
             })
         })
+}
+
+/// The inbox row ↑↓ lands on: `by` rows from `at` among `n`, held at
+/// either end.
+pub fn inbox_step(n: usize, at: usize, by: isize) -> usize {
+    if n == 0 {
+        return 0;
+    }
+    (at.min(n - 1) as isize + by).clamp(0, n as isize - 1) as usize
+}
+
+/// What a turn cost, from the process's running total before and after it.
+/// A total lower than before is a new process: all of it is new.
+pub fn cost_added(seen: f64, total: f64) -> f64 {
+    if total >= seen {
+        total - seen
+    } else {
+        total
+    }
+}
+
+/// A chat at rest stays on the board this long after it was last touched.
+pub const BOARD_RECENT: Duration = Duration::from_secs(2 * 3600);
+
+/// The board's order: what needs you, then what works, what failed, what
+/// finished unread, the rest; newest first within each.
+pub fn board_sort(rows: &mut [(usize, ChatStatus, SystemTime)]) {
+    let rank = |s: ChatStatus| match s {
+        ChatStatus::NeedsYou => 0,
+        ChatStatus::Working => 1,
+        ChatStatus::Error => 2,
+        ChatStatus::Unread => 3,
+        ChatStatus::Idle => 4,
+    };
+    rows.sort_by(|a, b| rank(a.1).cmp(&rank(b.1)).then(b.2.cmp(&a.2)));
 }
 
 /// Tools whose command you can edit before allowing it.
@@ -1258,6 +1302,8 @@ pub struct Chat {
     /// What you allowed for the rest of the chat (`chat_rule`): the app
     /// answers the same ask for you, even after KodAct restarts.
     pub chat_rules: Vec<String>,
+    /// What its turns have cost, in US dollars, as KodAct reported it.
+    pub cost_usd: f64,
 }
 
 /// The width a web page previews at in the file view: the panel's own, a
@@ -1556,6 +1602,7 @@ impl Chat {
             worktree: None,
             worktree_wanted: false,
             chat_rules: vec![],
+            cost_usd: 0.,
         }
     }
 
@@ -1583,6 +1630,46 @@ impl Chat {
         if succeeded {
             self.resumable = true;
         }
+    }
+
+    /// The files the running (or last) turn has changed so far: each Edit
+    /// or Write since your last message, a file counted once.
+    pub fn turn_files(&self) -> usize {
+        let since = self
+            .messages
+            .iter()
+            .rposition(|m| matches!(m, Message::User { .. }))
+            .map_or(0, |i| i + 1);
+        let mut seen: Vec<&str> = vec![];
+        for m in &self.messages[since..] {
+            if let Message::Assistant { blocks } = m {
+                for b in blocks {
+                    if let Block::Tool(t) = b {
+                        if matches!(t.kind, ToolKind::Edit | ToolKind::Write)
+                            && t.status != ToolStatus::Declined
+                            && !seen.contains(&t.target.as_ref())
+                        {
+                            seen.push(t.target.as_ref());
+                        }
+                    }
+                }
+            }
+        }
+        seen.len()
+    }
+
+    /// What the chat has used: output tokens written over its turns
+    /// (and whether any were counted from the text, not reported), and its
+    /// cost when KodAct reported one.
+    pub fn spent(&self) -> (u64, bool, Option<f64>) {
+        let (mut written, mut estimated) = (0, false);
+        for m in &self.messages {
+            if let Message::TurnEnd { usage: Some(u), .. } = m {
+                written += u.output;
+                estimated |= u.estimated;
+            }
+        }
+        (written, estimated, (self.cost_usd > 0.).then_some(self.cost_usd))
     }
 
     pub fn group(&self) -> &'static str {
@@ -1625,6 +1712,8 @@ pub enum Screen {
     /// The design library to start from: templates, examples, design
     /// systems and skills (`ui/design_home.rs`).
     Design,
+    /// Every chat at work or just done, one row each (`ui/board.rs`).
+    Board,
 }
 
 /// The design gallery's lists.
@@ -2758,6 +2847,9 @@ pub struct AppState {
     goal_waiting: std::collections::HashSet<usize>,
     /// When each running turn started.
     turn_started: std::collections::HashMap<usize, std::time::Instant>,
+    /// The running cost each chat's KodAct process last reported: a new
+    /// report adds only what came since.
+    cost_seen: std::collections::HashMap<usize, f64>,
     /// Chats whose next text starts a new block rather than running on.
     fresh_block: std::collections::HashSet<usize>,
     /// The Settings window is open, on this section.
@@ -2922,6 +3014,9 @@ pub struct AppState {
     /// Asks just answered from the inbox, sliding out: where each stood in
     /// the list, and when it went.
     pub inbox_leaving: Vec<(InboxAsk, usize, std::time::Instant)>,
+    /// The inbox row the keyboard is on (↑↓ move it; Y, C, N answer it;
+    /// Enter opens its chat).
+    pub inbox_focus: usize,
     /// Comments on lines of changes, waiting to go with your next message.
     pub line_comments: Vec<LineComment>,
     /// The line whose comment box is open: (chat, message, block, line).
@@ -3226,6 +3321,7 @@ impl AppState {
             goals: Default::default(),
             goal_waiting: Default::default(),
             turn_started: Default::default(),
+            cost_seen: Default::default(),
             fresh_block: Default::default(),
             settings_open: false,
             settings_tab: SettingsTab::General,
@@ -3303,6 +3399,7 @@ impl AppState {
             tasks_dismissed_at: None,
             approvals_dismissed_at: None,
             inbox_leaving: vec![],
+            inbox_focus: 0,
             line_comments: vec![],
             comment_draft: None,
             command_draft: None,
@@ -4043,6 +4140,7 @@ impl AppState {
                 design: c.design,
                 worktree: c.worktree,
                 chat_rules: c.chat_rules,
+                cost_usd: c.cost_usd,
                 ..Chat::new(id, project, c.title.into())
             });
             if let Some(d) = c.design_pages {
@@ -4276,6 +4374,31 @@ impl AppState {
         cx.notify();
     }
 
+    /// The board's rows: every chat that works, waits on you, failed or
+    /// finished unread, and any other touched in the last `BOARD_RECENT`;
+    /// most urgent first, then newest.
+    pub fn board(&self) -> Vec<(usize, ChatStatus)> {
+        let now = SystemTime::now();
+        let mut rows: Vec<(usize, ChatStatus, SystemTime)> = self
+            .chats
+            .iter()
+            .filter(|c| !c.archived)
+            .map(|c| (c.id, self.status(c), c.updated))
+            .filter(|(_, st, at)| {
+                *st != ChatStatus::Idle
+                    || now.duration_since(*at).is_ok_and(|d| d < BOARD_RECENT)
+            })
+            .collect();
+        board_sort(&mut rows);
+        rows.into_iter().map(|(id, st, _)| (id, st)).collect()
+    }
+
+    /// Open the board (or go back to the chat from it).
+    pub fn toggle_board(&mut self, cx: &mut Context<Self>) {
+        self.screen = if self.screen == Screen::Board { Screen::Chat } else { Screen::Board };
+        cx.notify();
+    }
+
     /// How many chats have a reply running.
     pub fn working_chats(&self) -> usize {
         self.replies.len()
@@ -4374,7 +4497,7 @@ impl AppState {
                 .chat
                 .is_none_or(|id| self.chats.iter().any(|c| c.id == id)),
             Screen::Project(id) => self.project(id).is_some(),
-            Screen::Rules | Screen::Projects | Screen::Documents | Screen::Design => true,
+            Screen::Rules | Screen::Projects | Screen::Documents | Screen::Design | Screen::Board => true,
         }
     }
 
@@ -10170,6 +10293,39 @@ fix everything under 8, render it again to check, then tell me the scores before
         self.toggle_approvals(cx);
     }
 
+    /// The inbox row the keyboard is on, kept inside the list.
+    pub fn inbox_focused(&self) -> Option<(usize, InboxAsk)> {
+        let asks = self.waiting_asks();
+        let i = self.inbox_focus.min(asks.len().checked_sub(1)?);
+        asks.into_iter().nth(i).map(|a| (i, a))
+    }
+
+    /// Move the inbox's keyboard row by `by`, stopping at either end.
+    pub fn inbox_move(&mut self, by: isize, cx: &mut Context<Self>) {
+        let n = self.waiting_asks().len();
+        if n == 0 {
+            return;
+        }
+        self.inbox_focus = inbox_step(n, self.inbox_focus, by);
+        cx.notify();
+    }
+
+    /// Answer the inbox's keyboard row; false when the answer doesn't fit
+    /// it (Allow for a question, a choice past its options).
+    pub fn inbox_answer(&mut self, answer: AskAnswer, cx: &mut Context<Self>) -> bool {
+        let Some((i, ask)) = self.inbox_focused() else { return false };
+        let fits = match (&ask.kind, answer) {
+            (AskKind::Permission { .. }, AskAnswer::Allow | AskAnswer::Deny) => true,
+            (AskKind::Permission { for_chat }, AskAnswer::AllowChat) => *for_chat,
+            (AskKind::Choice(o), AskAnswer::Pick(p)) => p < o.len(),
+            _ => false,
+        };
+        if fits {
+            self.answer_ask(ask, i, answer, cx);
+        }
+        fits
+    }
+
     /// Every ask waiting on you in a running reply, from every chat, oldest
     /// first: the inbox's rows.
     pub fn waiting_asks(&self) -> Vec<InboxAsk> {
@@ -10303,6 +10459,7 @@ fix everything under 8, render it again to check, then tell me the scores before
         let open = !self.approvals_open && !self.waiting_asks().is_empty();
         if open {
             self.open_overlay(crate::overlay::Overlay::Approvals);
+            self.inbox_focus = 0;
         }
         self.approvals_open = open;
         cx.notify();
@@ -15068,7 +15225,16 @@ fix everything under 8, render it again to check, then tell me the scores before
                     self.on_reply(req, result, cx);
                 }
             }
-            Event::TurnEnd { ms, usage, error } => {
+            Event::TurnEnd { ms, usage, error, cost } => {
+                // The process reports its running total: the chat keeps
+                // what each turn added, across processes.
+                if let Some(total) = cost {
+                    let seen = self.cost_seen.insert(chat, total).unwrap_or(0.);
+                    let added = cost_added(seen, total);
+                    if let Some(c) = self.chat_mut(chat) {
+                        c.cost_usd += added;
+                    }
+                }
                 // A compaction's turn ends in its notice, not a reply's end:
                 // "Compacted" when it worked, its error when it didn't.
                 if self.compacting.remove(&chat) {
@@ -15115,6 +15281,8 @@ fix everything under 8, render it again to check, then tell me the scores before
             }
             Event::Exited { code, detail } => {
                 self.sessions.remove(&chat);
+                // The next process counts its cost from nothing.
+                self.cost_seen.remove(&chat);
                 while self.side.get(&chat).is_some_and(|s| !s.pending.is_empty()) {
                     self.answer_side(chat, "KodAct stopped before it answered.".into(), true);
                 }
@@ -19874,6 +20042,87 @@ mod tests {
         assert!(on.last().is_some_and(|p| p.scratch));
         let ids: std::collections::HashSet<_> = on.iter().map(|p| p.id).collect();
         assert_eq!(ids.len(), on.len());
+    }
+
+    #[test]
+    fn the_board_puts_what_needs_you_first_then_the_newest() {
+        use super::ChatStatus::*;
+        let at = |s: u64| std::time::UNIX_EPOCH + std::time::Duration::from_secs(s);
+        let mut rows = vec![
+            (1, Unread, at(50)),
+            (2, Working, at(10)),
+            (3, NeedsYou, at(5)),
+            (4, Working, at(30)),
+            (5, Idle, at(99)),
+            (6, Error, at(1)),
+        ];
+        super::board_sort(&mut rows);
+        let order: Vec<usize> = rows.iter().map(|r| r.0).collect();
+        assert_eq!(order, [3, 4, 2, 6, 1, 5]);
+    }
+
+    #[test]
+    fn the_inbox_keys_move_and_stop_at_the_ends() {
+        assert_eq!(super::inbox_step(3, 0, 1), 1);
+        assert_eq!(super::inbox_step(3, 2, 1), 2);
+        assert_eq!(super::inbox_step(3, 0, -1), 0);
+        // A row answered from under it: the keys start from the last one.
+        assert_eq!(super::inbox_step(2, 5, -1), 0);
+        assert_eq!(super::inbox_step(0, 4, 1), 0);
+    }
+
+    #[test]
+    fn a_turns_cost_is_what_the_running_total_added() {
+        assert!((super::cost_added(0., 0.12) - 0.12).abs() < 1e-9);
+        assert!((super::cost_added(0.12, 0.31) - 0.19).abs() < 1e-9);
+        // A new process starts its total again.
+        assert!((super::cost_added(0.31, 0.05) - 0.05).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_turn_counts_each_file_it_changed_once() {
+        use super::*;
+        let call = |kind, target: &str, status| {
+            Block::Tool(ToolCall {
+                kind,
+                target: target.to_string().into(),
+                note: None,
+                status,
+                output: "".into(),
+                diff: vec![],
+                open: false,
+                full: false,
+                review: Default::default(),
+                images: vec![],
+                took: None,
+            })
+        };
+        let mut c = Chat::new(1, 0, "t".into());
+        c.messages.push(Message::Assistant {
+            blocks: vec![call(ToolKind::Edit, "old.rs", ToolStatus::Done)],
+        });
+        c.messages.push(Message::User {
+            text: "go".into(),
+            sent: std::time::SystemTime::now(),
+            attachments: vec![],
+            turn: None,
+        });
+        c.messages.push(Message::Assistant {
+            blocks: vec![
+                call(ToolKind::Edit, "a.rs", ToolStatus::Done),
+                call(ToolKind::Bash, "cargo test", ToolStatus::Done),
+                call(ToolKind::Edit, "a.rs", ToolStatus::Running),
+                call(ToolKind::Write, "b.rs", ToolStatus::Done),
+                call(ToolKind::Edit, "c.rs", ToolStatus::Declined),
+            ],
+        });
+        assert_eq!(c.turn_files(), 2);
+        c.cost_usd = 0.42;
+        c.messages.push(Message::TurnEnd {
+            seconds: 1.,
+            usage: Some(crate::context::Usage { output: 1200, ..Default::default() }),
+        });
+        assert_eq!(c.spent(), (1200, false, Some(0.42)));
     }
 
     #[test]

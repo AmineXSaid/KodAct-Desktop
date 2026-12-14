@@ -29,7 +29,8 @@ pub fn render(
         return None;
     }
     let n = asks.len();
-    let current = s.current;
+    // The row the keyboard is on (↑↓), by its ask.
+    let focused = s.inbox_focused().map(|(_, a)| (a.chat, a.msg, a.block));
     // Rows just answered, sliding out where they stood.
     let out_ms = super::motion::played(t.motion_ms);
     let mut rows: Vec<(InboxAsk, Option<std::time::Instant>)> =
@@ -111,7 +112,8 @@ pub fn render(
                 .max_h(px(480.))
                 .overflow_y_scroll()
                 .children(rows.into_iter().enumerate().map(|(i, (ask, gone))| {
-                    row(ask, i, i + 1 == count, gone, current, state, t)
+                    let on = gone.is_none() && focused == Some((ask.chat, ask.msg, ask.block));
+                    row(ask, i, i + 1 == count, gone, on, state, t)
                 }))
                 .into_any_element()
         };
@@ -165,7 +167,30 @@ pub fn render(
                         .child("answers go straight to the chat"),
                 ),
         )
-        .child(body);
+        .child(body)
+        // The keys, once: they act on the lit row.
+        .when(n > 0, |d| {
+            d.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x(t.space.md)
+                    .gap_y(t.space.xs)
+                    .px(t.space.lg)
+                    .py(t.space.sm)
+                    .border_t_1()
+                    .border_color(t.colors.border)
+                    .bg(t.extra.perm_bar)
+                    .text_size(t.text.caption)
+                    .text_color(t.colors.text_muted)
+                    .children([("↑↓", "to move"), ("Y C N", "to answer"), ("Enter", "opens the chat")].map(
+                        |(k, what)| {
+                            div().flex().items_center().gap(t.space.xs).child(super::kbd(t, k)).child(what)
+                        },
+                    )),
+            )
+        });
         // Arriving it fades in and rises 4px (200ms, out); leaving it fades
         // and settles back (140ms, in).
         let anim: AnyElement = if super::motion::reduced_motion() {
@@ -224,7 +249,8 @@ fn row(
     index: usize,
     last: bool,
     gone: Option<std::time::Instant>,
-    current: Option<usize>,
+    // The keyboard is on it: it is lit, and its buttons name their keys.
+    focused: bool,
     state: &Entity<AppState>,
     t: &Theme,
 ) -> AnyElement {
@@ -282,20 +308,30 @@ fn row(
                     None => ask.text.to_string(),
                 }),
         )
+        // A change names its file and its size, as its card's tab does.
         .children(ask.code.clone().map(|c| {
             div()
                 .w_full()
+                .flex()
+                .items_center()
+                .gap(t.space.sm)
                 .px(t.space.sm)
                 .py(px(3.))
                 .rounded(t.size.radius_tag)
                 .bg(t.extra.inset)
                 .border_1()
                 .border_color(t.colors.border)
-                .font_family(t.font_mono.clone())
-                .text_size(t.size.text_small)
-                .text_color(t.colors.text_strong)
-                .truncate()
-                .child(c)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .font_family(t.font_mono.clone())
+                        .text_size(t.size.text_small)
+                        .text_color(t.colors.text_strong)
+                        .truncate()
+                        .child(c),
+                )
+                .children(ask.counts.map(|(a, d)| super::message::diff_counts(a, d, t).flex_none()))
         }));
     let answer = |a: AskAnswer| {
         let (st, ask) = (state.clone(), ask.clone());
@@ -310,8 +346,8 @@ fn row(
         }
     };
     let id = |name: &str| SharedString::from(format!("{key}-{name}"));
-    // Y and N answer the chat you are looking at: their keys show there only.
-    let here = current == Some(ask.chat);
+    // Y, C and N answer the row the keyboard is on: their keys show there.
+    let here = focused;
     let acts = div().flex().flex_wrap().gap(px(6.)).map(|d| match &ask.kind {
         AskKind::Permission { for_chat } => d
             .child({
@@ -349,6 +385,13 @@ fn row(
         .px(t.space.lg)
         .py(t.space.md)
         .when(!last, |d| d.border_b_1().border_color(t.colors.border))
+        .when(focused, |d| {
+            // Lit, and marked along its left edge in the focus colour, so
+            // the keyboard's row is plain on any ground.
+            theme::selected(t, d).child(
+                div().absolute().left_0().top_0().bottom_0().w(px(2.)).bg(t.colors.primary),
+            )
+        })
         .child(who)
         .child(question)
         .child(acts);

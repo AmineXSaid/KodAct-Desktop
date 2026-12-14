@@ -96,6 +96,9 @@ pub enum Event {
         ms: u64,
         usage: Option<crate::context::Usage>,
         error: Option<String>,
+        /// What the process has cost so far, in US dollars, when it says
+        /// (`total_cost_usd`: the process's running total, not the turn's).
+        cost: Option<f64>,
     },
     /// The process couldn't start a run (bad key, unknown model...).
     Error(String),
@@ -1493,6 +1496,7 @@ impl Parser {
                     ms: v["duration_ms"].as_u64().unwrap_or(0),
                     usage: usage.filter(|u| u.total() > 0),
                     error,
+                    cost: v["total_cost_usd"].as_f64().filter(|c| *c > 0.),
                 });
             }
             Some("error") => out.push(Event::Error(
@@ -1947,7 +1951,7 @@ mod tests {
             json!({"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"lo"}}}),
             json!({"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"text","text":"Hello"},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}),
             json!({"type":"user","parent_tool_use_id":null,"message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"a\nb"}]}]}}),
-            json!({"type":"result","is_error":false,"duration_ms":1500,"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}),
+            json!({"type":"result","is_error":false,"duration_ms":1500,"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5},"total_cost_usd":0.0123}),
         ]);
         assert_eq!(ev.remove(0), Event::Break);
         assert_eq!(ev[0], Event::Text("Hel".into()));
@@ -1963,7 +1967,7 @@ mod tests {
             }
         );
         assert!(
-            matches!(&ev[4], Event::TurnEnd { ms: 1500, usage: Some(u), error: None } if u.total() == 15)
+            matches!(&ev[4], Event::TurnEnd { ms: 1500, usage: Some(u), error: None, cost: Some(c) } if u.total() == 15 && (*c - 0.0123).abs() < 1e-9)
         );
         assert_eq!(ev.len(), 5);
     }
