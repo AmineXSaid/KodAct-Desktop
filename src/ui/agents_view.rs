@@ -377,6 +377,7 @@ pub fn render(
             .children(jumper_popover)
         });
 
+    let full_active_hover = t.colors.primary.opacity(0.18);
     let full_button = super::button::KeyRow::new(
         "agent-full-view",
         SharedString::from(if v.full {
@@ -393,7 +394,7 @@ pub fn render(
             .px(t.space.sm + px(2.))
             .rounded(t.radius.compact)
             .when(v.full, |d| d.bg(t.colors.primary_tint))
-            .hover(move |s| s.bg(full_hover))
+            .hover(move |s| s.bg(if v.full { full_active_hover } else { full_hover }))
             .text_size(t.text.caption)
             .font_weight(FontWeight::MEDIUM)
             .text_color(if v.full {
@@ -513,15 +514,20 @@ pub fn render(
         .filter(|s| matches!(s.status, ToolStatus::Failed | ToolStatus::Interrupted))
         .count();
 
-    let mut touched_files: Vec<String> = Vec::new();
+    let mut touched_files: Vec<(String, String)> = Vec::new();
     for s in &run.steps {
         if matches!(
             s.kind,
             crate::state::ToolKind::Read | crate::state::ToolKind::Edit | crate::state::ToolKind::Write
         ) && !s.what.trim().is_empty()
-            && !touched_files.iter().any(|p| p == &s.what)
+            && !touched_files.iter().any(|(label, _)| label == &s.what)
         {
-            touched_files.push(s.what.clone());
+            let target = if s.detail.trim().is_empty() {
+                s.what.clone()
+            } else {
+                s.detail.clone()
+            };
+            touched_files.push((s.what.clone(), target));
         }
     }
 
@@ -608,19 +614,34 @@ pub fn render(
         )
         .when(!touched_files.is_empty(), |d| {
             let extra = touched_files.len().saturating_sub(3);
+            let hover_bg = t.colors.hover;
             d.child(
                 div()
                     .flex()
                     .flex_wrap()
                     .items_center()
                     .gap(px(4.))
-                    .children(touched_files.iter().take(3).map(|path| {
+                    .children(touched_files.iter().take(3).enumerate().map(|(i, (label, target))| {
+                        let st = state.clone();
+                        let target = target.clone();
+                        let tip = SharedString::from(format!("{target} · open file"));
                         div()
-                            .pr(t.space.xs)
+                            .id(SharedString::from(format!("agent-touched-{}-{i}", run.id)))
+                            .px(t.space.xs)
+                            .py(px(1.))
+                            .rounded(t.radius.small)
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(hover_bg))
                             .font_family(t.font_mono.clone())
-                            .text_size(t.text.caption - px(0.5))
+                            .text_size(t.text.caption)
                             .text_color(t.colors.text_muted)
-                            .child(path.clone())
+                            .tooltip(move |w, cx| {
+                                gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
+                            })
+                            .child(label.clone())
+                            .on_click(move |_, _, cx| {
+                                st.update(cx, |s, cx| s.open_named_file(&target, cx))
+                            })
                     }))
                     .when(extra > 0, |d| {
                         d.child(
@@ -1192,9 +1213,10 @@ pub fn render(
                 d.child(
                     stop_button(t, "agent-footer-stop-all", label)
                         .tooltip(|w, cx| {
-                            gpui::component::tooltip::Tooltip::new(
-                                "Stop every running agent; KodAct carries on with what they found (Ctrl+Shift+Esc)",
-                            )
+                            let shortcut = super::shortcuts::keys("secondary-shift-x").join("+");
+                            gpui::component::tooltip::Tooltip::new(format!(
+                                "Stop every running agent; KodAct carries on with what they found ({shortcut})"
+                            ))
                             .build(w, cx)
                         })
                         .on_click(move |_, _, cx| {

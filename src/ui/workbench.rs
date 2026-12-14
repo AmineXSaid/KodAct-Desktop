@@ -495,6 +495,9 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                 live,
                 key,
             };
+            let plan_live =
+                v.working && todos.iter().any(|(s, _)| *s == ToolStatus::Running);
+            let browser_live = agent_browsing(v.messages, v.working);
             super::lens::Lens::new(
                 vec![
                     super::lens::Item {
@@ -505,7 +508,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                             "icons/rows-3.svg",
                             v.session_readout.as_ref().map(|(_, p)| p.clone()),
                             false,
-                            "",
+                            "1",
                         )
                     },
                     item(
@@ -513,8 +516,8 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                         "Plan",
                         "icons/square-check.svg",
                         of(done, todos.len()),
-                        false,
-                        "1",
+                        plan_live,
+                        "2",
                     ),
                     item(
                         PanelTab::Agents,
@@ -522,7 +525,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                         "icons/network.svg",
                         of(v.agents.len() - running, v.agents.len()),
                         running > 0,
-                        "2",
+                        "3",
                     ),
                     item(
                         PanelTab::Files,
@@ -530,18 +533,19 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                         "icons/file.svg",
                         (!files.is_empty()).then(|| files.len().to_string()),
                         false,
-                        "3",
+                        "4",
                     ),
                     item(
                         PanelTab::Browser,
                         "Browser",
                         "icons/globe.svg",
                         None,
-                        false,
-                        "4",
+                        browser_live,
+                        "5",
                     ),
                 ],
                 v.tab,
+                v.width < 360.,
                 state.clone(),
             )
         },

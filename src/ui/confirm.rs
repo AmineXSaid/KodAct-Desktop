@@ -67,6 +67,17 @@ impl ConfirmWindow {
                 s.remove_worktree(chat, force, cx);
                 cx.notify();
             }),
+            Some(Confirm::CreatePr { chat }) => self.state.update(cx, |s, cx| {
+                s.confirm = None;
+                if s.current != Some(chat) {
+                    s.open_chat(chat, cx);
+                }
+                if s.busy() {
+                    s.show_toast("Wait for the reply to finish.", cx);
+                } else {
+                    s.send(super::session_panel::PR_PROMPT.into(), cx);
+                }
+            }),
             None => {}
         }
         window.dispatch_action(Box::new(super::FocusComposer), cx);
@@ -182,10 +193,18 @@ impl Render for ConfirmWindow {
                 vec![],
                 "Allow Bypass",
             ),
+            Confirm::CreatePr { .. } => (
+                "Ask KodAct to open a pull request?",
+                "This chat's changes".into(),
+                "KodAct will start a turn to commit these changes on a branch, push it, and open a pull request with gh.".into(),
+                vec![],
+                "Ask KodAct",
+            ),
         };
         let action_icon = match asked {
             Confirm::Bypass => "icons/triangle-alert.svg",
             Confirm::RestartToUpdate => "icons/refresh-cw.svg",
+            Confirm::CreatePr { .. } => "icons/git-pull-request.svg",
             _ => "icons/trash.svg",
         };
         let mut list = div()
@@ -280,8 +299,11 @@ impl Render for ConfirmWindow {
                                     this.cancel(window, cx)
                                 }))
                                 .into_any_element(),
-                            // Restarting stops work but loses nothing: not red.
-                            if asked == Confirm::RestartToUpdate {
+                            // Restarting or asking KodAct to open a PR loses nothing: not red.
+                            if matches!(
+                                asked,
+                                Confirm::RestartToUpdate | Confirm::CreatePr { .. }
+                            ) {
                                 super::button::Button::primary("confirm-delete", action)
                             } else {
                                 super::button::Button::danger("confirm-delete", action)

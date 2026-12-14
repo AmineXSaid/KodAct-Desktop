@@ -430,15 +430,21 @@ impl CommandPalette {
                 Box::new(TogglePanel),
             ),
             act(
+                "Side panel: Session",
+                "icons/rows-3.svg",
+                Some(shortcut("1")),
+                Box::new(ShowSessionView),
+            ),
+            act(
                 "Side panel: Plan",
                 "icons/route.svg",
-                Some(shortcut("1")),
+                Some(shortcut("2")),
                 Box::new(ShowPlanView),
             ),
             act(
                 "Side panel: Agents",
                 "icons/boxes.svg",
-                Some(shortcut("2")),
+                Some(shortcut("3")),
                 Box::new(ShowAgentsView),
             ),
             act(
@@ -464,13 +470,13 @@ impl CommandPalette {
             act(
                 "Side panel: Files",
                 "icons/folder.svg",
-                Some(shortcut("3")),
+                Some(shortcut("4")),
                 Box::new(ShowFilesView),
             ),
             act(
                 "Side panel: Browser",
                 "icons/globe.svg",
-                Some(shortcut("4")),
+                Some(shortcut("5")),
                 Box::new(ShowBrowserView),
             ),
             act(
@@ -1221,7 +1227,7 @@ impl CommandPalette {
                 target: Target::Mode(m),
             });
         }
-        for (tokens, label) in super::session_panel::BUDGETS {
+        for (tokens, label) in super::reasoning_menu::BUDGETS {
             out.push(Command {
                 label: format!("Thinking budget: {label}").into(),
                 group: "Models",
@@ -1615,9 +1621,10 @@ fn snippet(text: &str, needle: &str) -> Option<String> {
 /// The side panel's own commands (the panel, its views, how it sits) are
 /// grouped as "Side panel", apart from the other actions.
 fn side_panel_group(mut c: Command) -> Command {
-    const SIDE: [&str; 8] = [
+    const SIDE: [&str; 9] = [
         "TogglePanel",
         "TogglePanelFull",
+        "ShowSessionView",
         "ShowPlanView",
         "ShowAgentsView",
         "ShowFilesView",

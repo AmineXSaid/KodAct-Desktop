@@ -77,6 +77,10 @@ Lucide, 2px stroke as drawn. Sizes: 12 / 14 / 16 / 20 only.
 - `panel_footer`: 32px, the file view's status line
 - `tool_btn`: 28px, a toolbar button
 - `thumb_rail`: 112px, the thumbnail rail
+- `lens_open`: 136px, the side panel's open view pill
+- `lens_open_narrow`: 104px, the open view pill when the panel is tight
+- `lens_closed`: 30px, a closed view tab in the Lens
+- `lens_h`: 28px, the Lens tab row's height
 
 ### Surfaces
 The cream stack: the title bar and the sidebar share the canvas, the session steps up from it, cards step up again (`palette_check.rs`).

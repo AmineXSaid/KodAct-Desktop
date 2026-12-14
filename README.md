@@ -93,13 +93,14 @@ table in step.
 | Ctrl/⌘ U | Attach files and images |
 | Ctrl/⌘ Shift T | This turn's tasks |
 | Ctrl/⌘ Shift E | Side panel: plan, files, browser |
-| Ctrl/⌘ 1 | Side panel: Plan |
-| Ctrl/⌘ 2 | Side panel: Agents |
+| Ctrl/⌘ 1 | Side panel: Session |
+| Ctrl/⌘ 2 | Side panel: Plan |
+| Ctrl/⌘ 3 | Side panel: Agents |
 | Ctrl/⌘ Shift J | Jump to an agent |
 | Ctrl/⌘ Alt F | Agents panel: full view |
 | Ctrl/⌘ Alt C | Copy the shown agent's output |
-| Ctrl/⌘ 3 | Side panel: Files |
-| Ctrl/⌘ 4 | Side panel: Browser |
+| Ctrl/⌘ 4 | Side panel: Files |
+| Ctrl/⌘ 5 | Side panel: Browser |
 | Alt F | Open file: full screen, or back |
 | Ctrl/⌘ S | Open file: save your edits |
 | Ctrl/⌘ = (or +) | Open file: zoom in |

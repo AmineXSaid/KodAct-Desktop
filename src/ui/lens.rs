@@ -17,13 +17,8 @@ use super::icon;
 use crate::state::{AppState, PanelTab};
 use crate::theme::{ActiveTheme, Theme};
 
-/// The open view's tab and a closed view's square, and the gap.
-const OPEN_W: f32 = 140.;
-const CLOSED_W: f32 = 32.;
+/// The gap between tabs in the Lens.
 const GAP: f32 = 2.;
-/// Every tab's icon, open or not: one size, so the row reads as one set.
-const TAB_ICON: gpui::Pixels = px(15.);
-const H: f32 = 28.;
 
 pub struct Item {
     pub which: PanelTab,
@@ -36,7 +31,7 @@ pub struct Item {
     pub meter: Option<f32>,
     /// Work going on in it now (agents running): a live dot.
     pub live: bool,
-    /// The digit of its shortcut (Ctrl+1 for the Plan); empty for a view
+    /// The digit of its shortcut (Ctrl+1 for Session); empty for a view
     /// with none.
     pub key: &'static str,
 }
@@ -45,13 +40,19 @@ pub struct Item {
 pub struct Lens {
     items: Vec<Item>,
     open: usize,
+    compact: bool,
     state: Entity<AppState>,
 }
 
 impl Lens {
-    pub fn new(items: Vec<Item>, open: PanelTab, state: Entity<AppState>) -> Self {
+    pub fn new(items: Vec<Item>, open: PanelTab, compact: bool, state: Entity<AppState>) -> Self {
         let open = items.iter().position(|i| i.which == open).unwrap_or(0);
-        Self { items, open, state }
+        Self {
+            items,
+            open,
+            compact,
+            state,
+        }
     }
 }
 
@@ -64,10 +65,27 @@ fn dot(color: Hsla, t: &Theme) -> gpui::Div {
     div().size(px(6.)).rounded(t.radius.pill).bg(color)
 }
 
+#[cfg(test)]
+fn row_width(tabs: usize, open_w: f32, closed_w: f32) -> f32 {
+    if tabs == 0 {
+        return 0.;
+    }
+    open_w + (tabs - 1) as f32 * closed_w + (tabs as f32 + 1.) * GAP
+}
+
 impl RenderOnce for Lens {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
         let open = self.open;
+        let compact = self.compact;
+        let open_w = if compact {
+            f32::from(t.size.lens_open_narrow)
+        } else {
+            f32::from(t.size.lens_open)
+        };
+        let closed_w = f32::from(t.size.lens_closed);
+        let h = t.size.lens_h;
+        let tab_icon = t.size.icon_sm;
         let (from, to) = SLIDE.with(|s| {
             let (a, b) = s.get();
             let next = if b == open {
@@ -78,7 +96,7 @@ impl RenderOnce for Lens {
             s.set(next);
             next
         });
-        let x = |k: usize| GAP + k as f32 * (CLOSED_W + GAP);
+        let x = |k: usize| GAP + k as f32 * (closed_w + GAP);
         let (x0, x1) = (x(from), x(to));
         let ms = if super::motion::reduced_motion() {
             1
@@ -93,13 +111,13 @@ impl RenderOnce for Lens {
             div()
                 .absolute()
                 .top(px(0.))
-                .h(px(H))
-                .w(px(OPEN_W))
+                .h(h)
+                .w(px(open_w))
                 .rounded(t.radius.button),
         )
         .with_animation(
-                SharedString::from(format!("lens-{from}-{to}")),
-                Animation::new(Duration::from_millis(ms)).with_easing(gpui::ease_out_quint()),
+            SharedString::from(format!("lens-{from}-{to}-{}", compact as u8)),
+            Animation::new(Duration::from_millis(ms)).with_easing(gpui::ease_out_quint()),
             move |d, k| d.left(px(x0 + (x1 - x0) * k)),
         );
         let hover = t.colors.hover;
@@ -121,8 +139,8 @@ impl RenderOnce for Lens {
                 .id(id)
                 .relative()
                 .flex_none()
-                .h(px(H))
-                .w(px(if on { OPEN_W } else { CLOSED_W }))
+                .h(h)
+                .w(px(if on { open_w } else { closed_w }))
                 .flex()
                 .items_center()
                 .rounded(t.radius.button)
@@ -135,12 +153,14 @@ impl RenderOnce for Lens {
                 .map(|d| {
                     if on {
                         // The name and readout fade in as the underline arrives.
-                        d.px(t.space.sm + px(2.)).child(
+                        let pad = if compact { t.space.sm } else { t.space.sm + px(2.) };
+                        let gap = if compact { t.space.xs + px(2.) } else { t.space.sm };
+                        d.px(pad).child(
                             div()
                                 .w_full()
                                 .flex()
                                 .items_center()
-                                .gap(t.space.sm)
+                                .gap(gap)
                                 .text_size(t.text.body_sm)
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(t.colors.text_strong)
@@ -149,11 +169,11 @@ impl RenderOnce for Lens {
                                     Some(a) => super::anim_icon::anim_icon(
                                         a,
                                         SharedString::from(format!("lens-anim-{:?}-{from}-{to}", item.which)),
-                                        TAB_ICON,
+                                        tab_icon,
                                         t.colors.text_strong,
                                         super::anim_icon::Play::Replay { n: 0, first: from != to },
                                     ),
-                                    None => icon(item.icon, TAB_ICON, t.colors.text_strong)
+                                    None => icon(item.icon, tab_icon, t.colors.text_strong)
                                         .into_any_element(),
                                 })
                                 .child(item.label)
@@ -166,16 +186,18 @@ impl RenderOnce for Lens {
                                         .text_size(t.text.caption)
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(t.colors.text_muted)
-                                        .children(item.meter.map(|f| {
-                                            super::context_ring::ring(
-                                                px(12.),
-                                                px(2.),
-                                                f,
-                                                t.colors.border,
-                                                t.colors.primary,
-                                            )
-                                        }))
-                                        .children(item.readout.clone())
+                                        .when(!compact, |d| {
+                                            d.children(item.meter.map(|f| {
+                                                super::context_ring::ring(
+                                                    px(12.),
+                                                    px(2.),
+                                                    f,
+                                                    t.colors.border,
+                                                    t.colors.primary,
+                                                )
+                                            }))
+                                            .children(item.readout.clone())
+                                        })
                                         .when(item.live, |d| d.child(dot(t.extra.live, &t))),
                                 )
                                 .with_animation(
@@ -201,14 +223,14 @@ impl RenderOnce for Lens {
                                 Some(a) => super::anim_icon::anim_icon(
                                     a,
                                     SharedString::from(hkey.clone()),
-                                    TAB_ICON,
+                                    tab_icon,
                                     ink,
                                     super::anim_icon::Play::Replay {
                                         n: super::anim_icon::hovers(&hkey),
                                         first: false,
                                     },
                                 ),
-                                None => icon(item.icon, TAB_ICON, ink).into_any_element(),
+                                None => icon(item.icon, tab_icon, ink).into_any_element(),
                             })
                             .when(item.live, |d| {
                                 d.child(
@@ -256,5 +278,39 @@ fn tab_anim(which: crate::state::PanelTab) -> Option<&'static str> {
         Files => Some("file"),
         Browser => Some("globe"),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::{Look, Theme};
+
+    #[test]
+    fn compact_lens_fits_minimum_panel_width() {
+        for dark in [false, true] {
+            let t = Theme::of(Look::Calm, dark);
+            let header_chrome = f32::from(t.space.md + t.space.sm + t.space.xs + t.size.control) + 4.;
+            let compact_w = row_width(
+                5,
+                f32::from(t.size.lens_open_narrow),
+                f32::from(t.size.lens_closed),
+            );
+            assert!(
+                compact_w + header_chrome <= 320.,
+                "compact Lens overflows 320px: {}",
+                compact_w + header_chrome
+            );
+            let normal_w = row_width(
+                5,
+                f32::from(t.size.lens_open),
+                f32::from(t.size.lens_closed),
+            );
+            assert!(
+                normal_w + header_chrome <= f32::from(t.size.session_panel),
+                "normal Lens overflows session_panel: {}",
+                normal_w + header_chrome
+            );
+        }
     }
 }
