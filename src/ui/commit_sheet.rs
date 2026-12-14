@@ -18,6 +18,8 @@ pub struct CommitSheet {
     field: Entity<EditorState>,
     /// The field's Markdown styling.
     styling: TextDecorationCollection,
+    /// The message as shown and the styles its Markdown turned into.
+    draft: super::rich_draft::RichDraft,
     /// The ink the styling was made in: a new theme styles it again.
     styled_in: Option<gpui::Hsla>,
     /// The chat whose sheet shows: a new one starts from its draft.
@@ -45,8 +47,10 @@ impl CommitSheet {
                 if chat != this.shown {
                     this.shown = chat;
                     if let Some((_, draft)) = sheet {
+                        this.draft = super::rich_draft::RichDraft::from_markdown(&draft);
+                        let shown = this.draft.shown.clone();
                         this.field.update(cx, |f, cx| {
-                            f.set_value(draft, window, cx);
+                            f.set_value(shown, window, cx);
                             f.focus(window, cx);
                         });
                         this.restyle(cx);
@@ -58,6 +62,17 @@ impl CommitSheet {
                 match ev {
                     InputEvent::PressEnter { secondary: true, .. } => this.answer(true, window, cx),
                     InputEvent::Change => {
+                        let (now, caret) = {
+                            let f = this.field.read(cx);
+                            (f.value().to_string(), f.cursor())
+                        };
+                        if let Some(r) = this.draft.edit(&now, caret) {
+                            this.field.update(cx, |f, cx| {
+                                f.set_value(r.text.clone(), window, cx);
+                                let at = gpui::component::RopeExt::offset_to_position(f.text(), r.caret);
+                                f.set_cursor_position(at, window, cx);
+                            });
+                        }
                         this.restyle(cx);
                         cx.notify();
                     }
@@ -69,6 +84,7 @@ impl CommitSheet {
             state,
             field,
             styling,
+            draft: Default::default(),
             styled_in: None,
             shown: None,
             presence: Default::default(),
@@ -80,7 +96,8 @@ impl CommitSheet {
     fn restyle(&mut self, cx: &mut Context<Self>) {
         let text = self.field.read(cx).value().to_string();
         let t = cx.theme().clone();
-        let decorations = super::compose_style::styles(&text, &[], &t)
+        let rich = if self.draft.shown == text { self.draft.spans.clone() } else { vec![] };
+        let decorations = super::compose_style::styles_rich(&text, &[], &rich, &t)
             .into_iter()
             .map(|(r, style)| TextDecoration::new(r, style))
             .collect();
@@ -92,7 +109,11 @@ impl CommitSheet {
         let Some(chat) = self.state.read(cx).commit_sheet.as_ref().map(|(c, _)| *c) else {
             return;
         };
-        let message = self.field.read(cx).value().to_string();
+        let now = self.field.read(cx).value().to_string();
+        if now != self.draft.shown {
+            self.draft.edit(&now, usize::MAX);
+        }
+        let message = self.draft.markdown();
         if commit && message.trim().is_empty() {
             return;
         }

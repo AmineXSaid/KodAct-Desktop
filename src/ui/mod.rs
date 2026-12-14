@@ -15,6 +15,7 @@ pub mod ask_panel;
 pub mod board;
 pub mod askpass;
 pub mod commit_sheet;
+pub mod rich_draft;
 pub mod attachment_editor;
 pub mod attachments;
 pub mod autocomplete;

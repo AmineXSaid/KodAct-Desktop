@@ -14023,7 +14023,8 @@ fix everything under 8, render it again to check, then tell me the scores before
             None => {
                 let id = self.next_id;
                 self.next_id += 1;
-                let first = text.lines().next().unwrap_or_default();
+                // Its words, without the Markdown around them.
+                let first = crate::preview_text::first_line(&text, 200).unwrap_or_default();
                 let first = if first.is_empty() {
                     attachments
                         .first()

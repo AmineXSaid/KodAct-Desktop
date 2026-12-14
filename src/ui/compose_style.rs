@@ -23,7 +23,53 @@ pub fn styles(
     marks: &[(Range<usize>, Mark)],
     t: &Theme,
 ) -> Vec<(Range<usize>, HighlightStyle)> {
+    styles_rich(text, marks, &[], t)
+}
+
+/// As `styles`, with the styles a draft's marks turned into
+/// (`rich_draft.rs`): bold, italic, code, struck, a heading's or a quote's
+/// line.
+pub fn styles_rich(
+    text: &str,
+    marks: &[(Range<usize>, Mark)],
+    rich: &[(Range<usize>, super::rich_draft::Mark)],
+    t: &Theme,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    use super::rich_draft::Mark as R;
     let mut all = markdown(text, t);
+    for (r, m) in rich {
+        let r = r.start.min(text.len())..r.end.min(text.len());
+        if r.is_empty() || !text.is_char_boundary(r.start) || !text.is_char_boundary(r.end) {
+            continue;
+        }
+        let style = match m {
+            R::Bold => HighlightStyle::from(FontWeight::BOLD),
+            R::Italic => HighlightStyle::from(FontStyle::Italic),
+            R::Code => HighlightStyle {
+                color: Some(t.colors.text_strong),
+                background_color: Some(t.extra.code_inline_bg),
+                ..Default::default()
+            },
+            R::Strike => HighlightStyle {
+                strikethrough: Some(StrikethroughStyle {
+                    thickness: gpui::px(1.),
+                    color: Some(t.colors.text_muted),
+                }),
+                ..Default::default()
+            },
+            R::Heading(_) => HighlightStyle {
+                color: Some(t.colors.text_strong),
+                font_weight: Some(FontWeight::BOLD),
+                ..Default::default()
+            },
+            R::Quote => HighlightStyle {
+                color: Some(t.colors.text_muted),
+                font_style: Some(FontStyle::Italic),
+                ..Default::default()
+            },
+        };
+        all.push((r, style));
+    }
     for (r, mark) in marks {
         let r = r.start.min(text.len())..r.end.min(text.len());
         if r.is_empty() || !text.is_char_boundary(r.start) || !text.is_char_boundary(r.end) {
@@ -163,7 +209,10 @@ fn markdown(text: &str, t: &Theme) -> Vec<(Range<usize>, HighlightStyle)> {
 /// counts its box too.
 fn list_marker(line: &str) -> Option<usize> {
     let bytes = line.as_bytes();
-    let n = if matches!(bytes.first(), Some(b'-' | b'*' | b'+')) && bytes.get(1) == Some(&b' ') {
+    let n = if line.starts_with(super::rich_draft::BULLET) {
+        // A bullet the draft made of a `* `.
+        super::rich_draft::BULLET.len()
+    } else if matches!(bytes.first(), Some(b'-' | b'*' | b'+')) && bytes.get(1) == Some(&b' ') {
         2
     } else {
         let digits = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
