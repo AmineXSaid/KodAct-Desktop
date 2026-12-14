@@ -1,7 +1,7 @@
-//! The left sidebar, a sheet on the window's cream like the session beside
-//! it: the project (opening the switcher), New chat, search, the chats
-//! grouped by date (Pinned first), and you with settings at the bottom.
-//! Collapses with Ctrl/⌘B.
+//! The left sidebar, part of the window beside the session: New chat and
+//! the top rows, then the chats as an inbox (Pinned; Projects, each
+//! unfolding its chats in place; Active, as cards; Recents), and you with
+//! settings at the bottom. Collapses with Ctrl/⌘B.
 
 use gpui::component::input::{Input, InputEvent, InputState};
 use std::time::Duration;
@@ -272,6 +272,656 @@ impl Sidebar {
     }
 }
 
+/// How a chat row is drawn, by the part of the list it sits in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RowKind {
+    /// Pinned: its state or the pin, its title, a second line.
+    Pinned,
+    /// Active: a card, its state and what it does now, with its project.
+    Card,
+    /// Recents: one quiet line, the chat icon, its title and how long ago.
+    Recent,
+    /// Under an unfolded project: as Recents, set in on the project's hairline.
+    Nested,
+}
+
+impl Sidebar {
+    /// A part's head (Pinned, Projects, Active, Recents): its chevron, its
+    /// name and how many, folding it; the filter rides the first.
+    #[allow(clippy::too_many_arguments)]
+    fn part_head(
+        &self,
+        t: &crate::theme::Theme,
+        key: &'static str,
+        label: SharedString,
+        count: Option<usize>,
+        folded: bool,
+        filter: Option<gpui::AnyElement>,
+        first: bool,
+        narrowed: bool,
+        cx: &Context<Self>,
+    ) -> gpui::AnyElement {
+        let hover = t.colors.hover;
+        let said = match count {
+            Some(n) => format!("{label}, {n}"),
+            None => label.to_string(),
+        };
+        div()
+            .id(SharedString::from(format!("group-{key}")))
+            .map(|d| super::button::reachable(d, t))
+            .role(gpui::accesskit::Role::Button)
+            .aria_label(SharedString::from(said))
+            .aria_expanded(!folded)
+            .group("group-head")
+            .flex()
+            .items_center()
+            .gap(t.space.sm)
+            .h(t.size.row)
+            .mt(if first { t.space.xs } else { t.space.md })
+            .px(t.space.sm)
+            .rounded(t.radius.button)
+            .cursor_pointer()
+            .hover(move |st| st.bg(hover))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.folded.remove(key) {
+                    this.folded.insert(key.into());
+                }
+                cx.notify();
+            }))
+            .child(super::button::disclosure(!folded, t.size.chevron, t.colors.text_subtle))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(t.space.xs)
+                    .child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_size(t.text.body_sm)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.colors.text)
+                            .child(label),
+                    )
+                    .children(count.map(|n| {
+                        div()
+                            .flex_none()
+                            .font_family(t.font_mono.clone())
+                            .text_size(t.size.key_text)
+                            .text_color(t.colors.text_subtle)
+                            .child(format!("{n}"))
+                    })),
+            )
+            .children(filter.map(|f| {
+                div()
+                    .id("group-filter")
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .when(!narrowed, |d| d.invisible().group_hover("group-head", |st| st.visible()))
+                    .child(f)
+            }))
+            .into_any_element()
+    }
+
+    /// A project's row: the chevron that unfolds its chats in place, its
+    /// folder in its own colour (open while unfolded), its name, opening its
+    /// page, and, folded, its live state.
+    fn project_head(
+        &self,
+        s: &AppState,
+        p: &crate::state::Project,
+        rows: &[&crate::state::Chat],
+        open: bool,
+        t: &crate::theme::Theme,
+        cx: &Context<Self>,
+    ) -> gpui::AnyElement {
+        let hover = t.colors.hover;
+        let pid = p.id;
+        let waiting = rows.iter().filter(|c| s.status(c) == ChatStatus::NeedsYou).count();
+        let working = rows.iter().filter(|c| s.status(c) == ChatStatus::Working).count();
+        let active_project = s.screen == Screen::Project(pid);
+        let remote = crate::remote::Remote::parse(&p.path);
+        // Where it lives and its branch, in its tooltip: the row keeps its
+        // width for the name.
+        let place = match &remote {
+            Some(r) => format!("{} · {}", r.target.label(), r.path),
+            None => super::paths::home_short(&p.path),
+        };
+        let tip: SharedString = if p.branch.is_empty() {
+            place.into()
+        } else {
+            format!("{place} · on {}", p.branch).into()
+        };
+        // A remote project's machine, in a word beside its name, so two
+        // projects of one name tell apart at a glance.
+        let machine = remote.map(|r| r.target.kind());
+        let state = self.state.clone();
+        let key = format!("project-{pid}");
+        div()
+            .id(("project-row", pid))
+            .map(|d| super::button::reachable(d, t))
+            .role(gpui::accesskit::Role::Button)
+            .aria_label(SharedString::from(format!(
+                "{}, {} {}{}",
+                p.name,
+                rows.len(),
+                if rows.len() == 1 { "chat" } else { "chats" },
+                if waiting > 0 { format!(", {waiting} need you") } else { String::new() }
+            )))
+            .aria_expanded(open)
+            .when(active_project, |d| d.aria_selected(true))
+            .group("project-row")
+            .flex()
+            .items_center()
+            .gap(t.space.sm)
+            .h(t.size.row)
+            .pl(t.space.xs)
+            .pr(t.space.sm)
+            .rounded(t.radius.button)
+            .cursor_pointer()
+            .when(active_project, |d| crate::theme::selected(t, d))
+            .when(!active_project, |d| d.hover(move |st| st.bg(hover)))
+            .tooltip(move |w, cx| gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
+            .on_click(move |_, _, cx| state.update(cx, |s, cx| s.show_project(pid, cx)))
+            // The chevron: unfolds the chats here, not the page.
+            .child(
+                div()
+                    .id(("project-unfold", pid))
+                    .map(|d| super::button::reachable(d, t))
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label(if open { "Fold its chats" } else { "Show its chats" })
+                    .aria_expanded(open)
+                    .size(t.size.icon)
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(t.radius.small)
+                    .hover(move |st| st.bg(hover))
+                    .child(super::button::disclosure(open, t.size.chevron, t.colors.text_subtle))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        if !this.folded.remove(&key) {
+                            this.folded.insert(key.clone());
+                        }
+                        cx.notify();
+                    })),
+            )
+            .child(project_folder(t.project_hue(pid), open, t.size.icon))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(t.space.xs)
+                    .child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_size(t.text.body)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(if active_project { t.colors.text_strong } else { t.colors.text })
+                            .child(p.name.clone()),
+                    )
+                    .children(machine.map(|kind| {
+                        div()
+                            .flex_none()
+                            .text_size(t.text.caption)
+                            .text_color(t.colors.text_subtle)
+                            .child(kind)
+                    })),
+            )
+            // Folded, its live state, where its rows don't show it: the hand
+            // when something in it waits on you, the arc and how many while
+            // work runs.
+            .when(!open && waiting > 0, |d| {
+                d.child(icon("icons/hand.svg", t.size.icon_xs, t.extra.waits))
+            })
+            .when(!open && working > 0, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .child(super::spinner::working(
+                            12.,
+                            t.extra.warning,
+                            SharedString::from(format!("project-arc-{pid}")),
+                        ))
+                        .child(
+                            div()
+                                .font_family(t.font_mono.clone())
+                                .text_size(t.size.text_tiny)
+                                .text_color(t.colors.text_muted)
+                                .child(format!("{working}")),
+                        ),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// One chat in the list, and under a live card the agents its reply
+    /// started. `place` counts rows down the whole list: a chat that rose
+    /// to the top of its part rises into its new place.
+    #[allow(clippy::too_many_arguments)]
+    fn chat_row(
+        &mut self,
+        s: &AppState,
+        c: &crate::state::Chat,
+        kind: RowKind,
+        place: &mut usize,
+        row_hover: Option<usize>,
+        t: &crate::theme::Theme,
+        cx: &Context<Self>,
+    ) -> Vec<gpui::AnyElement> {
+        let hover = t.colors.hover;
+        let id = c.id;
+        // A chat under its project shows again in Active or Recents: only
+        // that place counts, or the two would bump each other every frame.
+        let bump = if kind == RowKind::Nested {
+            0
+        } else {
+            let was = self.places.insert(id, *place);
+            let here = *place;
+            *place += 1;
+            if was.is_some_and(|w| w > here) {
+                *self.bumps.entry(id).or_default() += 1;
+            }
+            self.bumps.get(&id).copied().unwrap_or(0)
+        };
+        let selected = s.screen == Screen::Chat && s.current == Some(id);
+        let pinned = c.pinned;
+        let state = self.state.clone();
+        let state_pin = self.state.clone();
+        let status = s.status(c);
+        let remote = s.chat_remote(id).map(|r| r.target.icon());
+        let branch: Option<SharedString> = c.worktree.as_ref().map(|w| w.branch.clone().into());
+        let unread = status == ChatStatus::Unread;
+        let editing = s.renaming == Some(id);
+        let menu_open = s.chat_menu == Some(id);
+        let card = kind == RowKind::Card;
+        let quiet = matches!(kind, RowKind::Recent | RowKind::Nested);
+        // The project it works in: a quiet folder on a pinned row, a grey
+        // tag on a card. Recents and a project's own rows need neither.
+        let project = s.project(c.project).filter(|p| !p.scratch);
+        let folder: Option<SharedString> = project
+            .filter(|_| kind == RowKind::Pinned)
+            .map(|p| p.name.clone());
+        let tag = project.filter(|_| card).map(|p| (p.id, p.name.clone()));
+        let (state_menu, state_right) = (self.state.clone(), self.state.clone());
+        let sub = if quiet { None } else { second_line(s, c, status, t) };
+        let said = format!(
+            "{}{}{}",
+            c.title,
+            match status {
+                ChatStatus::Working => ", working",
+                ChatStatus::NeedsYou => ", needs you",
+                ChatStatus::Error => ", ended on an error",
+                ChatStatus::Unread => ", new reply",
+                ChatStatus::Idle => "",
+            },
+            if pinned { ", pinned" } else { "" }
+        );
+        // Its lead: on a quiet row the chat icon, or its state while live;
+        // a pinned chat at rest, the pin.
+        let lead = if quiet && matches!(status, ChatStatus::Idle) {
+            div()
+                .w(t.size.icon_sm)
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon("icons/chat.svg", t.size.icon_sm, t.colors.text_subtle))
+                .into_any_element()
+        } else if pinned && status == ChatStatus::Idle {
+            div()
+                .w(t.size.icon_sm)
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon("icons/pin.svg", t.size.icon_xs, t.colors.text_subtle))
+                .into_any_element()
+        } else {
+            status_mark(status, id, t)
+        };
+        let row = div()
+            .id(("chat", id))
+            .map(|d| super::button::reachable(d, t))
+            .role(gpui::accesskit::Role::Button)
+            .aria_label(SharedString::from(said))
+            .aria_selected(selected)
+            .group("row")
+            .flex()
+            .items_center()
+            .gap(t.space.sm)
+            .map(|d| {
+                if card {
+                    d.min_h(t.size.chat_row).py(t.space.sm).mb(t.space.xs)
+                } else if sub.is_some() {
+                    d.min_h(t.size.chat_row).py(t.space.xs)
+                } else if quiet {
+                    d.h(t.size.row)
+                } else {
+                    d.h(t.size.chat_row)
+                }
+            })
+            .px(t.space.md)
+            .text_size(if quiet { t.text.body_sm } else { t.text.body })
+            .rounded(t.radius.card)
+            .cursor_pointer()
+            .text_color(if selected { t.colors.text_strong } else { t.colors.text_body })
+            .relative()
+            // A card: the raised ground and an edge you can see; waiting on
+            // you, its leading edge in the waiting colour.
+            .when(card && !selected, |d| {
+                d.bg(t.colors.surface)
+                    .border_1()
+                    .border_color(t.colors.border)
+                    .when(status == ChatStatus::NeedsYou, |d| {
+                        d.border_l_2().border_color(t.extra.waits)
+                    })
+            })
+            // Open: the selected ground and an edge you can see.
+            .when(selected, |d| {
+                crate::theme::selected(t, d)
+                    .border_1()
+                    .border_color(t.extra.border_strong)
+            })
+            .when(!selected && row_hover == Some(id), |d| {
+                d.child(super::motion::hover_wash(("chat-wash", id), hover, t))
+            })
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                let next = match (*on, this.row_hover) {
+                    (true, _) => Some(id),
+                    (false, Some(r)) if r == id => None,
+                    (false, other) => other,
+                };
+                if next != this.row_hover {
+                    this.row_hover = next;
+                    cx.notify();
+                }
+            }))
+            .map(|d| {
+                if editing {
+                    // The title, editable: Enter or a click away keeps it, Esc puts it back.
+                    let cancel = self.state.clone();
+                    d.child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .capture_key_down(move |ev: &gpui::KeyDownEvent, window, cx| {
+                                if ev.keystroke.key == "escape" {
+                                    cx.stop_propagation();
+                                    cancel.update(cx, |s, cx| s.cancel_rename(cx));
+                                    window.dispatch_action(Box::new(FocusComposer), cx);
+                                }
+                            })
+                            .child(Input::new(&self.rename).appearance(false).text_size(t.text.body_sm)),
+                    )
+                } else {
+                    d.child(lead)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(if card { px(2.) } else { px(0.) })
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_ellipsis()
+                                        .when(card, |d| d.font_weight(FontWeight::MEDIUM))
+                                        .when(unread, |d| {
+                                            d.font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(t.colors.text_strong)
+                                        })
+                                        // At rest for a week: a step back.
+                                        .when(
+                                            !selected
+                                                && status == ChatStatus::Idle
+                                                && steps_back(minutes_since(c.updated)),
+                                            |d| d.text_color(t.colors.text_muted),
+                                        )
+                                        .child(c.title.clone()),
+                                )
+                                // What it does now, what it waits on, or what
+                                // it left behind; on a card, its project at
+                                // the end, a grey tag.
+                                .when(sub.is_some() || tag.is_some(), |d| {
+                                    d.child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(t.space.sm)
+                                            .min_w_0()
+                                            .child(div().flex_1().min_w_0().children(sub))
+                                            .children(tag.map(|(pid, name)| {
+                                                div()
+                                                    .flex_none()
+                                                    .max_w(px(96.))
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap(px(3.))
+                                                    .text_size(t.text.caption)
+                                                    .text_color(t.colors.text_subtle)
+                                                    .group_hover("row", |st| st.invisible())
+                                                    .child(project_folder(
+                                                        t.project_hue(pid),
+                                                        false,
+                                                        t.size.icon_xs,
+                                                    ))
+                                                    .child(
+                                                        div()
+                                                            .min_w_0()
+                                                            .overflow_hidden()
+                                                            .whitespace_nowrap()
+                                                            .text_ellipsis()
+                                                            .child(name),
+                                                    )
+                                            })),
+                                    )
+                                }),
+                        )
+                        // At rest, a pinned chat that works in a project shows
+                        // a quiet folder (its project in the tooltip).
+                        .when_some(
+                            folder.filter(|_| {
+                                remote.is_none() && branch.is_none() && status == ChatStatus::Idle
+                            }),
+                            |d, name| {
+                                d.child(
+                                    div()
+                                        .id(("chat-folder", id))
+                                        .flex_none()
+                                        .group_hover("row", |st| st.invisible())
+                                        .when(menu_open, |d| d.invisible())
+                                        .tooltip(move |w, cx| {
+                                            gpui::component::tooltip::Tooltip::new(format!(
+                                                "In project {name}"
+                                            ))
+                                            .build(w, cx)
+                                        })
+                                        .child(project_folder(
+                                            t.project_hue(c.project),
+                                            false,
+                                            t.size.icon_xs,
+                                        )),
+                                )
+                            },
+                        )
+                        // A chat in a worktree of its own shows a branch,
+                        // named in the tooltip.
+                        .when_some(
+                            branch.filter(|_| remote.is_none() && status == ChatStatus::Idle),
+                            |d, branch| {
+                                d.child(
+                                    div()
+                                        .id(("chat-worktree", id))
+                                        .flex_none()
+                                        .group_hover("row", |st| st.invisible())
+                                        .when(menu_open, |d| d.invisible())
+                                        .tooltip(move |w, cx| {
+                                            gpui::component::tooltip::Tooltip::new(format!(
+                                                "In its own worktree, on {branch}"
+                                            ))
+                                            .build(w, cx)
+                                        })
+                                        .child(icon(
+                                            "icons/git-branch.svg",
+                                            t.size.icon_xs,
+                                            t.colors.text_subtle,
+                                        )),
+                                )
+                            },
+                        )
+                        // How long ago it last moved ("now", "2m", "9h",
+                        // "3d"), quiet at the row's end; hover shows the
+                        // actions there. Waiting, who it waits on.
+                        .when(!matches!(status, ChatStatus::Working | ChatStatus::NeedsYou), |d| {
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .when(card, |d| d.self_start())
+                                    .group_hover("row", |st| st.invisible())
+                                    .when(menu_open, |d| d.invisible())
+                                    .font_family(t.font_mono.clone())
+                                    .text_size(t.size.key_text)
+                                    .map(|d| match crate::state::waiting_for(c) {
+                                        Some(asks) => d
+                                            .text_color(t.extra.waits)
+                                            .child(if asks { "asks" } else { "you" }),
+                                        None => d
+                                            .text_color(t.colors.text_subtle)
+                                            .child(ago(minutes_since(c.updated))),
+                                    }),
+                            )
+                        })
+                        // At rest, a chat on another machine shows where,
+                        // as Claude Code marks a cloud session.
+                        .when_some(remote.filter(|_| status == ChatStatus::Idle), |d, glyph| {
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .group_hover("row", |st| st.invisible())
+                                    .when(menu_open, |d| d.invisible())
+                                    .child(icon(glyph, t.size.icon_sm, t.colors.text_subtle)),
+                            )
+                        })
+                        .child(
+                            // On hover: pin, and the chat's menu.
+                            div()
+                                .flex()
+                                .flex_none()
+                                .gap(px(2.))
+                                .absolute()
+                                .right(t.space.xs)
+                                .when(card, |d| d.top(t.space.xs))
+                                .invisible()
+                                .group_hover("row", |st| st.visible())
+                                .when(menu_open, |d| d.visible())
+                                .child(
+                                    div()
+                                        .id(("pin", id))
+                                        .map(|d| super::button::reachable(d, t))
+                                        .role(gpui::accesskit::Role::Button)
+                                        .aria_label(if pinned { "Unpin" } else { "Pin" })
+                                        .p(px(3.))
+                                        .rounded(t.radius.small)
+                                        .hover(move |st| st.bg(hover))
+                                        .child(icon(
+                                            "icons/pin.svg",
+                                            t.size.icon_sm,
+                                            if pinned { t.colors.primary } else { t.colors.text_subtle },
+                                        ))
+                                        .on_click(move |_, _, cx| {
+                                            cx.stop_propagation();
+                                            state_pin.update(cx, |s, cx| s.toggle_pin(id, cx));
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .id(("chat-more", id))
+                                        .map(|d| super::button::reachable(d, t))
+                                        .role(gpui::accesskit::Role::Button)
+                                        .aria_label("More for this chat")
+                                        .p(px(3.))
+                                        .rounded(t.radius.small)
+                                        .hover(move |st| st.bg(hover))
+                                        .when(menu_open, |d| d.bg(hover))
+                                        .child(icon("icons/ellipsis.svg", t.size.icon_sm, t.colors.text_muted))
+                                        .on_click(move |ev, _, cx| {
+                                            cx.stop_propagation();
+                                            let at = ev.position();
+                                            state_menu.update(cx, |s, cx| s.chat_menu_from(id, at, cx));
+                                        }),
+                                ),
+                        )
+                }
+            })
+            .on_mouse_down(gpui::MouseButton::Right, move |ev, _, cx| {
+                cx.stop_propagation();
+                let at = ev.position;
+                state_right.update(cx, |s, cx| {
+                    s.chat_menu_at = at;
+                    s.open_chat_menu(Some(id), cx)
+                });
+            })
+            .on_click(move |_, _, cx| state.update(cx, |s, cx| s.open_chat(id, cx)));
+        let mut out = vec![if bump > 0 {
+            super::motion::row_in(row, SharedString::from(format!("chat-pop-{id}-{bump}")), 0, t)
+        } else {
+            row.into_any_element()
+        }];
+        if card {
+            out.extend(agent_rows(s, c, status, t));
+        }
+        out
+    }
+}
+
+/// A project's folder (Tabler), in the project's own colour: a soft tint
+/// of that colour inside and its outline over it, open while its chats show.
+fn project_folder(
+    color: gpui::Hsla,
+    open: bool,
+    size: gpui::Pixels,
+) -> gpui::AnyElement {
+    let (fill, line) = if open {
+        ("icons/project-folder-open-fill.svg", "icons/project-folder-open.svg")
+    } else {
+        ("icons/project-folder-fill.svg", "icons/project-folder.svg")
+    };
+    div()
+        .size(size)
+        .flex_none()
+        .relative()
+        .child(icon(fill, size, color.opacity(0.28)).absolute().top_0().left_0())
+        .child(icon(line, size, color).absolute().top_0().left_0())
+        .into_any_element()
+}
+
+/// Whether a chat goes to Active (a card) rather than Recents: it runs,
+/// waits on you, ended on an error, or has a reply you haven't read.
+fn is_active(status: ChatStatus) -> bool {
+    !matches!(status, ChatStatus::Idle)
+}
+
+/// Whether a project's chats show under it: the project you're in starts
+/// unfolded and the others folded; its chevron turns that around.
+fn project_open(is_current: bool, turned: bool) -> bool {
+    is_current != turned
+}
+
 impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let row_hover = self.row_hover;
@@ -285,6 +935,7 @@ impl Render for Sidebar {
         let s = self.state.read(cx);
         let q = s.search.to_lowercase();
         let name: SharedString = s.user_name.clone().unwrap_or_else(|| "Welcome".into());
+        let avatar = s.avatar.clone();
         let hover = t.colors.hover;
         let loading = s.loading;
         // Under your name: how many endpoints there are ("3 endpoints").
@@ -311,17 +962,18 @@ impl Render for Sidebar {
                 // Archived chats only when the filter asks for them.
                 && c.archived == s.show_archived
         };
-        // The list in parts, as Orca's: what you pinned; then each project
-        // with its chats under it (the one you're in first, then the most
-        // recently busy); then plain chats. In each, what waits on you
-        // first, then what works, then the newest; the head carries the
-        // part's live state, and folds it.
+        // The list as an inbox (Orca, T3 Code): what you pinned; your
+        // projects, each unfolding its chats in place; then Active, every
+        // chat that runs, waits on you or has news, as a card; then
+        // Recents, the rest, one quiet line each, newest first. A search
+        // looks through Active and Recents alone, where every chat is.
         let pinned_projects: Vec<_> = s
             .projects
             .iter()
             .filter(|p| p.pinned && q.is_empty())
             .collect();
         let narrowed = !s.all_chats || s.show_archived;
+        let searching = !q.is_empty();
         let mut any = false;
         let mut place = 0usize;
         let live_rank = |c: &&crate::state::Chat| match s.status(c) {
@@ -330,11 +982,80 @@ impl Render for Sidebar {
             _ => 2,
         };
         let visible: Vec<&crate::state::Chat> = s.chats.iter().filter(shown).collect();
-        let mut groups: Vec<(String, Option<usize>, Vec<&crate::state::Chat>)> = vec![];
-        let pinned_rows: Vec<_> = visible.iter().copied().filter(|c| c.pinned).collect();
+
+        // Pinned: the projects and chats you keep at hand.
+        let mut pinned_rows: Vec<_> = visible.iter().copied().filter(|c| c.pinned).collect();
         if !pinned_rows.is_empty() || !pinned_projects.is_empty() {
-            groups.push(("pinned".into(), None, pinned_rows));
+            let folded = !searching && self.folded.contains("pinned");
+            let first = !any;
+            any = true;
+            list = list.child(self.part_head(
+                &t,
+                "pinned",
+                "Pinned".into(),
+                None,
+                folded,
+                if first { filter.take() } else { None },
+                first,
+                narrowed,
+                cx,
+            ));
+            if !folded {
+                for p in &pinned_projects {
+                    let (state, id) = (self.state.clone(), p.id);
+                    let active = s.screen == Screen::Project(p.id);
+                    list = list.child(
+                        div()
+                            .id(("pinned-project", p.id))
+                            .map(|d| super::button::reachable(d, &t))
+                            .role(gpui::accesskit::Role::Button)
+                            .aria_label(SharedString::from(format!("Project {}", p.name)))
+                            .aria_selected(active)
+                            .flex()
+                            .items_center()
+                            .gap(t.space.sm)
+                            .h(t.size.row)
+                            .px(t.space.md)
+                            .rounded(t.radius.button)
+                            .cursor_pointer()
+                            .text_size(t.text.body)
+                            .text_color(if active {
+                                t.colors.text_strong
+                            } else {
+                                t.colors.text_body
+                            })
+                            .when(active, |d| crate::theme::selected(&t, d))
+                            .when(!active, |d| d.hover(move |st| st.bg(hover)))
+                            .child(
+                                div()
+                                    .w(t.size.icon_sm)
+                                    .flex_none()
+                                    .flex()
+                                    .justify_center()
+                                    .child(project_folder(t.project_hue(p.id), false, t.size.icon_sm)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .child(p.name.clone()),
+                            )
+                            .on_click(move |_, _, cx| state.update(cx, |s, cx| s.show_project(id, cx))),
+                    );
+                }
+                pinned_rows.sort_by_key(live_rank);
+                for c in pinned_rows {
+                    list = list.children(self.chat_row(s, c, RowKind::Pinned, &mut place, row_hover, &t, cx));
+                }
+            }
         }
+
+        // Projects: each with its folder in its own colour; the chevron
+        // unfolds its chats in place, the name opens its page. The one
+        // you're in starts unfolded.
         let newest = |pid: usize| {
             visible
                 .iter()
@@ -348,618 +1069,111 @@ impl Render for Sidebar {
             .filter(|p| !p.scratch && visible.iter().any(|c| !c.pinned && c.project == p.id))
             .collect();
         projects.sort_by_key(|p| (p.id != s.current_project, std::cmp::Reverse(newest(p.id))));
-        for p in projects {
-            let rows = visible
-                .iter()
-                .copied()
-                .filter(|c| !c.pinned && c.project == p.id)
-                .collect();
-            groups.push((format!("project-{}", p.id), Some(p.id), rows));
-        }
-        let plain: Vec<_> = visible
-            .iter()
-            .copied()
-            .filter(|c| !c.pinned && s.project(c.project).is_none_or(|p| p.scratch))
-            .collect();
-        if !plain.is_empty() {
-            groups.push(("plain".into(), None, plain));
-        }
-        let captions = part_captions(groups.iter().map(|g| g.1.is_some()));
-        for ((gkey, project, mut rows), caption) in groups.into_iter().zip(captions) {
-            let in_pinned = gkey == "pinned";
-            if let Some(label) = caption {
-                let first_row = !any;
-                any = true;
-                let proj_folded = q.is_empty() && self.folded.contains("projects");
-                list = list.child(
-                    div()
-                        .id("group-projects")
-                        .map(|d| super::button::reachable(d, &t))
-                        .role(gpui::accesskit::Role::Button)
-                        .aria_label(label)
-                        .aria_expanded(!proj_folded)
-                        .group("group-head")
-                        .flex()
-                        .items_center()
-                        .gap(t.space.sm)
-                        .h(t.size.row)
-                        .mt(if first_row { t.space.xs } else { t.space.md })
-                        .px(t.space.sm)
-                        .rounded(t.radius.button)
-                        .cursor_pointer()
-                        .hover(move |st| st.bg(hover))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if !this.folded.remove("projects") {
-                                this.folded.insert("projects".into());
-                            }
-                            cx.notify();
-                        }))
-                        .child(super::button::disclosure(
-                            !proj_folded,
-                            t.size.chevron,
-                            t.colors.text_subtle,
-                        ))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .text_size(t.text.body_sm)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(t.colors.text)
-                                .child(label),
-                        )
-                        .when(first_row, |d| {
-                            d.children(filter.take().map(|f| {
-                                div()
-                                    .id("group-filter")
-                                    .on_click(|_, _, cx| cx.stop_propagation())
-                                    .when(!narrowed, |d| {
-                                        d.invisible().group_hover("group-head", |st| st.visible())
-                                    })
-                                    .child(f)
-                            }))
-                        }),
-                );
-            }
-            if project.is_some() && q.is_empty() && self.folded.contains("projects") {
-                continue;
-            }
-            if in_pinned {
-                rows.sort_by_key(live_rank);
-            } else {
-                rows.sort_by_key(|c| (live_rank(c), std::cmp::Reverse(c.updated)));
-            }
-            let projects_here = if in_pinned {
-                pinned_projects.as_slice()
-            } else {
-                &[]
-            };
+        if !searching && !projects.is_empty() {
+            let folded = self.folded.contains("projects");
             let first = !any;
             any = true;
-            let folded = if project.is_some() {
-                q.is_empty()
-            } else {
-                q.is_empty() && self.folded.contains(&gkey)
-            };
-            let waiting = rows.iter().filter(|c| s.status(c) == ChatStatus::NeedsYou).count();
-            let working = rows.iter().filter(|c| s.status(c) == ChatStatus::Working).count();
-            let name: SharedString = match project {
-                Some(id) => s.project(id).map(|p| p.name.clone()).unwrap_or_default(),
-                None if in_pinned => "Pinned".into(),
-                None => "Recents".into(),
-            };
-            let active_project = project.is_some_and(|id| s.screen == Screen::Project(id));
-            let where_ = project.and_then(|id| s.project(id)).map(|p| {
-                let remote = crate::remote::Remote::parse(&p.path);
-                let tip: SharedString = match &remote {
-                    Some(r) => format!("{} · {}", r.target.label(), r.path).into(),
-                    None => super::paths::home_short(&p.path).into(),
-                };
-                (remote.map(|r| (r.target.icon(), r.target.kind())), tip)
-            });
-            let lead = group_lead(
+            list = list.child(self.part_head(
                 &t,
-                project.map(|_| name.as_ref()),
-                where_.as_ref().and_then(|(at, _)| at.map(|(glyph, _)| glyph)),
-            );
-            // A remote project's machine, in a word beside its name, so two
-            // projects of one name tell apart at a glance.
-            let machine = where_.as_ref().and_then(|(at, _)| at.map(|(_, kind)| kind));
-            let place_tip = where_.map(|(_, tip)| tip);
-            let gk = gkey.clone();
-            let state_proj = self.state.clone();
-            list = list.child(
-                div()
-                    .id(SharedString::from(format!("group-{gkey}")))
-                    .map(|d| super::button::reachable(d, &t))
-                    .role(gpui::accesskit::Role::Button)
-                    .aria_label(SharedString::from(format!(
-                        "{name}, {} {}{}",
-                        rows.len(),
-                        if rows.len() == 1 { "chat" } else { "chats" },
-                        if waiting > 0 { format!(", {waiting} need you") } else { String::new() }
-                    )))
-                    .when(project.is_none(), |d| d.aria_expanded(!folded))
-                    .when(active_project, |d| d.aria_selected(true))
-                    .group("group-head")
-                    .flex()
-                    .items_center()
-                    .gap(t.space.sm)
-                    .h(t.size.row)
-                    .mt(if first || caption.is_some() { t.space.xs } else { t.space.md })
-                    .px(t.space.sm)
-                    .rounded(t.radius.button)
-                    .cursor_pointer()
-                    .when(active_project, |d| crate::theme::selected(&t, d))
-                    .when(!active_project, |d| d.hover(move |st| st.bg(hover)))
-                    .when_some(place_tip, |d, tip| {
-                        d.tooltip(move |w, cx| {
-                            gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
-                        })
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(pid) = project {
-                            state_proj.update(cx, |s, cx| s.show_project(pid, cx));
-                        } else {
-                            if !this.folded.remove(&gk) {
-                                this.folded.insert(gk.clone());
-                            }
-                            cx.notify();
-                        }
-                    }))
-                    .when(project.is_none(), |d| {
-                        d.child(super::button::disclosure(
-                            !folded,
-                            t.size.chevron,
-                            t.colors.text_subtle,
-                        ))
-                    })
-                    .children(lead)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
+                "projects",
+                "Projects".into(),
+                None,
+                folded,
+                if first { filter.take() } else { None },
+                first,
+                narrowed,
+                cx,
+            ));
+            if !folded {
+                for p in projects {
+                    let mut rows: Vec<_> = visible
+                        .iter()
+                        .copied()
+                        .filter(|c| !c.pinned && c.project == p.id)
+                        .collect();
+                    rows.sort_by_key(|c| (live_rank(c), std::cmp::Reverse(c.updated)));
+                    let open = project_open(
+                        p.id == s.current_project,
+                        self.folded.contains(&format!("project-{}", p.id)),
+                    );
+                    list = list.child(self.project_head(s, p, &rows, open, &t, cx));
+                    if open {
+                        // Its chats, set in under the folder on a hairline;
+                        // an id of its own, as the same chats show in Recents.
+                        let mut nest = div()
+                            .id(("project-chats", p.id))
                             .flex()
-                            .items_center()
-                            .gap(t.space.xs)
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .text_size(t.text.body_sm)
-                                    .font_weight(if project.is_some() && !active_project {
-                                        FontWeight::MEDIUM
-                                    } else {
-                                        FontWeight::SEMIBOLD
-                                    })
-                                    .text_color(if project.is_some() && !active_project {
-                                        t.colors.text_muted
-                                    } else {
-                                        t.colors.text
-                                    })
-                                    .child(name),
-                            )
-                            .children(machine.map(|kind| {
-                                div()
-                                    .flex_none()
-                                    .text_size(t.text.caption)
-                                    .text_color(t.colors.text_subtle)
-                                    .child(kind)
-                            })),
-                    )
-                    .when(first, |d| {
-                        d.children(filter.take().map(|f| {
-                            div()
-                                .id("group-filter")
-                                .on_click(|_, _, cx| cx.stop_propagation())
-                                .when(!narrowed, |d| {
-                                    d.invisible().group_hover("group-head", |st| st.visible())
-                                })
-                                .child(f)
-                        }))
-                    })
-                    // Its live state, where its rows don't show it (a
-                    // project, whose chats open on its page, or a folded
-                    // part): the hand when something in it waits on you,
-                    // the arc and how many while work runs.
-                    .when(waiting > 0 && (project.is_some() || folded), |d| {
-                        d.child(icon("icons/hand.svg", t.size.icon_xs, t.extra.waits))
-                    })
-                    .when(working > 0 && (project.is_some() || folded), |d| {
-                        d.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(4.))
-                                .child(super::spinner::working(
-                                    12.,
-                                    t.extra.warning,
-                                    SharedString::from(format!("group-arc-{gkey}")),
-                                ))
-                                .child(
-                                    div()
-                                        .font_family(t.font_mono.clone())
-                                        .text_size(t.size.text_tiny)
-                                        .text_color(t.colors.text_muted)
-                                        .child(format!("{working}")),
-                                ),
-                        )
-                    }),
-            );
-            if folded {
-                continue;
-            }
-            let nested = project.is_some();
-            for p in projects_here {
-                let (state, id) = (self.state.clone(), p.id);
-                let active = s.screen == Screen::Project(p.id);
-                list = list.child(
-                    div()
-                        .id(("pinned-project", p.id))
-                        .map(|d| super::button::reachable(d, &t))
-                        .role(gpui::accesskit::Role::Button)
-                        .aria_label(SharedString::from(format!("Project {}", p.name)))
-                        .aria_selected(active)
-                        .flex()
-                        .items_center()
-                        .gap(t.space.sm)
-                        .h(t.size.row)
-                        .px(t.space.md)
-                        .rounded(t.radius.button)
-                        .cursor_pointer()
-                        .text_color(if active {
-                            t.colors.text_strong
-                        } else {
-                            t.colors.text_muted
-                        })
-                        .when(active, |d| crate::theme::selected(&t, d))
-                        .when(!active, |d| d.hover(move |st| st.bg(hover)))
-                        .child(
-                            div()
-                                .w(t.size.icon_sm)
-                                .flex_none()
-                                .flex()
-                                .justify_center()
-                                .child(icon(
-                                    "icons/folder-open.svg",
-                                    t.size.icon_xs,
-                                    t.colors.text_muted,
-                                )),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .child(p.name.clone()),
-                        )
-                        .on_click(move |_, _, cx| state.update(cx, |s, cx| s.show_project(id, cx))),
-                );
-            }
-            for (local, c) in rows.into_iter().enumerate() {
-                let id = c.id;
-                // Risen to the top of its group since last time: it rises
-                // into place there.
-                let was = self.places.insert(id, place);
-                place += 1;
-                if local == 0 && was.is_some_and(|w| w > place - 1) {
-                    *self.bumps.entry(id).or_default() += 1;
+                            .flex_col()
+                            .ml(t.space.lg)
+                            .pl(t.space.xs)
+                            .border_l_1()
+                            .border_color(t.colors.border);
+                        for c in rows {
+                            nest = nest.children(self.chat_row(s, c, RowKind::Nested, &mut place, row_hover, &t, cx));
+                        }
+                        list = list.child(nest);
+                    }
                 }
-                let bump = self.bumps.get(&id).copied().unwrap_or(0);
-                let selected = s.screen == Screen::Chat && s.current == Some(id);
-                let pinned = c.pinned;
-                let state = self.state.clone();
-                let state_pin = self.state.clone();
-                let status = s.status(c);
-                let remote = s.chat_remote(id).map(|r| r.target.icon());
-                let branch: Option<SharedString> =
-                    c.worktree.as_ref().map(|w| w.branch.clone().into());
-                let unread = status == ChatStatus::Unread;
-                let editing = s.renaming == Some(id);
-                let menu_open = s.chat_menu == Some(id);
-                let folder: Option<SharedString> = s
-                    .project(c.project)
-                    .filter(|p| !p.scratch && in_pinned)
-                    .map(|p| p.name.clone());
-                let (state_menu, state_right) = (self.state.clone(), self.state.clone());
-                let sub = second_line(s, c, status, &t);
-                let said = format!(
-                    "{}{}{}",
-                    c.title,
-                    match status {
-                        ChatStatus::Working => ", working",
-                        ChatStatus::NeedsYou => ", needs you",
-                        ChatStatus::Error => ", ended on an error",
-                        ChatStatus::Unread => ", new reply",
-                        ChatStatus::Idle => "",
-                    },
-                    if pinned { ", pinned" } else { "" }
-                );
-                let row = div()
-                    .id(("chat", id))
-                    .map(|d| super::button::reachable(d, &t))
-                    .role(gpui::accesskit::Role::Button)
-                    .aria_label(SharedString::from(said))
-                    .aria_selected(selected)
-                    .group("row")
-                    .flex()
-                    .items_center()
-                    .gap(t.space.sm)
-                    .map(|d| if sub.is_some() { d.min_h(t.size.chat_row).py(t.space.xs) } else { d.h(t.size.chat_row) })
-                    .px(t.space.md)
-                    .when(nested, |d| d.ml(t.space.md))
-                    .text_size(t.text.body)
-                    .rounded(t.radius.card)
-                    .cursor_pointer()
-                    .text_color(if selected {
-                        t.colors.text_strong
-                    } else {
-                        t.colors.text_body
-                    })
-                    .relative()
-                    // The open chat: a soft fill, no coloured edge.
-                    // Open, a card: the raised ground and an edge you can see.
-                    .when(selected, |d| {
-                        crate::theme::selected(&t, d)
-                            .border_1()
-                            .border_color(t.extra.border_strong)
-                    })
-                    .when(!selected && row_hover == Some(id), |d| {
-                        d.child(super::motion::hover_wash(("chat-wash", id), hover, &t))
-                    })
-                    .on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                        let next = match (*on, this.row_hover) {
-                            (true, _) => Some(id),
-                            (false, Some(r)) if r == id => None,
-                            (false, other) => other,
-                        };
-                        if next != this.row_hover {
-                            this.row_hover = next;
-                            cx.notify();
-                        }
-                    }))
-                    .map(|d| {
-                        if editing {
-                            // The title, editable: Enter or a click away keeps it, Esc puts it back.
-                            let cancel = self.state.clone();
-                            d.child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .capture_key_down(move |ev: &gpui::KeyDownEvent, window, cx| {
-                                        if ev.keystroke.key == "escape" {
-                                            cx.stop_propagation();
-                                            cancel.update(cx, |s, cx| s.cancel_rename(cx));
-                                            window.dispatch_action(Box::new(FocusComposer), cx);
-                                        }
-                                    })
-                                    .child(
-                                        Input::new(&self.rename)
-                                            .appearance(false)
-                                            .text_size(t.text.body_sm),
-                                    ),
-                            )
-                        } else {
-                            // First, its state (Signal): the strike mark while
-                            // it works, a breathing dot when it needs you, a
-                            // faint ring at rest, so a glance down the list
-                            // reads what is live.
-                            d.child(if pinned && status == ChatStatus::Idle {
-                                // A pinned chat at rest: the pin where the ring would be.
-                                div()
-                                    .w(t.size.icon_sm)
-                                    .flex_none()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .child(icon("icons/pin.svg", t.size.icon_xs, t.colors.text_subtle))
-                                    .into_any_element()
-                            } else {
-                                status_mark(status, id, &t)
-                            })
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .min_w_0()
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_ellipsis()
-                                            .when(unread, |d| {
-                                                d.font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(t.colors.text_strong)
-                                            })
-                                            // At rest for a week: a step back.
-                                            .when(
-                                                !selected
-                                                    && status == ChatStatus::Idle
-                                                    && steps_back(minutes_since(c.updated)),
-                                                |d| d.text_color(t.colors.text_muted),
-                                            )
-                                            .child(c.title.clone()),
-                                    )
-                                    // What it does now, what it waits on, or
-                                    // what it left behind.
-                                    .children(sub),
-                            )
-                            // At rest, a chat that works in a project shows a
-                            // quiet folder (its project in the tooltip), so the
-                            // one list still tells plain chats from project ones.
-                            .when_some(
-                                folder.filter(|_| {
-                                    remote.is_none() && branch.is_none() && status == ChatStatus::Idle
-                                }),
-                                |d, name| {
-                                    d.child(
-                                        div()
-                                            .id(("chat-folder", id))
-                                            .flex_none()
-                                            .group_hover("row", |st| st.invisible())
-                                            .when(menu_open, |d| d.invisible())
-                                            .tooltip(move |w, cx| {
-                                                gpui::component::tooltip::Tooltip::new(format!(
-                                                    "In project {name}"
-                                                ))
-                                                .build(w, cx)
-                                            })
-                                            .child(icon(
-                                                "icons/folder.svg",
-                                                t.size.icon_xs,
-                                                t.colors.text_subtle,
-                                            )),
-                                    )
-                                },
-                            )
-                            // A chat in a worktree of its own shows a branch,
-                            // named in the tooltip.
-                            .when_some(
-                                branch.filter(|_| remote.is_none() && status == ChatStatus::Idle),
-                                |d, branch| {
-                                    d.child(
-                                        div()
-                                            .id(("chat-worktree", id))
-                                            .flex_none()
-                                            .group_hover("row", |st| st.invisible())
-                                            .when(menu_open, |d| d.invisible())
-                                            .tooltip(move |w, cx| {
-                                                gpui::component::tooltip::Tooltip::new(format!(
-                                                    "In its own worktree, on {branch}"
-                                                ))
-                                                .build(w, cx)
-                                            })
-                                            .child(icon(
-                                                "icons/git-branch.svg",
-                                                t.size.icon_xs,
-                                                t.colors.text_subtle,
-                                            )),
-                                    )
-                                },
-                            )
-                            // How long ago it last moved ("now", "2m", "9h",
-                            // "3d"), quiet at the row's end; hover shows the
-                            // actions there.
-                            .when(!matches!(status, ChatStatus::Working | ChatStatus::NeedsYou), |d| d.child(
-                                div()
-                                    .flex_none()
-                                    .group_hover("row", |st| st.invisible())
-                                    .when(menu_open, |d| d.invisible())
-                                    .font_family(t.font_mono.clone())
-                                    .text_size(t.size.key_text)
-                                    // While it waits on you, who it waits on:
-                                    // "you" for a permission, "asks" for a
-                                    // question, in the accent.
-                                    .map(|d| match crate::state::waiting_for(c) {
-                                        Some(asks) => d
-                                            .text_color(t.extra.waits)
-                                            .child(if asks { "asks" } else { "you" }),
-                                        None => d
-                                            .text_color(t.colors.text_subtle)
-                                            .child(ago(minutes_since(c.updated))),
-                                    }),
-                            ))
-                            // At rest, a chat on another machine shows where,
-                            // as Claude Code marks a cloud session.
-                            .when_some(remote.filter(|_| status == ChatStatus::Idle), |d, glyph| {
-                                d.child(
-                                    div()
-                                        .flex_none()
-                                        .group_hover("row", |st| st.invisible())
-                                        .when(menu_open, |d| d.invisible())
-                                        .child(icon(glyph, t.size.icon_sm, t.colors.text_subtle)),
-                                )
-                            })
-                            .child(
-                                // On hover: pin, and the chat's menu.
-                                div()
-                                    .flex()
-                                    .flex_none()
-                                    .gap(px(2.))
-                                    .absolute()
-                                    .right(t.space.xs)
-                                    .invisible()
-                                    .group_hover("row", |st| st.visible())
-                                    .when(menu_open, |d| d.visible())
-                                    .child(
-                                        div()
-                                            .id(("pin", id))
-                                            .map(|d| super::button::reachable(d, &t))
-                                            .role(gpui::accesskit::Role::Button)
-                                            .aria_label(if pinned { "Unpin" } else { "Pin" })
-                                            .p(px(3.))
-                                            .rounded(t.radius.small)
-                                            .hover(move |st| st.bg(hover))
-                                            .child(icon(
-                                                "icons/pin.svg",
-                                                t.size.icon_sm,
-                                                if pinned {
-                                                    t.colors.primary
-                                                } else {
-                                                    t.colors.text_subtle
-                                                },
-                                            ))
-                                            .on_click(move |_, _, cx| {
-                                                cx.stop_propagation();
-                                                state_pin.update(cx, |s, cx| s.toggle_pin(id, cx));
-                                            }),
-                                    )
-                                    .child(
-                                        div()
-                                            .id(("chat-more", id))
-                                            .map(|d| super::button::reachable(d, &t))
-                                            .role(gpui::accesskit::Role::Button)
-                                            .aria_label("More for this chat")
-                                            .p(px(3.))
-                                            .rounded(t.radius.small)
-                                            .hover(move |st| st.bg(hover))
-                                            .when(menu_open, |d| d.bg(hover))
-                                            .child(icon(
-                                                "icons/ellipsis.svg",
-                                                t.size.icon_sm,
-                                                t.colors.text_muted,
-                                            ))
-                                            .on_click(move |ev, _, cx| {
-                                                cx.stop_propagation();
-                                                let at = ev.position();
-                                                state_menu.update(cx, |s, cx| {
-                                                    s.chat_menu_from(id, at, cx)
-                                                });
-                                            }),
-                                    ),
-                            )
-                        }
-                    })
-                    .relative()
-                    .on_mouse_down(gpui::MouseButton::Right, move |ev, _, cx| {
-                        cx.stop_propagation();
-                        let at = ev.position;
-                        state_right.update(cx, |s, cx| {
-                            s.chat_menu_at = at;
-                            s.open_chat_menu(Some(id), cx)
-                        });
-                    })
-                    .on_click(move |_, _, cx| state.update(cx, |s, cx| s.open_chat(id, cx)));
-                list = list.child(if bump > 0 {
-                    super::motion::row_in(
-                        row,
-                        SharedString::from(format!("chat-pop-{id}-{bump}")),
-                        0,
-                        &t,
-                    )
-                } else {
-                    row.into_any_element()
-                });
-                list = list.children(agent_rows(s, c, status, &t));
+            }
+        }
+
+        // Active: every chat that runs, waits on you, failed or has a reply
+        // you haven't read, wherever it lives, as a card; what waits on
+        // you first.
+        let mut active: Vec<_> = visible
+            .iter()
+            .copied()
+            .filter(|c| !c.pinned && is_active(s.status(c)))
+            .collect();
+        active.sort_by_key(|c| (live_rank(c), std::cmp::Reverse(c.updated)));
+        if !active.is_empty() {
+            let folded = !searching && self.folded.contains("active");
+            let first = !any;
+            any = true;
+            list = list.child(self.part_head(
+                &t,
+                "active",
+                "Active".into(),
+                Some(active.len()),
+                folded,
+                if first { filter.take() } else { None },
+                first,
+                narrowed,
+                cx,
+            ));
+            if !folded {
+                for c in active {
+                    list = list.children(self.chat_row(s, c, RowKind::Card, &mut place, row_hover, &t, cx));
+                }
+            }
+        }
+
+        // Recents: every other chat, newest first, one quiet line each.
+        let mut recents: Vec<_> = visible
+            .iter()
+            .copied()
+            .filter(|c| !c.pinned && !is_active(s.status(c)))
+            .collect();
+        recents.sort_by_key(|c| std::cmp::Reverse(c.updated));
+        if !recents.is_empty() {
+            let folded = !searching && self.folded.contains("plain");
+            let first = !any;
+            any = true;
+            list = list.child(self.part_head(
+                &t,
+                "plain",
+                "Recents".into(),
+                Some(recents.len()),
+                folded,
+                if first { filter.take() } else { None },
+                first,
+                narrowed,
+                cx,
+            ));
+            if !folded {
+                for c in recents {
+                    list = list.children(self.chat_row(s, c, RowKind::Recent, &mut place, row_hover, &t, cx));
+                }
             }
         }
         if !any {
@@ -1260,30 +1474,22 @@ impl Render for Sidebar {
                             .cursor_pointer()
                             .hover(move |st| st.bg(hover))
                             .when(account_open, |d| d.bg(hover))
-                            // Your initials on a raised disc, as the mock's `.av`:
-                            // 26px, a line2 ring inside it, 600 10.5 in t2.
-                            .child({
-                                let initials: String = name
-                                    .chars()
-                                    .filter(|c| c.is_alphanumeric())
-                                    .take(2)
-                                    .flat_map(char::to_uppercase)
-                                    .collect();
+                            // Your picture, as you chose it on first run (or the
+                            // one given you), on a disc with a hairline ring.
+                            .child(
                                 div()
                                     .flex_none()
                                     .size(px(26.))
                                     .rounded_full()
+                                    .overflow_hidden()
                                     .bg(t.extra.selected)
                                     .border_1()
                                     .border_color(t.extra.key_line)
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .text_size(t.size.key_text)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(t.colors.text_body)
-                                    .child(initials)
-                            })
+                                    .child(super::avatar_image(&avatar, 24., window)),
+                            )
                             .child(
                                 div()
                                     .flex_1()
@@ -1477,7 +1683,15 @@ pub(super) fn second_line(
                 .items_center()
                 .gap(t.space.xs)
                 .min_w_0()
-                .child(line(t.colors.text_muted).child(words))
+                // The step shimmers while it runs, as in the chat.
+                .child(super::message::shimmer_sized(
+                    ("step-shimmer", c.id),
+                    words,
+                    false,
+                    false,
+                    Some(t.text.caption),
+                    t,
+                ))
                 .children(s.turn_started(c.id).map(|since| ticking(t, since, c.id)))
                 .into_any_element()
         }),
@@ -1545,65 +1759,6 @@ pub(super) fn ticking(t: &crate::theme::Theme, since: std::time::Instant, id: us
             move |d, _| d.child(say(since)),
         )
         .into_any_element()
-}
-
-/// Where a caption goes above the list's parts: "Projects" over the first
-/// project part, so the projects read as one section beside Pinned and
-/// Chats, which name themselves.
-fn part_captions(is_project: impl Iterator<Item = bool>) -> Vec<Option<&'static str>> {
-    let mut seen = false;
-    is_project
-        .map(|p| {
-            let first = p && !seen;
-            seen |= p;
-            first.then_some("Projects")
-        })
-        .collect()
-}
-
-/// A project's lead mark in the list: its initials on a small tile, or its
-/// machine's glyph when it lives on another machine (so two projects of the
-/// same name, one here and one over SSH, read apart). Pinned and Recents
-/// have none: their chevron and name sit where a row's title does.
-fn group_lead(
-    t: &crate::theme::Theme,
-    project: Option<&str>,
-    remote: Option<&'static str>,
-) -> Option<gpui::AnyElement> {
-    let slot = div()
-        .size(px(18.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center();
-    Some(match project {
-        Some(_) if remote.is_some() => slot
-            .rounded(t.radius.small)
-            .bg(t.extra.selected)
-            .border_1()
-            .border_color(t.extra.border_strong)
-            .children(remote.map(|glyph| icon(glyph, t.size.icon_xs, t.colors.text_muted)))
-            .into_any_element(),
-        Some(name) => {
-            let letters: String = name
-                .split(|c: char| !c.is_alphanumeric())
-                .filter(|w| !w.is_empty())
-                .take(2)
-                .filter_map(|w| w.chars().next())
-                .flat_map(char::to_uppercase)
-                .collect();
-            slot.rounded(t.radius.small)
-                .bg(t.extra.selected)
-                .border_1()
-                .border_color(t.extra.border_strong)
-                .text_size(px(9.))
-                .font_weight(FontWeight::BOLD)
-                .text_color(t.colors.text_muted)
-                .child(letters)
-                .into_any_element()
-        }
-        None => return None,
-    })
 }
 
 /// Under a live chat, the agents its reply started: each with the arc while
@@ -1828,11 +1983,20 @@ mod tests {
     }
 
     #[test]
-    fn the_projects_have_a_header_like_chats() {
-        // Pinned, two projects, then plain chats.
-        let got = super::part_captions([false, true, true, false].into_iter());
-        assert_eq!(got, vec![None, Some("Projects"), None, None]);
-        assert_eq!(super::part_captions([false, false].into_iter()), vec![None, None]);
+    fn a_chat_with_news_is_a_card_and_one_at_rest_a_recent() {
+        use crate::state::ChatStatus;
+        for live in [ChatStatus::Working, ChatStatus::NeedsYou, ChatStatus::Error, ChatStatus::Unread] {
+            assert!(super::is_active(live), "{live:?} goes to Active");
+        }
+        assert!(!super::is_active(ChatStatus::Idle));
+    }
+
+    #[test]
+    fn the_project_youre_in_starts_unfolded_and_its_chevron_turns_it() {
+        assert!(super::project_open(true, false));
+        assert!(!super::project_open(true, true));
+        assert!(!super::project_open(false, false));
+        assert!(super::project_open(false, true));
     }
 
     #[test]
