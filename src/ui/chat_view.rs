@@ -396,11 +396,100 @@ pub(super) fn step_of(c: &Chat, mode: crate::modes::ModeId) -> Option<(Activity,
         Some(Block::Thinking { .. }) => (Activity::Thinking, "Thinking it through".into()),
         Some(Block::Text(_)) if doc => (Activity::WritingDoc, "Writing the plan".into()),
         Some(Block::Text(_)) => (Activity::Replying, "Writing the reply".into()),
-        // A step just ended, or a question was answered: the model thinks
-        // about the result and picks what comes next.
-        Some(_) => (Activity::Thinking, "Thinking about the result".into()),
+        // A step just ended, or a question was answered: the model goes
+        // over what it got, said with what that was.
+        Some(_) => (
+            Activity::Thinking,
+            after_steps(blocks).unwrap_or_else(|| "Thinking about the result".into()),
+        ),
         None => (Activity::Waiting, "Waiting…".into()),
     })
+}
+
+/// Between two steps: what the model goes over, named after the step that
+/// just ended ("Going over chat_view.rs and markdown.rs", "Looking at what
+/// cargo test printed"). Calls of one kind in a row count together. None
+/// when the last block is no finished call.
+fn after_steps(blocks: &[Block]) -> Option<String> {
+    let name = |s: &str| -> String {
+        let base = s.rsplit(['/', '\\']).next().unwrap_or(s);
+        if base.chars().count() > 40 {
+            format!("{}…", base.chars().take(39).collect::<String>())
+        } else {
+            base.to_string()
+        }
+    };
+    match blocks.last()? {
+        Block::Permission { .. } => Some("Carrying on with your answer".into()),
+        Block::Tool(last) if last.status != ToolStatus::Running => {
+            // The run of finished calls of this kind at the end.
+            let run: Vec<&crate::state::ToolCall> = blocks
+                .iter()
+                .rev()
+                .map_while(|b| match b {
+                    Block::Tool(t) if t.kind == last.kind && t.status != ToolStatus::Running => Some(t),
+                    _ => None,
+                })
+                .collect();
+            let files = |verb: &str, rest: &str| -> String {
+                let mut names: Vec<String> = vec![];
+                for t in run.iter().rev() {
+                    let n = name(&t.target);
+                    if !names.contains(&n) {
+                        names.push(n);
+                    }
+                }
+                match names.as_slice() {
+                    [one] => format!("{verb} {one}{rest}"),
+                    [a, b] => format!("{verb} {a} and {b}{rest}"),
+                    _ => format!("{verb} the {} files{rest}", names.len()),
+                }
+            };
+            // A command by itself (`cargo test`), not its description.
+            let what = |t: &crate::state::ToolCall| t.target.to_string();
+            Some(match last.status {
+                ToolStatus::Failed => match last.kind {
+                    ToolKind::Bash => format!("Looking into why {} failed", clip_words(&what(last))),
+                    _ => format!("Looking into why {} failed", tool_name(&last.target)),
+                },
+                ToolStatus::Declined => "Finding another way, since you said no".into(),
+                ToolStatus::Interrupted => "Picking up after the stop".into(),
+                _ => match last.kind {
+                    ToolKind::Read => files("Going over", ""),
+                    ToolKind::Edit | ToolKind::Write => files("Checking the change to", ""),
+                    ToolKind::Bash if run.len() > 1 => {
+                        format!("Looking at what the {} commands printed", run.len())
+                    }
+                    ToolKind::Bash => format!("Looking at what {} printed", clip_words(&what(last))),
+                    ToolKind::Search => format!("Going over the matches for {}", clip_words(&last.target)),
+                    ToolKind::WebSearch => {
+                        format!("Going over the results for {}", clip_words(&last.target))
+                    }
+                    ToolKind::Web => "Reading the page it fetched".into(),
+                    ToolKind::Other if crate::state::is_agent_tool(&last.target) => {
+                        if run.len() > 1 {
+                            format!("Going over the {} agents' reports", run.len())
+                        } else {
+                            "Going over the agent's report".into()
+                        }
+                    }
+                    ToolKind::Other => format!("Looking at what {} returned", tool_name(&last.target)),
+                },
+            })
+        }
+        _ => None,
+    }
+}
+
+/// A command or query cut to fit the working line, at a word.
+fn clip_words(s: &str) -> String {
+    let s = s.lines().next().unwrap_or_default().trim();
+    if s.chars().count() <= 36 {
+        return s.to_string();
+    }
+    let cut: String = s.chars().take(35).collect();
+    let cut = cut.rsplit_once(' ').map_or(cut.as_str(), |(a, _)| a).to_string();
+    format!("{cut}…")
 }
 
 /// What the reply waits on you for, as the waiting line says it:
@@ -1343,6 +1432,41 @@ mod tests {
     fn token_counts_read_short() {
         assert_eq!(super::tokens(840), "840");
         assert_eq!(super::tokens(11_540), "11.5k");
+    }
+
+    #[test]
+    fn between_steps_it_names_what_just_ended() {
+        use crate::state::{Block, ToolStatus};
+        let call = |name: &str, input: serde_json::Value, status: ToolStatus| {
+            let mut t = crate::backend::tool_call(name, &input);
+            t.status = status;
+            Block::Tool(t)
+        };
+        let read = |p: &str| call("Read", serde_json::json!({"file_path": p}), ToolStatus::Done);
+        let after = |b: &[Block]| super::after_steps(b).unwrap();
+        assert_eq!(
+            after(&[read("/a/src/ui/chat_view.rs"), read("C:\\a\\markdown.rs")]),
+            "Going over chat_view.rs and markdown.rs"
+        );
+        assert_eq!(
+            after(&[read("/a/x.rs"), read("/a/y.rs"), read("/a/z.rs")]),
+            "Going over the 3 files"
+        );
+        let bash = |c: &str, s| call("Bash", serde_json::json!({"command": c}), s);
+        assert_eq!(
+            after(&[bash("cargo test", ToolStatus::Done)]),
+            "Looking at what cargo test printed"
+        );
+        assert_eq!(
+            after(&[bash("cargo bench", ToolStatus::Failed)]),
+            "Looking into why cargo bench failed"
+        );
+        assert_eq!(
+            after(&[call("Edit", serde_json::json!({"file_path": "/a/theme.rs"}), ToolStatus::Done)]),
+            "Checking the change to theme.rs"
+        );
+        // Only finished calls: a running one says itself.
+        assert!(super::after_steps(&[Block::Text("hi".into())]).is_none());
     }
 
     #[test]
