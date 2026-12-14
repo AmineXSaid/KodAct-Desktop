@@ -196,6 +196,10 @@ pub fn render(
         _ => None,
     };
     let has_pages = pages.is_some();
+    // Its pages are being drawn (the first time): the switch shows already,
+    // so Pages and its text are one click apart from the start.
+    let drawing_pages = matches!(read, Some(Ok(p)) if matches!(p.as_ref(),
+        crate::office::Preview::Doc(d) if d.pages.is_empty() && d.drawing));
     // A workbook: its sheets, scaled by the zoom (a fit is 100%).
     let sheets_read = match read {
         Some(Ok(p)) => match p.as_ref() {
@@ -565,7 +569,7 @@ pub fn render(
                     .into_any_element(),
             );
         }
-        if has_pages {
+        if has_pages || drawing_pages {
             let (to_pages, to_text) = (viewer.clone(), viewer.clone());
             g.push(
                 super::button::Segmented::new("doc-pages-text", "View")
@@ -886,7 +890,7 @@ pub fn render(
         .flex_col()
         .child(row1)
         .child(row2)
-        .when(words_editable && (text_view || !has_pages), |d| {
+        .when(words_editable && (text_view || (!has_pages && !drawing_pages)), |d| {
             d.child(
                 div()
                     .flex_none()
@@ -1126,7 +1130,50 @@ pub fn render(
                     );
                 }
                 crate::office::Preview::Doc(d) => {
-                    let text_view = text_view || d.pages.is_empty();
+                    let text_view = text_view || (d.pages.is_empty() && !d.drawing);
+                    // Pages, picked before the first drawing is done: say so,
+                    // rather than show the text under a Pages switch.
+                    if !text_view && d.pages.is_empty() {
+                        let what = if d.slides || office == Some(crate::office::Kind::Pptx) {
+                            "Drawing the slides…"
+                        } else {
+                            "Laying out the pages as they print…"
+                        };
+                        return finish_at(
+                            &fit,
+                            full_t,
+                            file,
+                            header,
+                            body.bg(t.extra.inset).child(
+                                div()
+                                    .size_full()
+                                    .flex()
+                                    .flex_col()
+                                    .items_center()
+                                    .justify_center()
+                                    .gap(t.space.xs)
+                                    .child(
+                                        div()
+                                            .text_size(t.text.body)
+                                            .text_color(t.colors.text)
+                                            .child(what),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(t.text.caption)
+                                            .text_color(t.colors.text_muted)
+                                            .child(if words_editable {
+                                                "They show here in a moment. Edit text works meanwhile."
+                                            } else {
+                                                "They show here in a moment. Text works meanwhile."
+                                            }),
+                                    ),
+                            ),
+                            footer(),
+                            fit.width,
+                            t,
+                        );
+                    }
                     if !text_view {
                         return finish_at(
                             &fit,
