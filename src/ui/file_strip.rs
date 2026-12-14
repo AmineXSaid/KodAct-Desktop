@@ -464,6 +464,9 @@ pub fn render(
     // A workbook: no strip of its sheets (miniatures of a grid say little),
     // a compact card on the violet wash, its mark white on a violet tile.
     let workbook = file.office() == Some(crate::office::Kind::Xlsx);
+    // Markdown, text and the other files with no page preview sit on the
+    // same violet wash as a workbook's card, so a reply's files read alike.
+    let washed = workbook || (file.office().is_none() && !file.is_image());
     let (fg, bg) = if workbook {
         (t.extra.file_mark_fg, t.extra.file_mark_bg)
     } else {
@@ -483,7 +486,7 @@ pub fn render(
         .map(|p| std::path::PathBuf::from(p.as_ref()));
     let edge = if open {
         t.colors.primary.opacity(0.6)
-    } else if workbook {
+    } else if washed {
         t.extra.file_mark_bg.opacity(0.6)
     } else {
         t.colors.text_subtle.opacity(0.5)
@@ -643,11 +646,11 @@ pub fn render(
         .flex_col()
         .gap(t.space.md)
         .p(px(if workbook { 12. } else { 16. }))
-        .bg(if workbook { t.extra.file_card_bg } else { t.colors.surface })
+        .bg(if washed { t.extra.file_card_bg } else { t.colors.surface })
         .border_1()
         .border_color(if open {
             t.colors.primary.opacity(0.6)
-        } else if workbook {
+        } else if washed {
             t.extra.file_card_edge
         } else {
             t.colors.border
