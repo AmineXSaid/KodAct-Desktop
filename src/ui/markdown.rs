@@ -2071,39 +2071,62 @@ fn header_button(
 
 /// Code in `lang`, coloured with KodAct's code palette (comments italic).
 pub fn code_text(code: &str, lang: &str, t: &Theme) -> StyledText {
+    code_text_marked(code, lang, t, &[], t.colors.hover)
+}
+
+/// `code_text` with the byte ranges in `marks` laid on `mark`: the words a
+/// change rewrote inside a line (`text_diff::changed_spans`).
+pub fn code_text_marked(
+    code: &str,
+    lang: &str,
+    t: &Theme,
+    marks: &[std::ops::Range<usize>],
+    mark: gpui::Hsla,
+) -> StyledText {
     use crate::highlight::{highlight, Kind};
     let k = &t.code;
-    let runs = highlight(code, lang)
-        .iter()
-        .map(|(range, kind)| {
-            let mut f = font(t.font_mono.clone());
-            if *kind == Kind::Comment {
-                f.style = FontStyle::Italic;
-            }
-            let color = match kind {
-                Kind::Plain => t.colors.text,
-                Kind::Keyword => k.keyword,
-                Kind::Str => k.string,
-                Kind::Number => k.number,
-                Kind::Comment => k.comment,
-                Kind::Function => k.function,
-                Kind::Type => k.type_,
-                Kind::Variable => k.variable,
-                Kind::Operator => k.operator,
-                Kind::Meta => k.meta,
-                Kind::Added => k.added,
-                Kind::Removed => k.removed,
-            };
-            TextRun {
-                len: range.len(),
-                font: f,
+    let mut runs = vec![];
+    for (range, kind) in highlight(code, lang).iter() {
+        let mut f = font(t.font_mono.clone());
+        if *kind == Kind::Comment {
+            f.style = FontStyle::Italic;
+        }
+        let color = match kind {
+            Kind::Plain => t.colors.text,
+            Kind::Keyword => k.keyword,
+            Kind::Str => k.string,
+            Kind::Number => k.number,
+            Kind::Comment => k.comment,
+            Kind::Function => k.function,
+            Kind::Type => k.type_,
+            Kind::Variable => k.variable,
+            Kind::Operator => k.operator,
+            Kind::Meta => k.meta,
+            Kind::Added => k.added,
+            Kind::Removed => k.removed,
+        };
+        // Cut the run where a mark starts or ends inside it.
+        let mut cuts: Vec<usize> = marks
+            .iter()
+            .flat_map(|m| [m.start, m.end])
+            .filter(|&c| c > range.start && c < range.end && code.is_char_boundary(c))
+            .collect();
+        cuts.sort_unstable();
+        cuts.dedup();
+        let mut at = range.start;
+        for end in cuts.into_iter().chain([range.end]) {
+            let marked = marks.iter().any(|m| m.start <= at && at < m.end);
+            runs.push(TextRun {
+                len: end - at,
+                font: f.clone(),
                 color,
-                background_color: None,
+                background_color: marked.then_some(mark),
                 underline: None,
                 strikethrough: None,
-            }
-        })
-        .collect::<Vec<_>>();
+            });
+            at = end;
+        }
+    }
     StyledText::new(code.to_string()).with_runs(runs)
 }
 

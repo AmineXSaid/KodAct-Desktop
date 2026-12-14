@@ -1691,18 +1691,21 @@ fn lines(text: &str) -> Vec<DiffLine> {
         .collect()
 }
 
-/// Removed lines, then added ones; long text is cut.
+/// A change as a line diff: the lines both sides share kept (an edit's
+/// `old_string` and `new_string` carry context around what changed), the
+/// rest removed and added; long text is cut.
 fn edit_diff(old: &str, new: &str) -> Vec<DiffLine> {
     const MAX: usize = 400;
-    let del = old.lines().map(|l| DiffLine {
-        kind: DiffKind::Del,
-        text: l.to_string().into(),
-    });
-    let add = new.lines().map(|l| DiffLine {
-        kind: DiffKind::Add,
-        text: l.to_string().into(),
-    });
-    del.chain(add).take(MAX).collect()
+    let (a, b): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+    crate::text_diff::line_kinds(&a, &b, 250_000)
+        .into_iter()
+        .map(|(kind, i)| match kind {
+            crate::text_diff::LineKind::Kept => DiffLine { kind: DiffKind::Same, text: b[i].to_string().into() },
+            crate::text_diff::LineKind::Removed => DiffLine { kind: DiffKind::Del, text: a[i].to_string().into() },
+            crate::text_diff::LineKind::Added => DiffLine { kind: DiffKind::Add, text: b[i].to_string().into() },
+        })
+        .take(MAX)
+        .collect()
 }
 
 /// What a permission card says about a tool call.

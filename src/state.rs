@@ -345,6 +345,19 @@ pub struct LineComment {
     pub body: String,
 }
 
+/// Comments on a change you deny, as the denial's words: why it was
+/// turned down, line by line. None without any.
+pub fn deny_note(comments: &[LineComment]) -> Option<String> {
+    let n = comments.len();
+    (n > 0).then(|| {
+        format!(
+            "{n} comment{} on the change:\n\n{}",
+            if n == 1 { "" } else { "s" },
+            comments.iter().map(LineComment::quoted).collect::<Vec<_>>().join("\n\n")
+        )
+    })
+}
+
 impl LineComment {
     /// The comment as KodAct reads it in your message: where, the line,
     /// what you said, as a quoted block.
@@ -10964,7 +10977,9 @@ fix everything under 8, render it again to check, then tell me the scores before
             .filter_map(|(_, blk)| match blk {
                 Block::Tool(t)
                     if matches!(t.kind, ToolKind::Edit | ToolKind::Write)
-                        && t.status == ToolStatus::Done
+                        // One asked for by its row may still wait for
+                        // your OK (the permission card opens it).
+                        && (t.status == ToolStatus::Done || only.is_some())
                         && t.target.as_ref() == path
                         && !t.diff.is_empty() =>
                 {
@@ -12706,6 +12721,28 @@ fix everything under 8, render it again to check, then tell me the scores before
         note: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        // Denied without words: the comments you left on the change (its
+        // card's lines) say why, and go with the denial.
+        let note = match (verdict, note) {
+            (Verdict::Denied, None) => {
+                let row = self.chats.iter().find(|c| c.id == chat).and_then(|c| match c.messages.get(msg) {
+                    Some(Message::Assistant { blocks }) => match blocks.get(block) {
+                        Some(Block::Permission { info, .. }) => info.row,
+                        _ => None,
+                    },
+                    _ => None,
+                });
+                row.and_then(|row| {
+                    let (mine, rest): (Vec<LineComment>, Vec<LineComment>) =
+                        std::mem::take(&mut self.line_comments)
+                            .into_iter()
+                            .partition(|c| c.chat == chat && c.msg == msg && c.block == row);
+                    self.line_comments = rest;
+                    deny_note(&mine)
+                })
+            }
+            (_, note) => note,
+        };
         if let Some(c) = self.chat_mut(chat) {
             if let Some(Message::Assistant { blocks }) = c.messages.get_mut(msg) {
                 if let Some(Block::Permission {
@@ -20368,6 +20405,25 @@ mod tests {
         // Without a worktree, the project's folder as before.
         s.chats.push(Chat::new(902, 901, "Plain".into()));
         assert_eq!(s.chat_remote(902), Some(project));
+    }
+
+    #[test]
+    fn comments_on_a_denied_change_are_its_reason() {
+        assert_eq!(deny_note(&[]), None);
+        let c = LineComment {
+            chat: 1,
+            msg: 0,
+            block: 2,
+            line: 3,
+            file: "src/main.rs".into(),
+            code: "println!(\"{}\", greeting());".into(),
+            kind: DiffKind::Add,
+            body: "Keep the old greeting".into(),
+        };
+        let note = deny_note(&[c.clone()]).unwrap();
+        assert!(note.starts_with("1 comment on the change:"), "{note}");
+        assert!(note.contains(&c.quoted()));
+        assert!(deny_note(&[c.clone(), c]).unwrap().starts_with("2 comments"));
     }
 
     #[test]

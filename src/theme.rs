@@ -698,6 +698,8 @@ pub struct ExtraColors {
     pub warning_tint: Hsla,
     pub diff_add: Hsla, // added line background
     pub diff_del: Hsla, // removed line background
+    pub diff_add_strong: Hsla, // the words that came, inside an added line
+    pub diff_del_strong: Hsla, // the words that went, inside a removed line
     pub scrim: Hsla,    // behind the command palette
     pub selected: Hsla, // selected row: a white sticky note on the sidebar
     // The window's three surfaces, a clear step apart so each area reads as
@@ -865,6 +867,8 @@ impl ExtraColors {
                 warning_tint: hsla(40. / 360., 1., 0.53, 0.18),
                 diff_add: exact(159, 211, 154, 0.09),
                 diff_del: exact(240, 146, 138, 0.09),
+                diff_add_strong: exact(159, 211, 154, 0.26),
+                diff_del_strong: exact(240, 146, 138, 0.26),
                 scrim: ink(0.60),
                 selected: rgb(0x1d1d1d).into(),
                 chrome: rgb(0x000000).into(),
@@ -976,6 +980,8 @@ impl ExtraColors {
                 warning_tint: hsla(40. / 360., 1., 0.53, 0.2),
                 diff_add: exact(47, 107, 43, 0.09),
                 diff_del: exact(168, 50, 42, 0.09),
+                diff_add_strong: exact(47, 107, 43, 0.22),
+                diff_del_strong: exact(168, 50, 42, 0.22),
                 scrim: ink(0.38), // the dialog stands clear of the chat
                 selected: rgb(0xffffff).into(),
                 chrome: rgb(0xfcfcfc).into(),
@@ -1343,6 +1349,7 @@ pub struct Sizes {
     #[allow(dead_code)] // spec token, taken up by the component steps
     pub arrive_rise: Pixels,    // 4: how far a step rises as it arrives
     pub kv_label: Pixels,       // 62: a key-value grid's label column (the Session card)
+    pub diff_gutter: Pixels,    // 34: one line-number column beside a change's rows
     pub panel_header: Pixels,  // 44: every right-side panel's title row
     pub panel_toolbar: Pixels, // 36: the file view's second row
     pub panel_footer: Pixels,  // 32: the file view's status line
@@ -1474,6 +1481,7 @@ impl Default for Sizes {
             term_line: px(19.),
             arrive_rise: px(4.),
             kv_label: px(62.),
+            diff_gutter: px(34.),
             panel_header: px(44.),
             panel_toolbar: px(36.),
             panel_footer: px(32.),
