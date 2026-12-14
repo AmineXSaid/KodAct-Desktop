@@ -39,6 +39,12 @@ pub struct Workspace {
     /// Whether the palette showed last frame: closed from outside (another
     /// layer opened over it), it still gives the keyboard back.
     palette_was_open: bool,
+    /// What had the keyboard, out of view, at the last frame's check: a
+    /// box focused as it opens (the palette's) is drawn a frame later, so
+    /// the keyboard is taken back only once it is still out of view.
+    stray: Option<(gpui::FocusHandle, u64)>,
+    /// Frames drawn, so a check knows whether one has passed since the last.
+    frames: u64,
     /// The asks already told to the system (`notify.rs`).
     asks: crate::notify::Watch,
     state: Entity<AppState>,
@@ -209,6 +215,8 @@ impl Workspace {
             intro_armed: !first_run && super::intro::enabled(),
             opened: false,
             palette_was_open: false,
+            stray: None,
+            frames: 0,
             asks: Default::default(),
         };
         ws.watch_outside(window, cx);
@@ -340,10 +348,37 @@ impl Workspace {
     /// clicks then find no one to act on them, so the sidebar and every
     /// shortcut go dead: hand the keyboard to the window itself instead.
     /// The window is the whole tree, so anything drawn is inside it.
-    fn keep_keys_in_view(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.focus.contains_focused(window, cx) {
-            window.focus(&self.focus, cx);
+    ///
+    /// After a frame, something focused that frame may not be drawn until
+    /// the next (the palette's box as it opens), so it gets one frame
+    /// before the keyboard is taken back. A press takes it back at once.
+    fn keep_keys_in_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.take_stray_keys(false, window, cx);
+    }
+
+    fn take_stray_keys(&mut self, at_once: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focus.contains_focused(window, cx) {
+            self.stray = None;
+            return;
         }
+        let now = window.focused(cx);
+        if !at_once {
+            if let Some(h) = now {
+                // Seen out of view in this same frame: wait for one drawn
+                // after it, which is asked for here.
+                let seen = self.stray.as_ref().filter(|(s, _)| *s == h).map(|(_, f)| *f);
+                if waits_a_frame(seen, self.frames) {
+                    if seen.is_none() {
+                        self.stray = Some((h, self.frames));
+                    }
+                    cx.on_next_frame(window, |this, window, cx| this.keep_keys_in_view(window, cx));
+                    cx.notify();
+                    return;
+                }
+            }
+        }
+        self.stray = None;
+        window.focus(&self.focus, cx);
     }
 
     /// The composer is on screen and nothing sits over it: a chat (or the
@@ -1045,6 +1080,7 @@ impl Render for Workspace {
         // was left, a menu or popover that closed) may no longer be drawn.
         // Keys and clicks then found no one to act on them, so once this
         // frame is drawn, check that the keyboard is still somewhere on it.
+        self.frames += 1;
         cx.on_next_frame(window, |this, window, cx| this.keep_keys_in_view(window, cx));
         if std::mem::take(&mut self.intro_armed) {
             self.intro = Some(std::time::Instant::now());
@@ -1857,7 +1893,7 @@ impl Render for Workspace {
             // something no longer drawn, take it back here first, so the
             // button's action reaches the window's handlers.
             .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
-                this.keep_keys_in_view(window, cx)
+                this.take_stray_keys(true, window, cx)
             }))
             // A click on blank space of a chat leaves the keyboard with no
             // one (or on the window): give it back to the composer once the
@@ -1972,10 +2008,16 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &SearchChats, window, cx| {
-                // The chats are searched in the palette (it lists them).
+                // The chats are searched in the palette, opened on its Chats
+                // tab so what you type finds chats first.
                 if !this.state.read(cx).palette_open {
-                    window.dispatch_action(Box::new(ToggleCommandPalette), cx);
+                    this.state.update(cx, |s, cx| {
+                        s.open_overlay(crate::overlay::Overlay::Palette);
+                        s.palette_open = true;
+                        cx.notify();
+                    });
                 }
+                this.palette.update(cx, |p, cx| p.open_on_chats(window, cx));
             }))
             .on_action(cx.listener(|this, _: &NextPage, _, cx| {
                 this.state.update(cx, |s, cx| s.step_doc_page(1, cx))
@@ -3578,5 +3620,25 @@ mod tests {
         );
         // Only the dock.
         assert_eq!(share_out(1000., None, Some((700., 280.)), 400.), (0., 600.));
+    }
+}
+
+/// Whether something focused but not drawn gets another frame before the
+/// keyboard is taken back: it does when first seen, and when seen again in
+/// the same frame (two checks can run between the same two frames).
+fn waits_a_frame(first_seen_at: Option<u64>, frame: u64) -> bool {
+    first_seen_at.is_none_or(|f| f == frame)
+}
+
+#[cfg(test)]
+mod stray_keys_tests {
+    #[test]
+    fn a_box_focused_as_it_opens_gets_one_drawn_frame() {
+        // First seen out of view: wait.
+        assert!(super::waits_a_frame(None, 7));
+        // A second check before another frame is drawn: still wait.
+        assert!(super::waits_a_frame(Some(7), 7));
+        // Still out of view after a frame was drawn: take the keyboard back.
+        assert!(!super::waits_a_frame(Some(7), 8));
     }
 }
