@@ -1409,42 +1409,16 @@ pub fn rail(
                 })
                 .on_click(dispatch(Box::new(NewChat))),
         )
-        .child(
-            nav(
-                "rail-search",
-                "icons/search.svg",
-                format!("Search files, chats and commands ({})", shortcut("K")),
-                false,
-            )
-            .on_click(dispatch(Box::new(ToggleCommandPalette))),
-        )
-        .child(
-            nav(
-                "rail-projects",
-                "icons/folder-open.svg",
-                format!("Projects ({})", shortcut("Shift P")),
-                matches!(screen, Screen::Projects | Screen::Project(_)),
-            )
-            .on_click(dispatch(Box::new(OpenProjects))),
-        )
-        .child(
-            nav(
-                "rail-design",
-                "icons/pencil-ruler.svg",
-                format!("Design ({})", shortcut("Shift D")),
-                screen == Screen::Design,
-            )
-            .on_click(dispatch(Box::new(OpenDesign))),
-        )
-        .child(
-            nav(
-                "rail-rules",
-                "icons/list-todo.svg",
-                format!("Rules and memory ({})", shortcut("Shift R")),
-                screen == Screen::Rules,
-            )
-            .on_click(dispatch(Box::new(OpenRules))),
-        )
+        // The same rows as the open sidebar, in its order, with its words
+        // and keys: closing it hides the labels, nothing else.
+        .children(TopNav::ALL.map(|row| {
+            let tip = match row.keys() {
+                Some(k) => format!("{} ({})", row.label(), shortcut(k)),
+                None => row.label().to_string(),
+            };
+            nav(row.rail_key(), row.icon(), tip, row.open(&screen))
+                .on_click(move |_, window, cx| window.dispatch_action(row.action(), cx))
+        }))
         .child(div().flex_1())
         .child(
             nav(
@@ -1755,6 +1729,16 @@ enum TopNav {
 impl TopNav {
     const ALL: [TopNav; 4] = [TopNav::Search, TopNav::Documents, TopNav::Projects, TopNav::Design];
 
+    /// The row's id in the icon rail.
+    fn rail_key(self) -> &'static str {
+        match self {
+            TopNav::Search => "rail-search",
+            TopNav::Documents => "rail-documents",
+            TopNav::Projects => "rail-projects",
+            TopNav::Design => "rail-design",
+        }
+    }
+
     fn key(self) -> &'static str {
         match self {
             TopNav::Search => "search",
@@ -1786,8 +1770,9 @@ impl TopNav {
     fn keys(self) -> Option<&'static str> {
         match self {
             TopNav::Search => Some("Shift F"),
+            TopNav::Projects => Some("Shift P"),
             TopNav::Design => Some("Shift D"),
-            TopNav::Documents | TopNav::Projects => None,
+            TopNav::Documents => None,
         }
     }
 
@@ -1834,5 +1819,16 @@ mod tests {
         assert!(design.open(&Screen::Design));
         assert!(!design.open(&Screen::Documents));
         assert!(!TopNav::Projects.open(&Screen::Design));
+    }
+
+    #[test]
+    fn the_icon_rail_has_the_open_sidebars_rows() {
+        use super::TopNav;
+        // One list draws both, so they can't drift apart; each row's key is
+        // a real binding.
+        let keys: Vec<_> = TopNav::ALL.iter().map(|r| r.keys()).collect();
+        assert_eq!(keys, [Some("Shift F"), None, Some("Shift P"), Some("Shift D")]);
+        let ids: Vec<_> = TopNav::ALL.iter().map(|r| r.rail_key()).collect();
+        assert_eq!(ids, ["rail-search", "rail-documents", "rail-projects", "rail-design"]);
     }
 }
