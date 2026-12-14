@@ -150,6 +150,10 @@ pub struct ExplorerView {
     filter: Entity<InputState>,
     /// The tree, and the index it was built from (by address).
     tree: Option<(usize, Rc<Tree>)>,
+    /// Keyboard cursor key in the tree (`sec:chat`, `sec:project`, `c/...`, `p/...`).
+    selected_key: Option<String>,
+    /// Per-row focus handles so Arrow keys and roving Tab move focus cleanly.
+    focuses: std::collections::HashMap<String, gpui::FocusHandle>,
     _subs: Vec<Subscription>,
 }
 
@@ -168,8 +172,17 @@ impl ExplorerView {
             state,
             filter,
             tree: None,
+            selected_key: None,
+            focuses: std::collections::HashMap::new(),
             _subs: subs,
         }
+    }
+
+    fn row_focus(&mut self, key: &str, cx: &mut Context<Self>) -> gpui::FocusHandle {
+        self.focuses
+            .entry(key.to_string())
+            .or_insert_with(|| cx.focus_handle())
+            .clone()
     }
 
     /// The tree for the project's index, built once per index.
@@ -372,6 +385,129 @@ fn project_rows(
         .collect()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TreeNav {
+    None,
+    Focus(usize),
+    Toggle(usize),
+    Activate(usize),
+}
+
+/// Keyboard step across a flattened visible tree where each entry is
+/// `(expanded_opt, parent_index)`.
+fn tree_nav_step(nodes: &[(Option<bool>, Option<usize>)], at: usize, key: &str) -> TreeNav {
+    let Some(&(expanded, parent)) = nodes.get(at) else {
+        return TreeNav::None;
+    };
+    match key {
+        "down" if at + 1 < nodes.len() => TreeNav::Focus(at + 1),
+        "up" if at > 0 => TreeNav::Focus(at - 1),
+        "home" if !nodes.is_empty() => TreeNav::Focus(0),
+        "end" if !nodes.is_empty() => TreeNav::Focus(nodes.len() - 1),
+        "right" => match expanded {
+            Some(false) => TreeNav::Toggle(at),
+            Some(true) if nodes.get(at + 1).is_some_and(|n| n.1 == Some(at)) => {
+                TreeNav::Focus(at + 1)
+            }
+            _ => TreeNav::None,
+        },
+        "left" => match expanded {
+            Some(true) => TreeNav::Toggle(at),
+            _ => match parent {
+                Some(p) => TreeNav::Focus(p),
+                None => TreeNav::None,
+            },
+        },
+        "enter" | "space" => TreeNav::Activate(at),
+        _ => TreeNav::None,
+    }
+}
+
+#[derive(Clone)]
+struct NavAction {
+    key: String,
+    focus: gpui::FocusHandle,
+    toggle: Option<String>,
+    target: Option<Target>,
+}
+
+fn activate_nav(
+    act: &NavAction,
+    state: &Entity<AppState>,
+    view: &Entity<ExplorerView>,
+    cx: &mut gpui::App,
+) {
+    if let Some(toggle) = &act.toggle {
+        state.update(cx, |s, cx| s.toggle_ui(toggle.clone(), None, cx));
+    } else if let Some(target) = &act.target {
+        state.update(cx, |s, cx| match target {
+            Target::Chat(f) => s.open_doc(f.clone(), cx),
+            Target::Project(rel) => s.open_project_file(rel.clone(), cx),
+        });
+    }
+    let key = act.key.clone();
+    view.update(cx, |this, _| this.selected_key = Some(key));
+}
+
+#[derive(Clone)]
+struct TreeNavContext {
+    index: usize,
+    steps: Arc<Vec<(Option<bool>, Option<usize>)>>,
+    actions: Arc<Vec<NavAction>>,
+    view: Entity<ExplorerView>,
+    focus: gpui::FocusHandle,
+    roving: bool,
+}
+
+fn wire_tree_item(
+    d: gpui::Stateful<gpui::Div>,
+    aria: SharedString,
+    nav: TreeNavContext,
+    state: &Entity<AppState>,
+    t: &Theme,
+) -> gpui::Stateful<gpui::Div> {
+    let st_click = state.clone();
+    let st_key = state.clone();
+    let act_click = nav.actions[nav.index].clone();
+    let view_click = nav.view.clone();
+    let view_key = nav.view;
+    let steps = nav.steps;
+    let actions = nav.actions;
+    let at = nav.index;
+    super::button::reachable(d.track_focus(&nav.focus), t)
+        .tab_stop(nav.roving)
+        .role(gpui::accesskit::Role::TreeItem)
+        .aria_label(aria)
+        .on_click(move |_, _, cx| activate_nav(&act_click, &st_click, &view_click, cx))
+        .on_key_down(move |ev, window, cx| {
+            let key = ev.keystroke.key.as_str();
+            match tree_nav_step(&steps, at, key) {
+                TreeNav::Focus(next) => {
+                    window.focus(&actions[next].focus, cx);
+                    let next_key = actions[next].key.clone();
+                    view_key.update(cx, |this, cx| {
+                        this.selected_key = Some(next_key);
+                        cx.notify();
+                    });
+                    cx.stop_propagation();
+                }
+                TreeNav::Toggle(cur) => {
+                    if let Some(toggle) = &actions[cur].toggle {
+                        st_key.update(cx, |s, cx| s.toggle_ui(toggle.clone(), None, cx));
+                        let cur_key = actions[cur].key.clone();
+                        view_key.update(cx, |this, _| this.selected_key = Some(cur_key));
+                        cx.stop_propagation();
+                    }
+                }
+                TreeNav::Activate(cur) => {
+                    activate_nav(&actions[cur], &st_key, &view_key, cx);
+                    cx.stop_propagation();
+                }
+                TreeNav::None => {}
+            }
+        })
+}
+
 impl Render for ExplorerView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme().clone();
@@ -405,6 +541,110 @@ impl Render for ExplorerView {
         let project_list = cached_tree
             .as_ref()
             .map(|tree| project_rows(tree, open_doc.as_ref(), &toggles, &project_dir, &query));
+
+        let mut raw_steps: Vec<(Option<bool>, Option<usize>)> = vec![];
+        let mut raw_actions: Vec<NavAction> = vec![];
+        let mut depths: Vec<Option<usize>> = vec![];
+        let mut active_doc_key: Option<String> = None;
+
+        let chat_sec_idx = raw_steps.len();
+        raw_steps.push((Some(!chat_shut), None));
+        depths.push(None);
+        raw_actions.push(NavAction {
+            key: "sec:chat".into(),
+            focus: self.row_focus("sec:chat", cx),
+            toggle: Some(section_folded("chat")),
+            target: None,
+        });
+        let mut chat_row_indices = vec![];
+        if !chat_shut {
+            for r in &chat_list {
+                let idx = raw_steps.len();
+                let parent = if r.depth == 0 {
+                    Some(chat_sec_idx)
+                } else {
+                    (chat_sec_idx + 1..idx)
+                        .rev()
+                        .find(|&p| depths[p] == Some(r.depth - 1))
+                        .or(Some(chat_sec_idx))
+                };
+                if r.selected && active_doc_key.is_none() {
+                    active_doc_key = Some(r.key.clone());
+                }
+                let toggle = r.folder.map(|_| chat_folded(&r.key[2..]));
+                raw_steps.push((r.folder, parent));
+                depths.push(Some(r.depth));
+                raw_actions.push(NavAction {
+                    key: r.key.clone(),
+                    focus: self.row_focus(&r.key, cx),
+                    toggle,
+                    target: r.target.clone(),
+                });
+                chat_row_indices.push(idx);
+            }
+        }
+
+        let project_sec_idx = raw_steps.len();
+        raw_steps.push((Some(!project_shut), None));
+        depths.push(None);
+        raw_actions.push(NavAction {
+            key: "sec:project".into(),
+            focus: self.row_focus("sec:project", cx),
+            toggle: Some(section_folded("project")),
+            target: None,
+        });
+        let mut project_row_indices = vec![];
+        if !project_shut {
+            if let Some(list) = &project_list {
+                for r in list {
+                    let idx = raw_steps.len();
+                    let parent = if r.depth == 0 {
+                        Some(project_sec_idx)
+                    } else {
+                        (project_sec_idx + 1..idx)
+                            .rev()
+                            .find(|&p| depths[p] == Some(r.depth - 1))
+                            .or(Some(project_sec_idx))
+                    };
+                    if r.selected && active_doc_key.is_none() {
+                        active_doc_key = Some(r.key.clone());
+                    }
+                    let toggle = r.folder.map(|_| project_open(&r.key[2..]));
+                    raw_steps.push((r.folder, parent));
+                    depths.push(Some(r.depth));
+                    raw_actions.push(NavAction {
+                        key: r.key.clone(),
+                        focus: self.row_focus(&r.key, cx),
+                        toggle,
+                        target: r.target.clone(),
+                    });
+                    project_row_indices.push(idx);
+                }
+            }
+        }
+
+        let alive: HashSet<&str> = raw_actions.iter().map(|a| a.key.as_str()).collect();
+        let roving_key = self
+            .selected_key
+            .as_ref()
+            .filter(|k| alive.contains(k.as_str()))
+            .cloned()
+            .or(active_doc_key)
+            .unwrap_or_else(|| "sec:chat".to_string());
+        let alive_owned: HashSet<String> = raw_actions.iter().map(|a| a.key.clone()).collect();
+        self.focuses.retain(|k, _| alive_owned.contains(k));
+
+        let steps = Arc::new(raw_steps);
+        let actions = Arc::new(raw_actions);
+        let view = cx.entity().clone();
+        let nav_for = |idx: usize| TreeNavContext {
+            index: idx,
+            steps: steps.clone(),
+            actions: actions.clone(),
+            view: view.clone(),
+            focus: actions[idx].focus.clone(),
+            roving: actions[idx].key == roving_key,
+        };
 
         let fold_files = chat_files.clone();
         let folder_st = self.state.clone();
@@ -465,6 +705,8 @@ impl Render for ExplorerView {
 
         let mut col = div()
             .id("explorer")
+            .role(gpui::accesskit::Role::Tree)
+            .aria_label("Files explorer")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -479,6 +721,7 @@ impl Render for ExplorerView {
             Some(chat_files.len()),
             chat_shut,
             true,
+            nav_for(chat_sec_idx),
             &self.state,
             &t,
         ));
@@ -491,10 +734,10 @@ impl Render for ExplorerView {
             } else if chat_list.is_empty() && filtering {
                 col = col.child(quiet("No chat file matches.", &t));
             }
-            for (i, r) in chat_list.into_iter().enumerate() {
+            for (i, (r, idx)) in chat_list.into_iter().zip(chat_row_indices).enumerate() {
                 let id = SharedString::from(format!("explorer-in-{}", r.key));
                 col = col.child(super::motion::row_in_full(
-                    row(r, &self.state, &t),
+                    row(r, nav_for(idx), &self.state, &t),
                     id,
                     i.min(8),
                     &t,
@@ -507,6 +750,7 @@ impl Render for ExplorerView {
             None,
             project_shut,
             false,
+            nav_for(project_sec_idx),
             &self.state,
             &t,
         ));
@@ -524,8 +768,8 @@ impl Render for ExplorerView {
                     ));
                 }
                 Some(list) => {
-                    for r in list {
-                        col = col.child(row(r, &self.state, &t));
+                    for (r, idx) in list.into_iter().zip(project_row_indices) {
+                        col = col.child(row(r, nav_for(idx), &self.state, &t));
                     }
                 }
             }
@@ -594,10 +838,13 @@ fn context_menu(
             menu = menu.child(div().h(px(1.)).my(t.space.xs).bg(t.colors.border));
         }
         for (act, path, label, keys) in group {
-            let st = state.clone();
+            let (st, st_key) = (state.clone(), state.clone());
             menu = menu.child(
                 div()
                     .id(SharedString::from(format!("explorer-act-{label}")))
+                    .map(|d| super::button::reachable(d, t))
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label(label)
                     .h(t.size.menu_row)
                     .px(t.space.sm)
                     .flex()
@@ -616,7 +863,13 @@ fn context_menu(
                             .text_color(t.colors.text_subtle)
                             .child(keys),
                     )
-                    .on_click(move |_, _, cx| st.update(cx, |s, cx| s.explorer_action(act, cx))),
+                    .on_click(move |_, _, cx| st.update(cx, |s, cx| s.explorer_action(act, cx)))
+                    .on_key_down(move |ev, _, cx| {
+                        if matches!(ev.keystroke.key.as_str(), "enter" | "space") {
+                            cx.stop_propagation();
+                            st_key.update(cx, |s, cx| s.explorer_action(act, cx));
+                        }
+                    }),
             );
         }
     }
@@ -642,18 +895,23 @@ fn context_menu(
 /// A section's header, as the Session tab draws its sections: a chevron,
 /// a quiet icon and the name in sentence case, muted while folded, and the
 /// count at the end. A hairline divides it from the section above.
+#[allow(clippy::too_many_arguments)]
 fn section(
     id: &'static str,
     (glyph, name): (&'static str, &str),
     count: Option<usize>,
     shut: bool,
     first: bool,
+    nav: TreeNavContext,
     state: &Entity<AppState>,
     t: &Theme,
 ) -> AnyElement {
-    let st = state.clone();
     let strong = t.colors.text_strong;
-    div()
+    let aria = SharedString::from(format!(
+        "{name} section, {}",
+        if shut { "collapsed" } else { "expanded" }
+    ));
+    let el = div()
         .id(SharedString::from(format!("explorer-section-{id}")))
         .flex_none()
         .mx(t.space.md)
@@ -692,9 +950,8 @@ fn section(
                 .text_size(t.text.caption)
                 .text_color(t.colors.text_subtle)
                 .child(n.to_string())
-        }))
-        .on_click(move |_, _, cx| st.update(cx, |s, cx| s.toggle_ui(section_folded(id), None, cx)))
-        .into_any_element()
+        }));
+    wire_tree_item(el, aria, nav, state, t).into_any_element()
 }
 
 fn quiet(text: &'static str, t: &Theme) -> AnyElement {
@@ -709,8 +966,7 @@ fn quiet(text: &'static str, t: &Theme) -> AnyElement {
 
 /// One row: the guides of its levels, a chevron for a folder, its icon and
 /// its name.
-fn row(r: Row, state: &Entity<AppState>, t: &Theme) -> AnyElement {
-    let st = state.clone();
+fn row(r: Row, nav: TreeNavContext, state: &Entity<AppState>, t: &Theme) -> AnyElement {
     let (folder, target, key) = (r.folder, r.target.clone(), r.key.clone());
     let path = key[2..].to_string();
     let chat = key.starts_with("c/");
@@ -720,6 +976,11 @@ fn row(r: Row, state: &Entity<AppState>, t: &Theme) -> AnyElement {
         Some(true) => super::file_icon::open_folder(glyph),
         _ => glyph,
     };
+    let aria = SharedString::from(match folder {
+        Some(true) => format!("{}, folder, expanded", r.name),
+        Some(false) => format!("{}, folder, collapsed", r.name),
+        None => r.name.clone(),
+    });
     let guides = (0..r.depth).map(|_| {
         div()
             .flex_none()
@@ -769,7 +1030,7 @@ fn row(r: Row, state: &Entity<AppState>, t: &Theme) -> AnyElement {
                     dir: false,
                 }),
                 (None, false) => Some(crate::state::ExplorerItem::Project {
-                    rel: path.clone(),
+                    rel: path,
                     dir: true,
                 }),
                 (None, true) => None,
@@ -780,16 +1041,8 @@ fn row(r: Row, state: &Entity<AppState>, t: &Theme) -> AnyElement {
                     st.update(cx, |s, cx| s.open_explorer_menu(item, ev.position, cx));
                 }
             }
-        })
-        .on_click(move |_, _, cx| {
-            st.update(cx, |s, cx| match (&folder, &target) {
-                (Some(_), _) if chat => s.toggle_ui(chat_folded(&path), None, cx),
-                (Some(_), _) => s.toggle_ui(project_open(&path), None, cx),
-                (None, Some(Target::Chat(f))) => s.open_doc(f.clone(), cx),
-                (None, Some(Target::Project(rel))) => s.open_project_file(rel.clone(), cx),
-                _ => {}
-            })
         });
+    let line = wire_tree_item(line, aria, nav, state, t);
     if r.selected {
         crate::theme::selected(t, line).into_any_element()
     } else {
@@ -898,5 +1151,25 @@ mod tests {
         let filtered = chat_rows(&files, None, &toggles, "plan");
         assert_eq!(filtered.len(), 2);
         assert_eq!(filtered[0].folder, Some(true));
+    }
+
+    #[test]
+    fn tree_keyboard_navigation_expands_collapses_and_jumps_parent() {
+        // 0: section (open) -> 1: collapsed folder -> 2: open folder -> 3: child file
+        let nodes = [
+            (Some(true), None),
+            (Some(false), Some(0)),
+            (Some(true), Some(0)),
+            (None, Some(2)),
+        ];
+        assert_eq!(tree_nav_step(&nodes, 0, "down"), TreeNav::Focus(1));
+        assert_eq!(tree_nav_step(&nodes, 0, "up"), TreeNav::None);
+        assert_eq!(tree_nav_step(&nodes, 1, "right"), TreeNav::Toggle(1));
+        assert_eq!(tree_nav_step(&nodes, 2, "right"), TreeNav::Focus(3));
+        assert_eq!(tree_nav_step(&nodes, 2, "left"), TreeNav::Toggle(2));
+        assert_eq!(tree_nav_step(&nodes, 3, "left"), TreeNav::Focus(2));
+        assert_eq!(tree_nav_step(&nodes, 0, "end"), TreeNav::Focus(3));
+        assert_eq!(tree_nav_step(&nodes, 3, "home"), TreeNav::Focus(0));
+        assert_eq!(tree_nav_step(&nodes, 3, "enter"), TreeNav::Activate(3));
     }
 }

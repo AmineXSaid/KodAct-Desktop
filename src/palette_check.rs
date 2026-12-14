@@ -88,6 +88,7 @@ fn grounds(t: &Theme) -> Vec<(String, Hsla)> {
         ("chrome", t.extra.chrome),
         ("pane", t.extra.pane),
         ("stage", t.extra.stage),
+        ("panel", t.extra.panel),
         ("surface", t.colors.surface),
         ("selected", t.extra.selected),
     ];

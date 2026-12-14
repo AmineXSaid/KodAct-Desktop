@@ -17,7 +17,7 @@ use gpui::{
     canvas, div, img, percentage, prelude::*, px, relative, Animation, AnimationExt, Bounds,
     Context, CursorStyle, Entity, FocusHandle, Focusable, FontWeight, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Render, ScrollWheelEvent,
-    Subscription, Transformation, Window,
+    SharedString, Subscription, Transformation, Window,
 };
 
 use super::icon;
@@ -497,6 +497,9 @@ fn bar_button(
     let hover = t.colors.hover;
     div()
         .id(id)
+        .role(gpui::accesskit::Role::Button)
+        .aria_label(tip)
+        .when(enabled, |d| super::button::reachable(d, t))
         .flex_none()
         .size(t.size.control)
         .flex()
@@ -706,8 +709,10 @@ impl Render for BrowserView {
                 } else {
                     tab.title.clone()
                 };
-                div()
-                    .id(("web-tab", i))
+                let tab_aria = SharedString::from(name.clone());
+                super::button::reachable(div().id(("web-tab", i)), &t)
+                    .role(gpui::accesskit::Role::Tab)
+                    .aria_label(tab_aria)
                     .flex_1()
                     .min_w_0()
                     .max_w(px(200.))
@@ -742,8 +747,9 @@ impl Render for BrowserView {
                             .child(name),
                     )
                     .child(
-                        div()
-                            .id(("web-tab-close", i))
+                        super::button::reachable(div().id(("web-tab-close", i)), &t)
+                            .role(gpui::accesskit::Role::Button)
+                            .aria_label("Close tab")
                             .flex_none()
                             .size(px(18.))
                             .flex()
@@ -1538,8 +1544,9 @@ impl Render for BrowserView {
                 .children((1..=count).map(|n| {
                     let state = self.state.clone();
                     let on = n == at;
-                    div()
-                        .id(("design-slide", n))
+                    super::button::reachable(div().id(("design-slide", n)), &t)
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label(SharedString::from(format!("Slide {n}")))
                         .flex_none()
                         .flex()
                         .items_start()
@@ -1634,8 +1641,10 @@ impl Render for BrowserView {
                 })
                 .children(heads.into_iter().enumerate().map(|(i, h)| {
                     let state = self.state.clone();
-                    div()
-                        .id(("design-heading", i))
+                    let aria = SharedString::from(h.text.clone());
+                    super::button::reachable(div().id(("design-heading", i)), &t)
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label(aria)
                         .flex_none()
                         .h(t.size.row)
                         .flex()
@@ -1722,8 +1731,9 @@ impl Render for BrowserView {
                         .text_size(t.text.caption)
                         .text_color(t.colors.text_muted)
                         .child(
-                            div()
-                                .id("web-download")
+                            super::button::reachable(div().id("web-download"), &t)
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label(SharedString::from(format!("Show downloaded {name} in folder")))
                                 .flex_1()
                                 .min_w_0()
                                 .flex()
