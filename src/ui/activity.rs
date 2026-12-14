@@ -51,10 +51,15 @@ fn mix(a: Hsla, b: Hsla, k: f32) -> Hsla {
 /// work in progress (the working line, a chat in the sidebar, a task, an
 /// agent, a running step).
 ///
-/// Drawn as KodAct's mark in depth (`activity3d.rs`): the dot orbiting the
-/// slash, the angle pushing ahead.
+/// Drawn as a lit sphere with three moons orbiting it fast, in the working
+/// blue (`moons.rs`).
 pub fn heat(t: &crate::theme::Theme, size: f32, id: impl Into<ElementId>) -> AnyElement {
-    super::activity3d::working(t, size, id)
+    super::moons::moons(t, super::moons::Orbit::Working, size, id)
+}
+
+/// Thinking: one moon circling the sphere slowly, in the reasoning sky.
+pub fn thinking(t: &crate::theme::Theme, size: f32, id: impl Into<ElementId>) -> AnyElement {
+    super::moons::moons(t, super::moons::Orbit::Thinking, size, id)
 }
 
 /// The mark waiting on you: the slow sway, in the mark's colour

@@ -553,11 +553,6 @@ pub fn mark3d(t: &Theme, mood: Mood, size: f32, id: impl Into<ElementId>) -> Any
         .into_any_element()
 }
 
-/// Work in progress: the orbit, in blue.
-pub fn working(t: &Theme, size: f32, id: impl Into<ElementId>) -> AnyElement {
-    mark3d(t, Mood::Working, size, id)
-}
-
 /// Waiting for you: the slow sway, in the mark's colour.
 pub fn waiting(t: &Theme, size: f32, id: impl Into<ElementId>) -> AnyElement {
     mark3d(t, Mood::Waiting, size, id)

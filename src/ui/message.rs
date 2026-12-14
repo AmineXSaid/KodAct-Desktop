@@ -1475,10 +1475,10 @@ fn thinking(
                 .items_center()
                 .justify_center()
                 .child(if streaming {
-                    super::activity::heat(
+                    super::activity::thinking(
                         t,
                         f32::from(t.size.icon_sm),
-                        SharedString::from(format!("think-strike-{key}")),
+                        SharedString::from(format!("think-moon-{key}")),
                     )
                 } else {
                     icon("icons/bubble-text.svg", t.size.step_icon, t.extra.thought).into_any_element()

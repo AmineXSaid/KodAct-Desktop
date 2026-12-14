@@ -1464,11 +1464,16 @@ fn working_line(
         // stands in the column of the calls above it.
         .child(
             super::lead(
-                super::activity::heat(
-                    t,
-                    f32::from(t.size.icon_sm),
-                    SharedString::from(format!("working-mark-{activity:?}")),
-                ),
+                // Thinking: one slow moon; any other work: three fast ones.
+                if activity == Activity::Thinking {
+                    super::activity::thinking(t, f32::from(t.size.icon_sm), "working-mark-think")
+                } else {
+                    super::activity::heat(
+                        t,
+                        f32::from(t.size.icon_sm),
+                        SharedString::from(format!("working-mark-{activity:?}")),
+                    )
+                },
                 t,
             )
             .mr(px(2.)),
