@@ -244,9 +244,9 @@ class Doc:
             if sum(widths) > room + 0.01:
                 raise SystemExit(f"the widths add up to {sum(widths):.2f}in; the text here is {room:.2f}in wide")
         else:
-            # Equal columns across the text width here: python-docx sizes a table to the page, which
-            # overflows a column of a multi-column section.
-            widths = [room / len(cols)] * len(cols)
+            # Across the text width here (python-docx sizes a table to the page, which overflows a
+            # column of a multi-column section), each column as wide as its content asks.
+            widths = dd.fit_widths(cols, rows, room)
         dd.col_widths(tbl, widths)
         for m in merge or []:
             r0, c0, r1, c1 = m

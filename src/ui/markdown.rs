@@ -1608,7 +1608,33 @@ pub fn render_as(src: &str, t: &Theme, copy: &CopyContext, look: Look) -> AnyEle
     col.into_any_element()
 }
 
-/// A table: equal columns, a tinted header, hairlines between rows.
+/// How a table shares its width: per column, a share that follows how much
+/// text the column holds, and the fewest characters it may shrink to, its
+/// longest word (so "Hartmann" never breaks into "Hartm|ann"; capped, so a
+/// long link can't take the table).
+fn column_fit(head: &[Vec<Span>], rows: &[Vec<Vec<Span>>], columns: usize) -> Vec<(f32, usize)> {
+    let text = |c: Option<&Vec<Span>>| -> String {
+        c.map(|c| c.iter().map(|s| s.text.as_str()).collect())
+            .unwrap_or_default()
+    };
+    (0..columns)
+        .map(|i| {
+            let cells = std::iter::once(text(head.get(i)))
+                .chain(rows.iter().map(|r| text(r.get(i))))
+                .collect::<Vec<_>>();
+            let longest = cells.iter().map(|c| c.chars().count()).max().unwrap_or(0);
+            let word = cells
+                .iter()
+                .flat_map(|c| c.split_whitespace().map(|w| w.chars().count()))
+                .max()
+                .unwrap_or(0);
+            (longest.clamp(3, 40) as f32, word.min(18))
+        })
+        .collect()
+}
+
+/// A table: columns as wide as their content asks, a tinted header,
+/// hairlines between rows.
 fn table(
     key: &str,
     align: &[Alignment],
@@ -1629,16 +1655,28 @@ fn table(
         })
         .collect();
     let align = align.as_slice();
+    // An average character at this size, bold included, for the floor.
+    let char_w = f32::from(t.text.body_sm) * 0.62;
+    let fit = column_fit(head, rows, columns);
+    // Many columns: snugger cells, so more of them fit before it scrolls.
+    let pad = if columns > 5 { t.space.sm } else { t.space.md };
+    let floor = |word: usize| px(word as f32 * char_w) + pad * 2.;
+    // The table's own floor: past the panel's width it scrolls sideways
+    // rather than clip its last columns.
+    let least = fit.iter().fold(px(0.), |w, f| w + floor(f.1));
     let row = |cells: &[Vec<Span>], header: bool, y: usize| {
         let mut r = div().flex().w_full();
         for i in 0..columns {
             let id = ElementId::Name(format!("{key}-{y}-{i}").into());
             let spans = cells.get(i).map(|c| c.as_slice()).unwrap_or(&[]);
             // A block, not a flex row, so long cells wrap inside their column.
+            let (share, word) = fit[i];
             let cell = div()
-                .flex_1()
-                .min_w_0()
-                .px(t.space.md)
+                .flex_basis(px(0.))
+                .flex_grow(share)
+                .flex_shrink_1()
+                .min_w(floor(word))
+                .px(pad)
                 .py(t.space.sm)
                 .map(|d| match align.get(i) {
                     Some(Alignment::Right) => d.text_right(),
@@ -1666,14 +1704,9 @@ fn table(
     };
     let mut out = div()
         .w_full()
+        .min_w(least)
         .flex()
         .flex_col()
-        // On a card, as by day: its rows never sit on the bare session.
-        .bg(t.colors.surface)
-        .border_1()
-        .border_color(t.colors.border)
-        .rounded(t.radius.button)
-        .overflow_hidden()
         .text_size(t.text.body_sm)
         .line_height(relative(1.45));
     if !head.is_empty() {
@@ -1686,7 +1719,17 @@ fn table(
                 .border_color(t.colors.border),
         );
     }
-    out.into_any_element()
+    div()
+        .id(ElementId::Name(format!("{key}-table").into()))
+        .w_full()
+        // On a card, as by day: its rows never sit on the bare session.
+        .bg(t.colors.surface)
+        .border_1()
+        .border_color(t.colors.border)
+        .rounded(t.radius.button)
+        .overflow_x_scroll()
+        .child(out)
+        .into_any_element()
 }
 
 /// Whether every filled cell of column `i` is a number (`42`, `-3.5`,
@@ -2310,6 +2353,17 @@ mod tests {
         for c in ["cargo test", "3.14", "x.y", "https://a.com/b.rs", "--flag.rs", "fn", "a.b()"] {
             assert!(!file_like(c), "{c} is not a file");
         }
+    }
+
+    #[test]
+    fn a_table_s_columns_follow_their_content() {
+        let span = |s: &str| vec![Span { text: s.into(), ..Default::default() }];
+        let head = vec![span("ECU"), span("Owner"), span("Next step")];
+        let rows = vec![vec![span("HCP5"), span("J. Hartmann"), span("Close 2 open bugs to reach 92.0%")]];
+        let fit = super::column_fit(&head, &rows, 3);
+        // The step's column gets the most room; none shrinks below its longest word.
+        assert!(fit[2].0 > fit[1].0 && fit[1].0 > fit[0].0);
+        assert_eq!(fit.iter().map(|f| f.1).collect::<Vec<_>>(), [4, 8, 5]);
     }
 
     #[test]

@@ -11,7 +11,7 @@ use crate::theme::Theme;
 /// `lang` is the highlighter's name for it (`md`, `html`, `rs`…).
 pub fn render(id: impl Into<SharedString>, text: &str, lang: &str, t: &Theme) -> AnyElement {
     let text = text.trim_end_matches('\n');
-    if wraps(lang) {
+    if wraps(lang) && !laid_out(text) {
         return wrapped(id, text, t);
     }
     let lines = text.lines().count().max(1);
@@ -60,6 +60,22 @@ pub fn wraps(lang: &str) -> bool {
         lang.to_ascii_lowercase().as_str(),
         "" | "txt" | "text" | "log"
     )
+}
+
+/// Plain text laid out in columns, a report's table aligned with spaces or
+/// ruled with `-----` and `=====`: wrapping it would push the last column
+/// onto lines of its own, so it keeps its lines whole like code. Three such
+/// lines make it laid out; prose with a double space here and there isn't.
+pub fn laid_out(text: &str) -> bool {
+    let ruled = |l: &str| {
+        let l = l.trim();
+        l.len() >= 3 && l.chars().all(|c| matches!(c, '-' | '=' | ' ' | '+' | '|'))
+    };
+    let aligned = |l: &str| {
+        let l = l.trim();
+        l.contains("  ") && l.split("  ").filter(|p| !p.trim().is_empty()).count() >= 3
+    };
+    text.lines().filter(|l| ruled(l) || aligned(l)).take(3).count() == 3
 }
 
 /// One row per line: its number, then the line wrapping in what is left.
@@ -133,5 +149,13 @@ mod tests {
         for name in ["plan.md", "main.rs", "flow.html"] {
             assert!(!super::wraps(super::lang_for(name)), "{name}");
         }
+    }
+
+    #[test]
+    fn a_text_laid_out_in_columns_keeps_its_lines() {
+        let report = "SUMMARY\n=======\n\nECU      Owner        SW\n-------  -----------  -----\nHCP5     J. Hartmann  5.4.2\n";
+        assert!(super::laid_out(report));
+        let prose = "Dear team,  thanks for the notes.\nThe run went well.  More soon.\n";
+        assert!(!super::laid_out(prose));
     }
 }
