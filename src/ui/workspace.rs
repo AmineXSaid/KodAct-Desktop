@@ -568,6 +568,43 @@ impl Workspace {
             .into_any_element()
     }
 
+    fn session_fits_width(
+        viewport_w: f32,
+        side_w: f32,
+        terminal_open: bool,
+        compact: bool,
+        t: &Theme,
+    ) -> bool {
+        let beside = viewport_w - side_w;
+        let dock = if terminal_open {
+            f32::from(t.size.terminal_min)
+        } else {
+            0.
+        };
+        !compact && beside - f32::from(t.size.session_panel) - dock >= f32::from(t.size.chat_min)
+    }
+
+    fn open_session_tab(&self, window: &Window, cx: &mut Context<Self>) {
+        let t = cx.theme().clone();
+        let viewport_w = f32::from(window.viewport_size().width);
+        let compact = is_compact(window, &t);
+        self.state.update(cx, |s, cx| {
+            let (_, side_w) = sidebar_room(s, compact, &t);
+            if Self::session_fits_width(viewport_w, side_w, s.terminal_open, compact, &t) {
+                s.show_panel(PanelTab::Session, cx);
+            } else if s.terminal_open
+                && Self::session_fits_width(viewport_w, side_w, false, compact, &t)
+            {
+                s.terminal_open = false;
+                s.save_window();
+                s.show_panel(PanelTab::Session, cx);
+                s.show_toast("Closed terminal to make room for the side panel.", cx);
+            } else {
+                s.show_toast("Widen the window to show the Session panel.", cx);
+            }
+        });
+    }
+
     fn title_bar(
         &self,
         frames: BarFrames,
@@ -602,9 +639,23 @@ impl Workspace {
             .with_priority(1)
         });
         let s = self.state.read(cx);
+        let compact = is_compact(window, &t);
+        let (_, side_w) = sidebar_room(s, compact, &t);
+        let session_fits = Self::session_fits_width(
+            f32::from(window.viewport_size().width),
+            side_w,
+            s.terminal_open,
+            compact,
+            &t,
+        );
         let hover = t.colors.hover;
         let ink = t.colors.text_strong;
-        let side = s.doc.is_none().then_some(s.panel).flatten();
+        let side = s
+            .doc
+            .is_none()
+            .then_some(s.panel)
+            .flatten()
+            .filter(|p| *p != PanelTab::Session || (s.current.is_some() && session_fits));
         let menu = s.title_menu.map(|(m, _)| m);
         let share_on = menu == Some(TitleMenu::Share);
         let panel_on = s.doc.is_some() || side.is_some();
@@ -660,9 +711,6 @@ impl Workspace {
             .flatten()
             .filter(|c| !c.messages.is_empty());
         let chat_open = chat.is_some();
-        // A flat chrome: the component's own background is a gradient.
-        let compact = is_compact(window, &t);
-        let (_, side_w) = sidebar_room(s, compact, &t);
         // Everything you can do, a field to type in (Signal): the one way to
         // the command palette from the bar, its key shown.
         // The field gives way first: with the bar tight it keeps its icon
@@ -1210,16 +1258,13 @@ impl Render for Workspace {
         // It is a glance, never worth crushing the chat for: where the chat
         // would drop under its narrowest beside it (and the dock), it steps
         // aside, staying on, and returns when there is room again.
-        let session_fits = {
-            let beside = f32::from(window.viewport_size().width) - side_w;
-            let dock = if s.terminal_open {
-                f32::from(t.size.terminal_min)
-            } else {
-                0.
-            };
-            !compact
-                && beside - f32::from(t.size.session_panel) - dock >= f32::from(t.size.chat_min)
-        };
+        let session_fits = Self::session_fits_width(
+            f32::from(window.viewport_size().width),
+            side_w,
+            s.terminal_open,
+            compact,
+            &t,
+        );
         let panel_now = s.panel.filter(|p| {
             crate::state::chat_tab_shows(*p, s.screen)
                 && (*p != crate::state::PanelTab::Session || (s.current.is_some() && session_fits))
@@ -1415,7 +1460,7 @@ impl Render for Workspace {
                 below,
                 full: doc_full_want,
                 full_t: doc_full_t,
-                from_panel: side_panel.is_some(),
+                from_tab: side_panel,
                 text: s.doc_text,
                 source: s.source_view,
                 sheet_print: s.sheet_print,
@@ -2055,8 +2100,26 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, a: &super::OpenFileChip, _, cx| {
                 this.state.update(cx, |s, cx| s.open_named_file(&a.name, cx))
             }))
-            .on_action(cx.listener(|this, _: &ToggleSession, _, cx| {
-                this.state.update(cx, |s, cx| s.toggle_session(cx))
+            .on_action(cx.listener(|this, _: &ToggleSession, window, cx| {
+                let t = cx.theme().clone();
+                let compact = is_compact(window, &t);
+                let is_open = {
+                    let s = this.state.read(cx);
+                    let (_, side_w) = sidebar_room(s, compact, &t);
+                    let fits = Self::session_fits_width(
+                        f32::from(window.viewport_size().width),
+                        side_w,
+                        s.terminal_open,
+                        compact,
+                        &t,
+                    );
+                    s.doc.is_none() && s.panel == Some(PanelTab::Session) && fits
+                };
+                if is_open {
+                    this.state.update(cx, |s, cx| s.toggle_session(cx));
+                } else {
+                    this.open_session_tab(window, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &ToggleFiles, _, cx| {
                 this.state.update(cx, |s, cx| s.toggle_files(cx))
@@ -2147,8 +2210,34 @@ impl Render for Workspace {
                     None => s.show_toast("Open a Word, Excel or PowerPoint file to export it.", cx),
                 })
             }))
-            .on_action(cx.listener(|this, _: &TogglePanel, _, cx| {
-                this.state.update(cx, |s, cx| s.toggle_panel(cx))
+            .on_action(cx.listener(|this, _: &TogglePanel, window, cx| {
+                // Opening on Session where it has no room would do nothing you
+                // can see: make room (or say why), as Ctrl+1 does.
+                let t = cx.theme().clone();
+                let compact = is_compact(window, &t);
+                let session_hidden = {
+                    let s = this.state.read(cx);
+                    let showing = s
+                        .panel
+                        .is_some_and(|p| crate::state::chat_tab_shows(p, s.screen));
+                    let (_, side_w) = sidebar_room(s, compact, &t);
+                    let fits = Self::session_fits_width(
+                        f32::from(window.viewport_size().width),
+                        side_w,
+                        s.terminal_open,
+                        compact,
+                        &t,
+                    );
+                    let opening = s.doc.is_none() && !showing;
+                    let on_session = s.current.is_some()
+                        && (opening || s.panel == Some(PanelTab::Session));
+                    s.doc.is_none() && on_session && !fits
+                };
+                if session_hidden {
+                    this.open_session_tab(window, cx);
+                } else {
+                    this.state.update(cx, |s, cx| s.toggle_panel(cx));
+                }
             }))
             .on_action(cx.listener(|this, _: &ZoomIn, _, cx| {
                 this.state.update(cx, |s, cx| s.web_zoom_step(1, cx))
@@ -2249,6 +2338,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &NewDesignPage, window, cx| {
                 this.state.update(cx, |s, cx| s.design_new_page(cx));
                 this.focus_composer(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowSessionView, window, cx| {
+                this.open_session_tab(window, cx)
             }))
             .on_action(cx.listener(|this, _: &ShowPlanView, _, cx| {
                 this.state

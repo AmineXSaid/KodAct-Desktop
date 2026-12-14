@@ -8,8 +8,8 @@
 use std::time::Duration;
 
 use gpui::{
-    div, prelude::*, px, relative, Animation, AnimationExt, AnyElement, ClipboardItem, Entity,
-    FontWeight, SharedString,
+    div, percentage, prelude::*, px, relative, Animation, AnimationExt, AnyElement, ClipboardItem,
+    Entity, FontWeight, SharedString, Transformation,
 };
 
 use super::icon;
@@ -27,6 +27,23 @@ fn tool_button(id: &'static str, path: &'static str, tip: &'static str) -> super
     super::button::Button::icon(id, path, tip).compact()
 }
 
+fn back_label(tab: crate::state::PanelTab) -> &'static str {
+    match tab {
+        crate::state::PanelTab::Session => "Back to Session",
+        crate::state::PanelTab::Plan => "Back to Plan",
+        crate::state::PanelTab::Agents => "Back to Agents",
+        crate::state::PanelTab::Files => "Back to Files",
+        crate::state::PanelTab::Browser => "Back to Browser",
+    }
+}
+
+fn view_group_width(two_views: bool, sheets: bool, pages: bool, diagram_preview: bool) -> f32 {
+    (two_views as u8 as f32) * 170.
+        + (sheets as u8 as f32) * 130.
+        + (pages as u8 as f32) * 130.
+        + (diagram_preview as u8 as f32) * 58.
+}
+
 /// What the panel needs from the window: its width and how dense the display is.
 #[derive(Clone)]
 pub struct Fit {
@@ -42,8 +59,8 @@ pub struct Fit {
     pub full: bool,
     /// Smooth full-screen transition progress in `0.0..=1.0`.
     pub full_t: f32,
-    /// Opened from the panel's Files tab: the header leads back to it.
-    pub from_panel: bool,
+    /// Opened from a right-panel tab: the header leads back to it.
+    pub from_tab: Option<crate::state::PanelTab>,
     /// A document shows its text instead of its pages.
     pub text: bool,
     /// A Markdown file or a page shows its source (else its preview).
@@ -174,7 +191,7 @@ pub fn render(
     let external = to_open.clone();
     let launcher = state.clone();
 
-    let from_panel = fit.from_panel;
+    let from_tab = fit.from_tab;
     // Markdown and pages read as themselves, or as what was written.
     let html = file.is_html();
     // A Markdown file has its own three ways (the mode menu): a page to
@@ -490,12 +507,10 @@ pub fn render(
                     }),
             )
         });
-    let leading: Vec<AnyElement> = from_panel
-        .then(|| {
-            tool_button("doc-back", "icons/arrow-left.svg", "All files")
-                .on_click(move |_, _, cx| {
-                    back.update(cx, |s, cx| s.show_panel(crate::state::PanelTab::Files, cx))
-                })
+    let leading: Vec<AnyElement> = from_tab
+        .map(|tab| {
+            tool_button("doc-back", "icons/arrow-left.svg", back_label(tab))
+                .on_click(move |_, _, cx| back.update(cx, |s, cx| s.close_doc(cx)))
                 .into_any_element()
         })
         .into_iter()
@@ -544,7 +559,7 @@ pub fn render(
         "doc",
         Some(full),
         move |_, _, cx| fuller.update(cx, |s, cx| s.toggle_doc_full(cx)),
-        move |_, _, cx| closer.update(cx, |s, cx| s.close_doc(cx)),
+        move |_, _, cx| closer.update(cx, |s, cx| s.close_panel(cx)),
     ));
     let row1 = super::panel_chrome::header(t, title_block, leading, trailing);
 
@@ -554,6 +569,8 @@ pub fn render(
     // View.
     {
         let mut g: Vec<AnyElement> = Vec::new();
+        let sheets = sheets_read.is_some() && crate::office_render::can_draw();
+        let pages = has_pages || drawing_pages;
         if two_views {
             let (to_preview, to_source) = (state.clone(), state.clone());
             g.push(
@@ -575,7 +592,7 @@ pub fn render(
                     .into_any_element(),
             );
         }
-        if sheets_read.is_some() && crate::office_render::can_draw() {
+        if sheets {
             let (to_cells, to_print) = (viewer.clone(), viewer.clone());
             g.push(
                 super::button::Segmented::new("sheet-views", "View")
@@ -588,7 +605,7 @@ pub fn render(
                     .into_any_element(),
             );
         }
-        if has_pages || drawing_pages {
+        if pages {
             let (to_pages, to_text) = (viewer.clone(), viewer.clone());
             g.push(
                 super::button::Segmented::new("doc-pages-text", "View")
@@ -627,9 +644,7 @@ pub fn render(
             );
         }
         if !g.is_empty() {
-            let w = (two_views as u8 as f32) * 170.
-                + (has_pages as u8 as f32) * 130.
-                + (diagram && !source) as u8 as f32 * 58.;
+            let w = view_group_width(two_views, sheets, pages, diagram && !source);
             groups.push(super::panel_chrome::Group { tools: g, width: w });
         }
     }
@@ -2231,7 +2246,7 @@ fn finish_at(
         .with_animation(
             SharedString::from(format!("doc-in-{}", file.name)),
             Animation::new(Duration::from_millis(super::motion::played(
-                if fit.from_panel { 1 } else { t.motion_ms },
+                if fit.from_tab.is_some() { 1 } else { t.motion_ms },
             )))
             .with_easing(gpui::ease_out_quint()),
             |d, k| d.opacity(k).relative().left(px(16. * (1. - k))),
@@ -2241,6 +2256,18 @@ fn finish_at(
 
 /// "Updating…" over pages from the version before, while the new one draws.
 fn updating_chip(t: &Theme) -> AnyElement {
+    let icon_el = super::icon("icons/refresh-cw.svg", t.size.icon_xs, t.colors.primary);
+    let icon_el = if super::motion::reduced_motion() {
+        icon_el.into_any_element()
+    } else {
+        icon_el
+            .with_animation(
+                "doc-updating",
+                Animation::new(Duration::from_millis(t.motion.spin_ms)).repeat(),
+                |svg, d| svg.with_transformation(Transformation::rotate(percentage(d))),
+            )
+            .into_any_element()
+    };
     div()
         .absolute()
         .top(t.space.md)
@@ -2256,7 +2283,29 @@ fn updating_chip(t: &Theme) -> AnyElement {
         .border_color(t.colors.border)
         .text_size(t.text.caption)
         .text_color(t.colors.text_muted)
-        .child(super::icon("icons/refresh-cw.svg", t.size.icon_xs, t.colors.primary))
+        .child(icon_el)
         .child("Updating…")
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{back_label, view_group_width};
+    use crate::state::PanelTab;
+
+    #[test]
+    fn view_group_width_includes_sheets_and_drawing_pages() {
+        assert!(view_group_width(false, true, false, false) >= 130.);
+        assert!(view_group_width(false, false, true, false) >= 130.);
+        assert_eq!(view_group_width(true, false, true, true), 170. + 130. + 58.);
+    }
+
+    #[test]
+    fn back_label_matches_origin_tab() {
+        assert_eq!(back_label(PanelTab::Session), "Back to Session");
+        assert_eq!(back_label(PanelTab::Plan), "Back to Plan");
+        assert_eq!(back_label(PanelTab::Agents), "Back to Agents");
+        assert_eq!(back_label(PanelTab::Files), "Back to Files");
+        assert_eq!(back_label(PanelTab::Browser), "Back to Browser");
+    }
 }
