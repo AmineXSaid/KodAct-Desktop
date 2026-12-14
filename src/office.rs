@@ -113,9 +113,45 @@ pub struct Doc {
 /// One PDF page as a picture, and its size in pixels.
 #[derive(Clone)]
 pub struct Page {
+    /// As a PNG: for a card's thumbnail, or a page saved or attached.
     pub image: std::sync::Arc<gpui::Image>,
     pub width: u32,
     pub height: u32,
+    /// The same pixels already decoded (BGRA, made off the main thread), so
+    /// the panel paints the page the frame it arrives: from the PNG, GPUI
+    /// decodes it at first paint, and the page showed white until then
+    /// (about 2 s for a deck's first slides).
+    pub ready: Option<std::sync::Arc<gpui::RenderImage>>,
+}
+
+impl Page {
+    /// A drawn page from its pixels (RGBA, opaque): the PNG, and the
+    /// decoded picture the panel paints.
+    pub fn from_rgba(rgba: image::RgbaImage) -> Result<Page, String> {
+        let (width, height) = rgba.dimensions();
+        let mut png = Vec::new();
+        rgba.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .map_err(|e| e.to_string())?;
+        let mut bgra = rgba;
+        for px in bgra.pixels_mut() {
+            px.0.swap(0, 2);
+        }
+        let ready = gpui::RenderImage::new(vec![image::Frame::new(bgra)]);
+        Ok(Page {
+            image: std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, png)),
+            width,
+            height,
+            ready: Some(std::sync::Arc::new(ready)),
+        })
+    }
+
+    /// What `gpui::img` draws: the decoded picture, else the PNG.
+    pub fn source(&self) -> gpui::ImageSource {
+        match &self.ready {
+            Some(r) => gpui::ImageSource::Render(r.clone()),
+            None => gpui::ImageSource::Image(self.image.clone()),
+        }
+    }
 }
 
 impl std::fmt::Debug for Page {
@@ -164,14 +200,7 @@ fn pages(bytes: &[u8]) -> Result<(Vec<Page>, usize), String> {
         // An opaque page: premultiplied and straight alpha are the same.
         let rgba = image::RgbaImage::from_raw(width, height, pixmap.data_as_u8_slice().to_vec())
             .ok_or("a page KodAct could not draw")?;
-        let mut png = Vec::new();
-        rgba.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
-            .map_err(|e| e.to_string())?;
-        out.push(Page {
-            image: std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, png)),
-            width,
-            height,
-        });
+        out.push(Page::from_rgba(rgba)?);
     }
     if out.is_empty() {
         return Err("the PDF has no pages".into());
@@ -214,14 +243,7 @@ pub fn first_pages(name: &str, bytes: &[u8], most: usize) -> Result<(Vec<Page>, 
         let (width, height) = (u32::from(pixmap.width()), u32::from(pixmap.height()));
         let rgba = image::RgbaImage::from_raw(width, height, pixmap.data_as_u8_slice().to_vec())
             .ok_or("a page KodAct could not draw")?;
-        let mut png = Vec::new();
-        rgba.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
-            .map_err(|e| e.to_string())?;
-        out.push(Page {
-            image: std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, png)),
-            width,
-            height,
-        });
+        out.push(Page::from_rgba(rgba)?);
     }
     if out.is_empty() {
         return Err("no page could be drawn".into());
@@ -304,14 +326,7 @@ fn page_at(bytes: &[u8], at: usize, scale: f32) -> Result<Page, String> {
     let (width, height) = (u32::from(pixmap.width()), u32::from(pixmap.height()));
     let rgba = image::RgbaImage::from_raw(width, height, pixmap.data_as_u8_slice().to_vec())
         .ok_or("a page KodAct could not draw")?;
-    let mut png = Vec::new();
-    rgba.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
-        .map_err(|e| e.to_string())?;
-    Ok(Page {
-        image: std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, png)),
-        width,
-        height,
-    })
+    Page::from_rgba(rgba)
 }
 
 /// What the panel shows at once: a workbook's sheets, or a document's text
@@ -1545,6 +1560,7 @@ mod tests {
         }
         let (slides, total, pdf) = draw("q3-budget.pptx", PPTX).unwrap();
         assert!(pdf.is_some(), "the PDF is kept to draw a page sharper");
+        assert!(slides.iter().all(|p| p.ready.is_some()), "every slide paints at once, decoded");
         assert_eq!(total, 4);
         // Wider than tall: a slide, not a page.
         assert!(slides[0].width > slides[0].height);
@@ -1641,5 +1657,18 @@ mod tests {
         );
         // Preserves bold header style on A1
         assert!(looks["Budget"].cells.get(&(0, 0)).is_some_and(|l| l.bold));
+    }
+
+    #[test]
+    fn a_drawn_page_is_ready_to_paint_in_gpuis_own_order() {
+        // One red pixel, then one blue: GPUI paints BGRA.
+        let rgba = image::RgbaImage::from_raw(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).unwrap();
+        let page = Page::from_rgba(rgba).unwrap();
+        assert_eq!((page.width, page.height), (2, 1));
+        let ready = page.ready.as_ref().expect("decoded");
+        assert_eq!(ready.as_bytes(0).unwrap(), &[0, 0, 255, 255, 255, 0, 0, 255]);
+        // The PNG still holds the page as it is, for a card or a saved page.
+        let back = image::load_from_memory(&page.image.bytes).unwrap().to_rgba8();
+        assert_eq!(back.as_raw(), &vec![255, 0, 0, 255, 0, 0, 255, 255]);
     }
 }

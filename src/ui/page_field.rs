@@ -60,7 +60,7 @@ impl Render for PageField {
         let t: Theme = cx.theme().clone();
         let (top, total) = {
             let s = self.state.read(cx);
-            (s.doc_scroll.top_item(), s.doc_page_count())
+            (s.doc_scroll.top_item(), s.doc_pages_total())
         };
         let page = label(top, total);
         let focused = gpui::Focusable::focus_handle(self.input.read(cx), cx).is_focused(window);

@@ -1396,6 +1396,27 @@ impl Render for Workspace {
                 zoom: s.doc_zoom_here(),
                 fitted: s.doc_fitted.clone(),
                 sharp: s.doc_sharp.pages.clone(),
+                early: side_doc
+                    .as_ref()
+                    .and_then(|f| s.card_strips.get(&crate::strip::key(f)).cloned().flatten())
+                    .map(|strip| {
+                        strip
+                            .frames
+                            .iter()
+                            .filter_map(|fr| match &fr.art {
+                                crate::strip::Art::Page { image, width, height } => {
+                                    Some(crate::office::Page {
+                                        image: image.clone(),
+                                        width: *width,
+                                        height: *height,
+                                        ready: None,
+                                    })
+                                }
+                                _ => None,
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
                 sheet_nav: self.sheet_editor.read(cx).nav.clone(),
                 thumbs: s.doc_thumbs_here(),
                 menu: s.doc_menu,
