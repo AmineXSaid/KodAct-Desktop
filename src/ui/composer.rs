@@ -51,6 +51,8 @@ pub struct Composer {
     input: Entity<EditorState>,
     /// The Markdown and mentions styled in the box (`compose_style`).
     styling: TextDecorationCollection,
+    /// The ink the styling was made in: a new theme styles it again.
+    styled_in: Option<gpui::Hsla>,
     /// The tallest the box grows, in lines.
     max_rows: usize,
     /// The model window's search box, and its row under the keyboard.
@@ -254,6 +256,7 @@ impl Composer {
             dismissed_at: None,
             add_open: false,
             styling,
+            styled_in: None,
             max_rows,
             menu_focus: cx.focus_handle(),
             ac_selected: 0,
@@ -308,6 +311,7 @@ impl Composer {
             .map(|(r, style)| TextDecoration::new(r, style))
             .collect();
         self.styling.set(decorations, cx);
+        self.styled_in = Some(t.colors.text);
     }
 
     /// What the "+" menu needs from the composer: closing it, and a press
@@ -641,6 +645,10 @@ impl Composer {
 
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Light or dark changed: the styling's inks follow.
+        if self.styled_in.is_some_and(|ink| ink != cx.theme().colors.text) {
+            self.restyle(cx);
+        }
         // The box grows with what you write, up to `max_rows` lines, then
         // scrolls. An editor takes the height it is given, so count the
         // lines as the text wraps at the box's width.
@@ -650,24 +658,28 @@ impl Render for Composer {
             let width = input.input_bounds().size.width;
             let text = input.value();
             let rows = if width > px(40.) && !text.is_empty() {
-                let run = gpui::TextRun {
-                    len: text.len(),
-                    font: gpui::font(t.font_sans.clone()),
-                    color: t.colors.text,
-                    background_color: None,
-                    underline: None,
-                    strikethrough: None,
-                };
-                window
-                    .text_system()
-                    .shape_text(text.clone(), t.text.body, &[run], Some(width), None)
-                    .map(|lines| {
-                        lines
-                            .iter()
-                            .map(|l| l.wrap_boundaries().len() + 1)
-                            .sum::<usize>()
+                // Each line on its own, so a line break (even the last,
+                // with nothing after it yet) is a row.
+                text.split('\n')
+                    .map(|line| {
+                        if line.is_empty() {
+                            return 1;
+                        }
+                        let run = gpui::TextRun {
+                            len: line.len(),
+                            font: gpui::font(t.font_sans.clone()),
+                            color: t.colors.text,
+                            background_color: None,
+                            underline: None,
+                            strikethrough: None,
+                        };
+                        window
+                            .text_system()
+                            .shape_text(line.to_string().into(), t.text.body, &[run], Some(width), None)
+                            .map(|lines| lines.iter().map(|l| l.wrap_boundaries().len() + 1).sum::<usize>())
+                            .unwrap_or(1)
                     })
-                    .unwrap_or(1)
+                    .sum::<usize>()
             } else {
                 text.split('\n').count()
             };

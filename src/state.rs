@@ -14111,6 +14111,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                 branch,
                 base: "main".into(),
             });
+            self.refresh_worktree(id, cx);
         }
         self.snapshot_memory(id);
         // "goal: <condition>" sets a goal KodAct is working toward, so the
@@ -15885,6 +15886,7 @@ impl AppState {
                     ),
                 }
                 s.mark_dirty(id, cx);
+                s.refresh_worktree(id, cx);
                 s.send_to_forge(id, text, attachments, cx);
                 cx.notify();
             });

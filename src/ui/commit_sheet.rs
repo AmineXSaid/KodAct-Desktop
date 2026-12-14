@@ -1,8 +1,11 @@
 //! The commit sheet: what a worktree chat's changes are committed with.
 //! The message is drafted from the chat (its title, the files it changed)
-//! and edited here; Ctrl Enter commits, Esc or a click outside cancels.
+//! and edited here, its Markdown styled as you type as in the composer
+//! (`compose_style.rs`); Ctrl Enter commits, Esc or a click outside cancels.
 
-use gpui::component::input::{InputEvent, Textarea, TextareaState};
+use gpui::component::input::{
+    Editor, EditorState, InputEvent, TextDecoration, TextDecorationCollection,
+};
 use gpui::{
     div, prelude::*, px, Context, Entity, IntoElement, KeyDownEvent, Render, Subscription, Window,
 };
@@ -12,7 +15,11 @@ use crate::theme::{self, ActiveTheme};
 
 pub struct CommitSheet {
     state: Entity<AppState>,
-    field: Entity<TextareaState>,
+    field: Entity<EditorState>,
+    /// The field's Markdown styling.
+    styling: TextDecorationCollection,
+    /// The ink the styling was made in: a new theme styles it again.
+    styled_in: Option<gpui::Hsla>,
     /// The chat whose sheet shows: a new one starts from its draft.
     shown: Option<usize>,
     /// Kept while it sinks away after an answer.
@@ -22,7 +29,15 @@ pub struct CommitSheet {
 
 impl CommitSheet {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let field = cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 12));
+        let field = cx.new(|cx| {
+            // An editor, as the composer's: only an editor styles ranges.
+            EditorState::new(window, cx)
+                .line_number(false)
+                .folding(false)
+                .auto_close(false)
+                .soft_wrap(true)
+        });
+        let styling = field.update(cx, |f, cx| f.create_decorations_collection(vec![], cx));
         let subs = vec![
             cx.observe_in(&state, window, |this, state, window, cx| {
                 let sheet = state.read(cx).commit_sheet.clone();
@@ -34,23 +49,43 @@ impl CommitSheet {
                             f.set_value(draft, window, cx);
                             f.focus(window, cx);
                         });
+                        this.restyle(cx);
                     }
                 }
                 cx.notify();
             }),
             cx.subscribe_in(&field, window, |this, _, ev: &InputEvent, window, cx| {
-                if let InputEvent::PressEnter { secondary: true, .. } = ev {
-                    this.answer(true, window, cx);
+                match ev {
+                    InputEvent::PressEnter { secondary: true, .. } => this.answer(true, window, cx),
+                    InputEvent::Change => {
+                        this.restyle(cx);
+                        cx.notify();
+                    }
+                    _ => {}
                 }
             }),
         ];
         Self {
             state,
             field,
+            styling,
+            styled_in: None,
             shown: None,
             presence: Default::default(),
             _subs: subs,
         }
+    }
+
+    /// Style the message's Markdown as it stands now.
+    fn restyle(&mut self, cx: &mut Context<Self>) {
+        let text = self.field.read(cx).value().to_string();
+        let t = cx.theme().clone();
+        let decorations = super::compose_style::styles(&text, &[], &t)
+            .into_iter()
+            .map(|(r, style)| TextDecoration::new(r, style))
+            .collect();
+        self.styling.set(decorations, cx);
+        self.styled_in = Some(t.colors.text);
     }
 
     fn answer(&mut self, commit: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -75,6 +110,10 @@ impl CommitSheet {
 
 impl Render for CommitSheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Light or dark changed: the styling's inks follow.
+        if self.styled_in.is_some_and(|ink| ink != cx.theme().colors.text) {
+            self.restyle(cx);
+        }
         let t = cx.theme().clone();
         let s = self.state.read(cx);
         let now = s.commit_sheet.as_ref().map(|(c, _)| *c);
@@ -137,9 +176,14 @@ impl Render for CommitSheet {
                         .bg(t.colors.canvas)
                         .px(t.space.sm)
                         .py(t.space.xs)
-                        .font_family(t.font_mono.clone())
-                        .text_size(t.text.body_sm)
-                        .child(Textarea::new(&self.field).appearance(false)),
+                        .child(
+                            Editor::new(&self.field)
+                                .appearance(false)
+                                .font_family(t.font_sans.clone())
+                                .text_size(t.text.body)
+                                .line_height(gpui::relative(1.5))
+                                .h(t.size.prompt_box),
+                        ),
                 )
                 .child(
                     div()
@@ -148,10 +192,14 @@ impl Render for CommitSheet {
                         .gap(t.space.xs)
                         .text_size(t.text.caption)
                         .text_color(t.colors.text_muted)
-                        .child("Drafted from the chat. The first line is the subject.")
-                        .child(div().flex_1())
-                        .child(super::kbd(&t, "Ctrl Enter"))
-                        .child("to commit"),
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child("Drafted from the chat. Markdown works; the first line is the subject."),
+                        )
+                        .child(super::kbd(&t, "Ctrl Enter").flex_none())
+                        .child(div().flex_none().child("to commit")),
                 ),
             vec![
                 super::button::Button::ghost("commit-cancel", "Cancel")
