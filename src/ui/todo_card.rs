@@ -8,7 +8,7 @@
 //! updates in place rather than being added again. The Plan tab reads the
 //! same list (`TodoList::latest`).
 
-use gpui::{div, prelude::*, px, relative, AnimationExt, AnyElement, Entity, FontWeight, SharedString};
+use gpui::{div, prelude::*, px, relative, AnyElement, Entity, FontWeight, SharedString};
 
 use super::icon;
 use crate::state::{AppState, Block, Message, ToolCall};
@@ -128,47 +128,23 @@ pub fn mark(state: TodoState, hot: bool, key: SharedString, t: &Theme) -> AnyEle
     let stroke = px(1.75);
     let track = t.colors.border;
     // One ring through a task's life: empty while it waits, an arc turning
-    // in the working ember while it runs (still, in muted ink, where a turn
-    // stopped it), then full with a check when done.
+    // in the working blue while it runs (still, in muted ink, where a turn
+    // stopped it), then KodAct's done mark.
     match ring_look(state, hot) {
         RingLook::Empty => {
             super::context_ring::ring(size, stroke, 0., t.colors.text_subtle.opacity(0.6), track)
                 .into_any_element()
         }
-        RingLook::Turning => {
-            let ember = t.extra.ember;
-            if super::motion::reduced_motion() {
-                return super::context_ring::arc(size, stroke, 0., 0.3, track, ember).into_any_element();
-            }
-            div()
-                .size(size)
-                .flex_none()
-                .with_animation(
-                    key,
-                    gpui::Animation::new(std::time::Duration::from_millis(t.motion.todo_pulse_ms)).repeat(),
-                    move |d, k| d.child(super::context_ring::arc(size, stroke, k, 0.3, track, ember)),
-                )
-                .into_any_element()
-        }
+        // In progress: the app's working ring (`spinner::working`), as the
+        // sidebar's running steps turn; stopped with its turn, the arc holds
+        // still in muted ink.
+        RingLook::Turning => super::spinner::working(f32::from(size), t.extra.working, key),
         RingLook::Stopped => {
             super::context_ring::arc(size, stroke, 0., 0.3, track, t.colors.text_muted).into_any_element()
         }
-        RingLook::Full => div()
-            .relative()
-            .size(size)
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(div().absolute().inset_0().child(super::context_ring::ring(
-                size,
-                stroke,
-                1.,
-                track,
-                t.colors.text_muted,
-            )))
-            .child(icon("icons/check.svg", size * 0.6, t.colors.text_muted))
-            .into_any_element(),
+        // Done: KodAct's done mark (the split tick in a hexagon), in the
+        // sidebar's ready green.
+        RingLook::Full => icon("icons/circle-check.svg", size, t.extra.ready).into_any_element(),
     }
 }
 

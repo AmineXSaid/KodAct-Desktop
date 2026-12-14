@@ -1583,10 +1583,8 @@ pub struct MotionTokens {
     pub step_spinner_ms: u64,
     pub step_shimmer_ms: u64,
     pub step_done_fade_ms: u64,
-    pub step_row_in_ms: u64,
     pub step_row_stagger_ms: u64,
     pub step_row_stagger_cap: usize,
-    pub step_row_slide_px: f32,
     pub step_expand_ms: u64,
     pub step_chevron_ms: u64,
     pub step_expand_fade_start: f32,
@@ -1596,7 +1594,6 @@ pub struct MotionTokens {
     pub flash_ms: u64,
     pub pulse_ms: u64,
     pub spin_ms: u64,
-    pub todo_pulse_ms: u64,
     pub doc_pulse_ms: u64,
     pub skeleton_ms: u64,
     pub cursor_blink_ms: u64,
@@ -1615,6 +1612,17 @@ pub struct MotionTokens {
     pub reveal_lag_ms: u64,
     /// Your sent message rising into place.
     pub reveal_send_ms: u64,
+    // Things popping in while KodAct works (`ui/pop.rs`)
+    /// A step, a result card or a chip arriving with a gentle spring.
+    pub pop_ms: u64,
+    /// How far it rises as it arrives.
+    pub pop_rise_px: f32,
+    /// How long a chip on the working line stays, arrival and leaving included.
+    pub chip_life_ms: u64,
+    /// The most chips on the working line at once.
+    pub chip_max: usize,
+    /// The working line's words changing: the old rise away, the new rise in.
+    pub swap_ms: u64,
 }
 
 impl MotionTokens {
@@ -1630,10 +1638,8 @@ impl Default for MotionTokens {
             step_spinner_ms: 900,
             step_shimmer_ms: 1600,
             step_done_fade_ms: 120,
-            step_row_in_ms: 160,
             step_row_stagger_ms: 30,
             step_row_stagger_cap: 5,
-            step_row_slide_px: 4.0,
             step_expand_ms: 180,
             step_chevron_ms: 140,
             step_expand_fade_start: 0.6,
@@ -1642,7 +1648,6 @@ impl Default for MotionTokens {
             flash_ms: 1600,
             pulse_ms: 1000,
             spin_ms: Self::DEFAULT_SPIN_MS,
-            todo_pulse_ms: 1100,
             doc_pulse_ms: 1200,
             skeleton_ms: 1500,
             cursor_blink_ms: 1000,
@@ -1656,6 +1661,11 @@ impl Default for MotionTokens {
             reveal_cps: 90.,
             reveal_lag_ms: 300,
             reveal_send_ms: 220,
+            pop_ms: 280,
+            pop_rise_px: 6.,
+            chip_life_ms: 2600,
+            chip_max: 2,
+            swap_ms: 200,
         }
     }
 }
@@ -1920,6 +1930,14 @@ pub mod easing {
         at(y1, y2, t)
     }
 
+    /// A gentle spring: out past whole by about 3%, then back (ease-out-back).
+    pub fn spring(k: f32) -> f32 {
+        let k = k.clamp(0., 1.);
+        let c1 = 1.0;
+        let c3 = c1 + 1.;
+        1. + c3 * (k - 1.).powi(3) + c1 * (k - 1.).powi(2)
+    }
+
     /// Out quintic deceleration (`ease_out`).
     pub fn ease_out(k: f32) -> f32 {
         1. - (1. - k.clamp(0., 1.)).powi(5)
@@ -1938,11 +1956,6 @@ pub mod easing {
     /// Standard CSS `ease-in-out` (`cubic-bezier(0.42, 0, 0.58, 1)`).
     pub fn ease_in_out(k: f32) -> f32 {
         bezier(0.42, 0.0, 0.58, 1.0, k)
-    }
-
-    /// Step row arrival (`cubic-bezier(0.2, 0, 0, 1)`).
-    pub fn step_arrive(k: f32) -> f32 {
-        bezier(0.2, 0.0, 0.0, 1.0, k)
     }
 
     /// Step group expand/collapse deceleration (`cubic-bezier(0.2, 0, 0, 1)`).
@@ -2077,7 +2090,6 @@ mod signal_spec {
                 m.step_spinner_ms,
                 m.step_shimmer_ms,
                 m.step_done_fade_ms,
-                m.step_row_in_ms,
                 m.step_row_stagger_ms,
                 m.step_row_stagger_cap,
                 m.step_expand_ms,
@@ -2085,7 +2097,7 @@ mod signal_spec {
                 m.step_hover_ms,
                 m.reduced_fade_ms,
             ),
-            (900, 1600, 120, 160, 30, 5, 180, 140, 80, 100)
+            (900, 1600, 120, 30, 5, 180, 140, 80, 100)
         );
     }
 

@@ -1204,7 +1204,18 @@ fn assistant_row(
         rows.push(answer_group(&blocks[at..at + run], blocks, at, cx, t));
         *b += run;
     } else {
-        rows.push(self::block(blocks, at, cx, t));
+        let el = self::block(blocks, at, cx, t);
+        // A step or a result card arriving while the reply works springs
+        // into place (`pop.rs`); an old chat's are simply there.
+        let pops = matches!(blocks[at], Block::Tool(_) | Block::File(_)) && cx.busy && cx.last;
+        let el = if pops {
+            let key = format!("pop-{}-{}-{at}", cx.chat, cx.index);
+            let seen = super::motion::first_seen(&key, t.motion.pop_ms);
+            super::pop::arrive(SharedString::from(key), seen, el, t)
+        } else {
+            el
+        };
+        rows.push(el);
         *b += 1;
     }
     false
@@ -1464,10 +1475,10 @@ fn thinking(
                 .items_center()
                 .justify_center()
                 .child(if streaming {
-                    super::activity::heat(
+                    super::activity::thinking(
                         t,
                         f32::from(t.size.icon_sm),
-                        SharedString::from(format!("think-strike-{key}")),
+                        SharedString::from(format!("think-moon-{key}")),
                     )
                 } else {
                     icon("icons/bubble-text.svg", t.size.step_icon, t.extra.thought).into_any_element()
@@ -2388,6 +2399,16 @@ pub(super) fn tool_header(
     let has_body = has_body(call);
     let shown_open = has_body && tool_is_open(call, b, blocks, cx);
     let outcome = tool_outcome(call);
+    // A test run's sum, once it is done; and when it got done in view, so
+    // its pill pops in then (and not when an old chat is opened).
+    let tests = (shell && call.status != ToolStatus::Running)
+        .then(|| super::pop::test_summary(&call.output))
+        .flatten();
+    let tests_at = super::motion::changed_at(
+        &format!("tests-{}-{}-{b}", cx.chat, cx.index),
+        (call.status != ToolStatus::Running) as u64,
+        t.motion.pop_ms,
+    );
     let waiting = call.status == ToolStatus::Running && awaits_you(blocks, b);
     let live = cx.busy && cx.last;
     let visual = super::step_state::map_step_state(call.status, waiting, live);
@@ -2661,7 +2682,33 @@ pub(super) fn tool_header(
                 })
                 .child(format!("· {w}"))
         }))
-        .children(outcome.as_ref().map(|out| {
+        // A test run's sum pops in as a small result pill: what passed, or
+        // what failed, in the soft tint of how it went.
+        .children(tests.map(|(passed, bad)| {
+            let (ink, ground, words) = if bad > 0 {
+                (t.extra.danger, t.extra.danger_tint, format!("{bad} failed · {passed} passed"))
+            } else {
+                (t.extra.success, t.extra.success_tint, format!("{passed} passed"))
+            };
+            let pill = div()
+                .flex_none()
+                .ml(t.space.xs)
+                .px(t.space.sm)
+                .rounded(t.radius.pill)
+                .bg(ground)
+                .text_color(ink)
+                .font_family(t.font_mono.clone())
+                .text_size(t.text.caption)
+                .child(words)
+                .into_any_element();
+            super::pop::arrive(
+                SharedString::from(format!("tests-{}-{}-{b}", cx.chat, cx.index)),
+                tests_at,
+                pill,
+                t,
+            )
+        }))
+        .children(outcome.as_ref().filter(|_| tests.is_none()).map(|out| {
             let reason = if failed && shell {
                 "exit 1".to_string()
             } else {

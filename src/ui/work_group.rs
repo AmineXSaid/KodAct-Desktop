@@ -544,10 +544,11 @@ fn wrap_row_appear(row_key: &str, index: usize, row: AnyElement, t: &Theme) -> A
         t.motion.step_row_stagger_cap,
     );
     let reduced = super::motion::reduced_motion();
+    // A step springs into place: a short rise, a hair past, and back.
     let base_dur = if reduced {
         t.motion.reduced_fade_ms
     } else {
-        t.motion.step_row_in_ms
+        t.motion.pop_ms
     };
     let effective_delay = if reduced { 0 } else { delay };
     let Some(at) = super::step_state::row_appear_at(row_key, effective_delay, base_dur) else {
@@ -573,7 +574,7 @@ fn wrap_row_appear(row_key: &str, index: usize, row: AnyElement, t: &Theme) -> A
     let left = total.saturating_sub(gone).max(1);
     let gone_f = gone as f32;
     let left_f = left as f32;
-    let slide_px = t.motion.step_row_slide_px;
+    let slide_px = t.motion.pop_rise_px;
     div()
         .relative()
         .with_animation(
@@ -582,8 +583,8 @@ fn wrap_row_appear(row_key: &str, index: usize, row: AnyElement, t: &Theme) -> A
             move |d, k| {
                 let now_ms = gone_f + k * left_f;
                 let u = ((now_ms - dly_f) / dur_f).clamp(0., 1.);
-                let e = crate::theme::easing::step_arrive(u);
-                d.opacity(e).top(px(slide_px * (1. - e)))
+                let e = crate::theme::easing::spring(u);
+                d.opacity(e.min(1.)).top(px(slide_px * (1. - e)))
             },
         )
         .child(row)

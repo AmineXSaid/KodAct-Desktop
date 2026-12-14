@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>KodAct: status marks in 3D</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0b0b0c; --card: #141416; --edge: #26262a; --ink: #ededed; --muted: #9a9aa0; --subtle: #6b6b72;
+    --think: #a9b8ff; --work: #5b8fd6; --stop: #8a8a90;
+  }
+  body.light {
+    --bg: #f6f6f4; --card: #ffffff; --edge: #e4e4e0; --ink: #1b1b1d; --muted: #5d5d63; --subtle: #8b8b90;
+    --think: #6f7fd8; --work: #2f6fc7; --stop: #9a9aa0;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 14px 28px; background: var(--bg); border-bottom: 1px solid var(--edge); }
+  header h1 { font-size: 15px; font-weight: 600; margin: 0; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; }
+  header .sp { flex: 1; }
+  button { font: inherit; font-size: 13px; color: var(--ink); background: var(--card); border: 1px solid var(--edge); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+  button:hover { border-color: var(--subtle); }
+  main { max-width: 1120px; margin: 0 auto; padding: 24px 28px 64px; display: grid; gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--edge); border-radius: 12px; padding: 18px 20px; display: grid; grid-template-columns: 250px 1fr; gap: 20px; }
+  .card h2 { margin: 0 0 4px; font-size: 15px; font-weight: 600; display: flex; gap: 8px; align-items: baseline; }
+  .card h2 .n { color: var(--subtle); font: 12px "JetBrains Mono", ui-monospace, monospace; }
+  .card .why { color: var(--muted); font-size: 13px; margin: 0; }
+  .card .tag { display: inline-block; margin-top: 10px; font: 11px "JetBrains Mono", ui-monospace, monospace; color: var(--subtle); }
+  .states { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .state { border: 1px solid var(--edge); border-radius: 8px; padding: 10px 12px 12px; display: grid; gap: 8px; justify-items: center; }
+  .state .label { justify-self: start; font-size: 12px; color: var(--muted); }
+  .state canvas.big { width: 88px; height: 88px; }
+  .line { justify-self: stretch; display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 8px; background: color-mix(in srgb, var(--edge) 35%, transparent); font-size: 13px; }
+  .line canvas { width: 16px; height: 16px; flex: none; }
+  .line b { font-weight: 500; }
+  .line .meta { color: var(--subtle); font-size: 12px; margin-left: auto; font-family: "JetBrains Mono", ui-monospace, monospace; }
+  .state .desc { justify-self: start; color: var(--subtle); font-size: 12px; line-height: 1.4; min-height: 34px; }
+  .pick { color: var(--work); font-size: 12px; font-weight: 600; margin-left: 6px; }
+  footer { color: var(--subtle); font-size: 12px; text-align: center; padding-bottom: 40px; }
+  @media (max-width: 860px) { .card { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Status marks in 3D</h1>
+  <p>Thinking · Working · Stopped. Each is drawn large, and at its real 16px size in a working line.</p>
+  <span class="sp"></span>
+  <button id="replay" title="Play the settle into Stopped again">Replay stop</button>
+  <button id="slow" title="Play everything 4× slower">Slow motion</button>
+  <button id="theme">Light</button>
+</header>
+<main id="list"></main>
+<footer>A prototype for KodAct desktop. In the app each mark is painted by GPUI (paths projected from 3D), with one colour per state, and it holds still under reduced motion.</footer>
+<script>
+// ---------- tiny 3D ----------
+const TAU = Math.PI * 2;
+const ease = k => 1 - Math.pow(1 - Math.min(Math.max(k, 0), 1), 3);
+const lerp = (a, b, k) => a + (b - a) * k;
+function rot([x, y, z], rx, ry, rz) {
+  let c = Math.cos(rx), s = Math.sin(rx); [y, z] = [y * c - z * s, y * s + z * c];
+  c = Math.cos(ry); s = Math.sin(ry); [x, z] = [x * c + z * s, -x * s + z * c];
+  c = Math.cos(rz); s = Math.sin(rz); [x, y] = [x * c - y * s, x * s + y * c];
+  return [x, y, z];
+}
+function proj(p, S) { const f = 3.2, k = f / (f + p[2]); return [S.cx + p[0] * S.r * k, S.cy - p[1] * S.r * k, p[2]]; }
+const shade = z => 0.35 + 0.65 * (1 - (z + 1.2) / 2.4); // nearer: brighter
+function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(1, a))})`; }
+// segments drawn back to front, each lit by its depth
+function strokes(ctx, S, segs, col, w) {
+  segs.sort((a, b) => b[2] - a[2]);
+  for (const [a, b, z] of segs) {
+    ctx.strokeStyle = rgba(col, shade(z)); ctx.lineWidth = w; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+  }
+}
+function polySegs(pts, S, closed = true) {
+  const P = pts.map(p => proj(p, S)), out = [];
+  for (let i = 0; i < P.length - (closed ? 0 : 1); i++) {
+    const a = P[i], b = P[(i + 1) % P.length]; out.push([a, b, (a[2] + b[2]) / 2]);
+  }
+  return out;
+}
+function circle(n, r = 1) { return Array.from({ length: n }, (_, i) => [Math.cos(i / n * TAU) * r, Math.sin(i / n * TAU) * r, 0]); }
+function ball(ctx, S, p, rad, col, lit = 1) {
+  const q = proj(p, S), r = rad * S.r * (3.2 / (3.2 + p[2]));
+  const g = ctx.createRadialGradient(q[0] - r * 0.35, q[1] - r * 0.4, r * 0.1, q[0], q[1], r);
+  g.addColorStop(0, rgba('#ffffff', 0.85 * lit)); g.addColorStop(0.35, rgba(col, 1)); g.addColorStop(1, rgba(col, 0.55));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(r, 0.4), 0, TAU); ctx.fill();
+}
+
+// ---------- the ideas ----------
+// draw(ctx, S, t seconds, state, k = settle 0..1 for stopped, col)
+const IDEAS = [
+  { name: 'Gyroscope', pick: true, tag: 'two rings · a lit core',
+    why: 'Two thin rings turn around a lit core. It reads as a process going on, and it stays legible at 14px, because the rings are lines.',
+    desc: ['The rings drift slowly on tilted axes; the core breathes.', 'The rings spin fast on crossing axes, like a gyroscope at speed.', 'The rings settle flat into one circle, grey and still.'],
+    draw(ctx, S, t, st, k, col) {
+      let a, b, pulse = 0.2, tilt = 1, r2r = 0.82;
+      if (st === 0) { a = t * 0.9; b = t * 0.6 + 0.6; pulse = 0.17 + 0.05 * Math.sin(t * 2.4); }
+      else if (st === 1) { a = t * 5.2; b = t * 3.9 + 0.6; pulse = 0.2; }
+      else { const e = ease(k); a = lerp(2.2, Math.PI, e); b = lerp(1.1, 0, e); pulse = lerp(0.2, 0.0, e); tilt = 1 - e; r2r = lerp(0.82, 1, e); }
+      const r1 = circle(48, 1).map(p => rot(p, a, 0.35 * tilt, 0)), r2 = circle(48, r2r).map(p => rot(p, 0.4 * tilt, b, 0.5 * tilt));
+      const segs = [...polySegs(r1, S), ...polySegs(r2, S)];
+      const back = segs.filter(s => s[2] > 0), front = segs.filter(s => s[2] <= 0);
+      strokes(ctx, S, back, col, S.w); if (pulse > 0.01) ball(ctx, S, [0, 0, 0], pulse, col); strokes(ctx, S, front, col, S.w);
+    } },
+  { name: 'Tumbling cube', tag: 'a shaded cube',
+    why: 'A small solid cube, lit from above. Rolling edge over edge reads as steps being taken, one at a time.',
+    desc: ['Balanced on a corner, it wobbles as light slides across its faces.', 'It rolls forward edge over edge, a step at a time.', 'It lands face-on: a flat grey square.'],
+    draw(ctx, S, t, st, k, col) {
+      let rx, ry, rz = 0;
+      if (st === 0) { rx = 0.62 + 0.12 * Math.sin(t * 1.6); ry = 0.78 + 0.25 * Math.sin(t * 1.1); rz = 0.1 * Math.sin(t * 1.3); }
+      else if (st === 1) { const step = t * 1.6, i = Math.floor(step), f = ease(step - i); rx = 0.5; ry = (i + f) * Math.PI / 2 + 0.6; rz = 0.2 * Math.sin(f * Math.PI); }
+      else { const e = ease(k); rx = lerp(0.62, 0, e); ry = lerp(0.78, 0, e); }
+      const V = []; for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) V.push(rot([x * .62, y * .62, z * .62], rx, ry, rz));
+      const F = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
+      const faces = F.map(f => { const P = f.map(i => proj(V[i], S)); const z = f.reduce((s, i) => s + V[i][2], 0) / 4;
+        const [a, b, c] = f.map(i => V[i]); const n = [(b[1]-a[1])*(c[2]-a[2])-(b[2]-a[2])*(c[1]-a[1]), (b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2]), (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])];
+        const len = Math.hypot(...n) || 1; return { P, z, light: (n[1] * 0.6 - n[2] * 0.8) / len }; }).sort((a, b) => b.z - a.z);
+      for (const f of faces) { ctx.fillStyle = rgba(col, 0.25 + 0.55 * Math.max(0, f.light)); ctx.strokeStyle = rgba(col, 0.9); ctx.lineWidth = S.w * 0.6;
+        ctx.beginPath(); f.P.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    } },
+  { name: 'Orbiting moons', tag: 'a sphere · its moons',
+    why: 'A lit sphere with small moons that pass behind it. One moon is a thought; three are work underway.',
+    desc: ['One moon circles slowly on a tilted orbit, passing behind.', 'Three moons orbit fast on three planes, like an atom.', 'The moons sink into the sphere, which cools to grey.'],
+    draw(ctx, S, t, st, k, col) {
+      const n = st === 1 ? 3 : st === 0 ? 1 : 3, sp = st === 1 ? 3.4 : 1.1, e = st === 2 ? ease(k) : 0;
+      const moons = [];
+      for (let i = 0; i < n; i++) { const ang = (st === 2 ? 1.3 : t * sp) + i * TAU / 3, tilt = 0.9 + i * 1.05, r = lerp(1.05, 0.1, e);
+        moons.push(rot([Math.cos(ang) * r, 0, Math.sin(ang) * r], tilt, 0, 0.4 + i * 0.8)); }
+      const back = moons.filter(m => m[2] > 0), front = moons.filter(m => m[2] <= 0);
+      back.forEach(m => ball(ctx, S, m, 0.15 * (1 - e), col)); ball(ctx, S, [0, 0, 0], 0.46, col, st === 2 ? 0.3 : 1); front.forEach(m => ball(ctx, S, m, 0.15 * (1 - e), col));
+    } },
+  { name: 'Twisting ribbon', tag: 'a Möbius loop',
+    why: 'A ribbon loop with one half twist. The twist travelling round the loop is a calm, continuous "going on".',
+    desc: ['The loop turns slowly; its edge catches the light.', 'The twist flows round the loop without stopping.', 'It untwists into a flat grey ring.'],
+    draw(ctx, S, t, st, k, col) {
+      const tw = st === 2 ? lerp(1, 0, ease(k)) : 1, flow = st === 1 ? t * 3.2 : st === 0 ? t * 0.7 : 0.8;
+      const rx = st === 2 ? lerp(1.0, 0, ease(k)) : 1.0 + 0.15 * Math.sin(t * 0.8), rz = st === 0 ? t * 0.35 : st === 1 ? t * 0.6 : 0;
+      const N = 64, edgeA = [], edgeB = [], bars = [];
+      for (let i = 0; i < N; i++) { const u = i / N * TAU, h = (u + flow) / 2 * tw, w = 0.32;
+        const P = v => rot([(0.8 + v * Math.cos(h)) * Math.cos(u), (0.8 + v * Math.cos(h)) * Math.sin(u), v * Math.sin(h)], rx, 0.2, rz);
+        edgeA.push(P(w)); edgeB.push(P(-w)); if (i % 4 === 0) bars.push([P(w), P(-w)]); }
+      strokes(ctx, S, [...polySegs(edgeA, S), ...polySegs(edgeB, S), ...bars.flatMap(b => polySegs(b, S, false))], col, S.w * 0.8);
+    } },
+  { name: 'Helix', tag: 'two strands of beads',
+    why: 'Two strands of beads wound round each other. Turning slowly, it is thinking; beads streaming up it are work moving along.',
+    desc: ['The helix turns slowly and the beads breathe.', 'It spins, and the beads climb it.', 'It flattens into two still grey lines.'],
+    draw(ctx, S, t, st, k, col) {
+      const e = st === 2 ? ease(k) : 0, spin = st === 1 ? t * 4 : st === 0 ? t * 1.0 : 0.6, climb = st === 1 ? t * 1.2 : 0;
+      const beads = [];
+      for (let i = 0; i < 9; i++) { const y = ((i / 8 + climb) % 1) * 2 - 1, a = y * 3 + spin;
+        for (const s of [0, Math.PI]) beads.push(rot([Math.cos(a + s) * 0.55 * (1 - e), y * 0.95, Math.sin(a + s) * 0.55 * (1 - e)], 0.25, 0, 0.35)); }
+      beads.sort((a, b) => b[2] - a[2]).forEach(b => ball(ctx, S, b, 0.12, col, st === 2 ? 0.3 : 1));
+    } },
+  { name: 'Wire globe', tag: 'latitude · longitude',
+    why: 'A small wireframe globe. Its slow turn is a mind at work; a fast spin is a lot happening at once.',
+    desc: ['The globe turns slowly and breathes in size.', 'It spins fast on a tilted axis.', 'It stops facing you: a grey circle and its meridians.'],
+    draw(ctx, S, t, st, k, col) {
+      const e = st === 2 ? ease(k) : 0, spin = st === 1 ? t * 3 : st === 0 ? t * 0.7 : lerp(0.9, 0, e), tilt = lerp(0.45, 0, e), sc = st === 0 ? 1 + 0.04 * Math.sin(t * 2.4) : 1;
+      const segs = [];
+      for (let m = 0; m < 4; m++) segs.push(...polySegs(circle(40, sc).map(p => rot(rot([p[0], p[1], p[2]], 0, m * Math.PI / 4 + spin, 0), tilt, 0, 0.2)), S));
+      for (const lat of [-0.5, 0, 0.5]) { const r = Math.cos(Math.asin(lat)) * sc; segs.push(...polySegs(circle(40, r).map(p => rot([p[0], lat * sc, p[1]], tilt, 0, 0.2)), S)); }
+      strokes(ctx, S, segs, col, S.w * 0.75);
+    } },
+  { name: 'Layer stack', tag: 'three floating plates',
+    why: 'Three thin plates stacked in space, like the layers of a task. They float apart while thinking and turn in sequence while working.',
+    desc: ['The plates float apart and together, out of step.', 'Each plate turns in turn, a cascade from the top.', 'They collapse into one flat grey plate.'],
+    draw(ctx, S, t, st, k, col) {
+      const e = st === 2 ? ease(k) : 0, plates = [];
+      for (let i = 0; i < 3; i++) { const y = (i - 1) * lerp(st === 0 ? 0.42 + 0.14 * Math.sin(t * 2 + i) : 0.42, 0, e);
+        const turn = st === 1 ? ease(((t * 0.9 - i * 0.18) % 1 + 1) % 1) * Math.PI / 2 : 0;
+        const sq = [[-.7, 0, -.7], [.7, 0, -.7], [.7, 0, .7], [-.7, 0, .7]].map(p => rot(rot([p[0], 0, p[2]], 0, turn + 0.78, 0).map((v, j) => j === 1 ? v + y : v), 0.55, 0, 0));
+        plates.push(sq); }
+      plates.sort((a, b) => b.reduce((s, p) => s + p[2], 0) - a.reduce((s, p) => s + p[2], 0));
+      for (const p of plates) { const P = p.map(q => proj(q, S)), z = p.reduce((s, q) => s + q[2], 0) / 4;
+        ctx.fillStyle = rgba(col, 0.18 + 0.3 * shade(z)); ctx.strokeStyle = rgba(col, shade(z)); ctx.lineWidth = S.w * 0.7;
+        ctx.beginPath(); P.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    } },
+  { name: 'Spinning coin', tag: 'a disc with an edge',
+    why: 'A thick disc. A slow sway is weighing things up; a steady flip is doing; face-on and still is done or stopped.',
+    desc: ['It sways on its edge, catching the light.', 'It flips steadily, edge then face.', 'It settles face-on: a flat grey disc.'],
+    draw(ctx, S, t, st, k, col) {
+      const ry = st === 0 ? 0.9 + 0.35 * Math.sin(t * 1.4) : st === 1 ? t * 4.5 : lerp(0.9, 0, ease(k));
+      const front = circle(40, 0.85).map(p => rot([p[0], p[1], 0.12], 0.2, ry, 0)), back = circle(40, 0.85).map(p => rot([p[0], p[1], -0.12], 0.2, ry, 0));
+      const nz = rot([0, 0, 1], 0.2, ry, 0)[2], fill = (pts, a) => { const P = pts.map(p => proj(p, S)); ctx.fillStyle = rgba(col, a); ctx.beginPath(); P.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.fill(); };
+      const [far, near] = nz < 0 ? [back, front] : [front, back];
+      fill(far, 0.35); const rim = []; for (let i = 0; i < 40; i += 2) rim.push([front[i], back[i]]); strokes(ctx, S, rim.flatMap(r => polySegs(r, S, false)), col, S.w * 0.6);
+      fill(near, 0.35 + 0.5 * Math.abs(nz)); strokes(ctx, S, polySegs(near, S), col, S.w * 0.7);
+    } },
+];
+
+// ---------- page ----------
+const STATES = ['Thinking', 'Working', 'Stopped'], WORDS = ['Thinking about the result', 'Running cargo test', 'Stopped'];
+const list = document.getElementById('list'), marks = [];
+IDEAS.forEach((idea, i) => {
+  const card = document.createElement('section'); card.className = 'card';
+  card.innerHTML = `<div><h2><span class="n">${String(i + 1).padStart(2, '0')}</span>${idea.name}${idea.pick ? '<span class="pick">Suggested</span>' : ''}</h2><p class="why">${idea.why}</p><span class="tag">${idea.tag}</span></div><div class="states"></div>`;
+  const row = card.querySelector('.states');
+  STATES.forEach((label, st) => {
+    const box = document.createElement('div'); box.className = 'state';
+    box.innerHTML = `<span class="label">${label}</span><canvas class="big"></canvas><div class="line"><canvas class="small"></canvas><b>${WORDS[st]}</b><span class="meta">${st === 2 ? '' : (st ? '12s' : '3s')}</span></div><span class="desc">${idea.desc[st]}</span>`;
+    row.appendChild(box);
+    for (const c of box.querySelectorAll('canvas')) marks.push({ c, idea, st, big: c.classList.contains('big') });
+  });
+  list.appendChild(card);
+});
+let slow = 1, stopAt = performance.now();
+document.getElementById('slow').onclick = e => { slow = slow === 1 ? 4 : 1; e.target.textContent = slow === 1 ? 'Slow motion' : 'Normal speed'; };
+document.getElementById('replay').onclick = () => stopAt = performance.now();
+document.getElementById('theme').onclick = e => { document.body.classList.toggle('light'); e.target.textContent = document.body.classList.contains('light') ? 'Dark' : 'Light'; };
+const css = n => getComputedStyle(document.body).getPropertyValue(n).trim();
+let t0 = performance.now(), last = t0, clock = 0;
+function frame(now) {
+  clock += (now - last) / 1000 / slow; last = now;
+  const k = (now - stopAt) / 1000 / slow / 0.9, dpr = window.devicePixelRatio || 1;
+  const cols = [css('--think'), css('--work'), css('--stop')];
+  for (const m of marks) {
+    const size = m.big ? 88 : 16;
+    if (m.c.width !== size * dpr) { m.c.width = size * dpr; m.c.height = size * dpr; }
+    const ctx = m.c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, size, size);
+    const S = { cx: size / 2, cy: size / 2, r: size * 0.36, w: m.big ? 2.2 : 1.3 };
+    m.idea.draw(ctx, S, clock, m.st, m.st === 2 ? k : 1, cols[m.st]);
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1332,6 +1332,42 @@ thread_local! {
     /// drawn so far, and the stretches of them still fading.
     static FADING: std::cell::RefCell<Option<(usize, Vec<super::reveal::Fade>)>> =
         const { std::cell::RefCell::new(None) };
+    /// The caret at the end of a reply being written: its ink now, while one
+    /// is drawn (`render_revealing`).
+    static CARET: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+    /// A caret was drawn since the last `take_caret`: its view draws on.
+    static CARET_DRAWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The caret a reply being written ends in: a thin bar after its last word.
+const CARET_GLYPH: char = '\u{2502}';
+
+/// Whether a caret was drawn since last asked: the view keeps drawing
+/// frames, so it pulses.
+pub fn take_caret() -> bool {
+    CARET_DRAWN.with(|c| c.replace(false))
+}
+
+/// The caret's ink `ms` into its pulse: a soft breath between faint and
+/// half, never a hard blink.
+fn caret_ink(ms: f32, period: f32) -> f32 {
+    let phase = (ms / period.max(1.)) * std::f32::consts::TAU;
+    0.2 + 0.4 * (0.5 + 0.5 * phase.cos())
+}
+
+/// Whether a caret can follow `shown`: it ends mid-line in prose, not on a
+/// new line, a fence or a table row, where a bar would read as text.
+fn caret_fits(shown: &str) -> bool {
+    let Some(last) = shown.lines().last() else { return false };
+    let l = last.trim_start();
+    !shown.ends_with('\n')
+        && !l.is_empty()
+        && !l.starts_with("```")
+        && !l.starts_with("~~~")
+        && !l.starts_with('|')
+        // A heading's or list's marks alone ("##", "-") are not words yet.
+        && l.chars().any(char::is_alphanumeric)
+        && !shown.trim_end().ends_with(CARET_GLYPH)
 }
 
 /// `draw` with `fades` laid on the characters it shows, counted in the order
@@ -1356,13 +1392,18 @@ pub(super) fn fade_here(text: &str, runs: Vec<TextRun>) -> Vec<TextRun> {
             return runs;
         };
         let n = text.chars().count();
-        let here: Vec<(std::ops::Range<usize>, f32)> = fades
+        let mut here: Vec<(std::ops::Range<usize>, f32)> = fades
             .iter()
             .filter_map(|f| {
                 let (a, b) = (f.from.max(*at), f.to.min(*at + n));
                 (a < b).then(|| (a - *at..b - *at, f.alpha))
             })
             .collect();
+        // The caret, at the very end of the text being written.
+        if let Some(ink) = CARET.with(|c| c.get()).filter(|_| text.ends_with(CARET_GLYPH)) {
+            here.retain(|(r, _)| r.end < n);
+            here.push((n - 1..n, ink));
+        }
         *at += n;
         if here.is_empty() {
             runs
@@ -1433,8 +1474,24 @@ pub fn fade_ranges(
 /// arriving; `copy.key` keys its clock.
 pub fn render_revealing(src: &str, t: &Theme, copy: &CopyContext, look: Look) -> AnyElement {
     let shown = super::reveal::step(&copy.key, src, copy.streaming, &t.motion);
-    let (el, vis) = with_fades(shown.fades, || render_as(&src[..shown.upto], t, copy, look));
-    super::reveal::measured(&copy.key, vis);
+    let text = &src[..shown.upto];
+    // While the reply is written, a soft caret breathes after its last word.
+    let caret = copy.streaming && super::reveal::animating() && caret_fits(text);
+    if !caret {
+        let (el, vis) = with_fades(shown.fades, || render_as(text, t, copy, look));
+        super::reveal::measured(&copy.key, vis);
+        return el;
+    }
+    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let ms = EPOCH.get_or_init(std::time::Instant::now).elapsed().as_millis() as f32;
+    let period = super::motion::played(t.motion.cursor_blink_ms) as f32;
+    CARET.with(|c| c.set(Some(caret_ink(ms, period))));
+    CARET_DRAWN.with(|c| c.set(true));
+    let with_caret = format!("{text}{CARET_GLYPH}");
+    let (el, vis) = with_fades(shown.fades, || render_as(&with_caret, t, copy, look));
+    CARET.with(|c| c.set(None));
+    // The caret is no part of the text: the clock counts without it.
+    super::reveal::measured(&copy.key, vis.saturating_sub(1));
     el
 }
 
