@@ -35,6 +35,7 @@ icons!(
     "zoom-in",
     "zoom-out",
     "scan",
+    "scissors",
     "mouse-pointer-2",
     "undo-2",
     "redo-2",

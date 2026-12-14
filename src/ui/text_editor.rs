@@ -3,11 +3,21 @@
 //! file's language, soft wrap for prose). Typing marks the file Edited
 //! (`AppState::doc_edit`); Save (Ctrl+S) writes it to its project path and
 //! records a new version in the chat, Discard puts the file back as it was.
+//!
+//! Code selected in it can be put to the chat (`code_pick.rs`): a bar by the
+//! selection and the right-click menu offer Attach as context and Add comment.
 
-use gpui::component::input::{Editor, EditorState, InputEvent, Redo, Undo};
-use gpui::{
-    div, prelude::*, Context, Entity, IntoElement, Render, SharedString, Subscription, Window,
+use std::rc::Rc;
+
+use gpui::component::input::{
+    Copy, Cut, Editor, EditorState, InputEvent, Paste, Redo, SelectAll, TextareaState, Undo,
 };
+use gpui::{
+    div, prelude::*, px, Context, Entity, IntoElement, MouseButton, Pixels, Point, Render,
+    SharedString, Subscription, Window,
+};
+
+use super::code_pick::{self, Act, Pick};
 
 use crate::state::AppState;
 use crate::theme::ActiveTheme;
@@ -25,6 +35,18 @@ pub struct TextEditor {
     dirty: bool,
     _subs: Vec<Subscription>,
     sub: Option<Subscription>,
+    /// The editor, watched so the selection bar follows the selection.
+    watch: Option<Subscription>,
+    /// A button is held in the editor: a selection still being dragged
+    /// shows no bar until it is let go.
+    dragging: bool,
+    /// The right-click menu, where it opened, and its exit.
+    menu_at: Option<Point<Pixels>>,
+    menu_presence: super::motion::Presence<Point<Pixels>>,
+    /// The comment being written on picked lines, and where its box sits.
+    comment: Option<(Pick, Point<Pixels>)>,
+    field: Option<Entity<TextareaState>>,
+    field_sub: Option<Subscription>,
 }
 
 /// Whether the file view edits this file as text: a text file that is not a
@@ -97,6 +119,13 @@ impl TextEditor {
             dirty: false,
             _subs: subs,
             sub: None,
+            watch: None,
+            dragging: false,
+            menu_at: None,
+            menu_presence: Default::default(),
+            comment: None,
+            field: None,
+            field_sub: None,
         }
     }
 
@@ -128,10 +157,154 @@ impl TextEditor {
                 }
             }),
         );
+        self.watch = Some(cx.observe(&editor, |_, _, cx| cx.notify()));
         self.original = file.content.clone();
         self.key = Some(crate::state::doc_version_key(file));
         self.dirty = false;
         self.editor = Some(editor);
+        // Another file: what was picked in the last one goes.
+        self.menu_at = None;
+        self.comment = None;
+    }
+
+    /// The lines selected in the editor, with the file's name for the chat.
+    fn pick(&self, cx: &Context<Self>) -> Option<Pick> {
+        let editor = self.editor.as_ref()?.read(cx);
+        let range = editor.selected_range();
+        if range.is_empty() {
+            return None;
+        }
+        let text = editor.value();
+        let lines = code_pick::line_span(&text, range.clone())?;
+        let picked = text.get(range.start.min(range.end)..range.start.max(range.end))?;
+        if picked.trim().is_empty() {
+            return None;
+        }
+        let s = self.state.read(cx);
+        let file = s.doc.as_ref()?;
+        let name = file.path.clone().unwrap_or_else(|| file.name.clone());
+        Some(Pick {
+            file: name.to_string(),
+            lines,
+            text: picked.to_string(),
+        })
+    }
+
+    /// Where the bar and the comment box sit: under the selection's end,
+    /// in the window. None while it is scrolled out of view.
+    fn under_selection(&self, cx: &Context<Self>) -> Option<Point<Pixels>> {
+        let editor = self.editor.as_ref()?.read(cx);
+        let range = editor.selected_range();
+        let end = range.start.max(range.end);
+        let b = editor.range_to_bounds(&(end..end))?;
+        Some(Point::new(b.origin.x, b.bottom() + px(4.)))
+    }
+
+    /// Drop the selection to a caret at its end, so the bar goes once its
+    /// lines have been put to the chat.
+    fn collapse(&self, cx: &mut Context<Self>) {
+        if let Some(editor) = &self.editor {
+            editor.update(cx, |e, cx| {
+                let r = e.selected_range();
+                let end = r.start.max(r.end);
+                e.set_selected_range(end..end, cx);
+            });
+        }
+    }
+
+    /// A choice from the selection bar or the right-click menu.
+    fn act(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu_at = None;
+        let Some(editor) = self.editor.clone() else {
+            return;
+        };
+        match act {
+            Act::Attach => {
+                let Some(p) = self.pick(cx) else { return };
+                self.state
+                    .update(cx, |s, cx| s.attach_code(p.file, p.lines, p.text, cx));
+                self.collapse(cx);
+            }
+            Act::Comment => {
+                let Some(p) = self.pick(cx) else { return };
+                let at = self
+                    .under_selection(cx)
+                    .unwrap_or_else(|| window.mouse_position());
+                let field = self.comment_field(window, cx);
+                field.update(cx, |f, cx| {
+                    f.set_value("", window, cx);
+                    f.focus(window, cx);
+                });
+                self.comment = Some((p, at));
+            }
+            Act::Cut | Act::Copy | Act::Paste | Act::SelectAll => {
+                // The menu is not inside the editor: it takes the keys back first.
+                editor.update(cx, |e, cx| e.focus(window, cx));
+                match act {
+                    Act::Cut => window.dispatch_action(Box::new(Cut), cx),
+                    Act::Copy => window.dispatch_action(Box::new(Copy), cx),
+                    Act::Paste => window.dispatch_action(Box::new(Paste), cx),
+                    _ => window.dispatch_action(Box::new(SelectAll), cx),
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// The comment box's field, made once; Ctrl/⌘ Enter saves.
+    fn comment_field(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<TextareaState> {
+        if let Some(f) = &self.field {
+            return f.clone();
+        }
+        let field = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(2, 6)
+                .placeholder("What should change here?")
+        });
+        self.field_sub =
+            Some(
+                cx.subscribe_in(&field, window, |this, _, ev: &InputEvent, window, cx| {
+                    if let InputEvent::PressEnter {
+                        secondary: true, ..
+                    } = ev
+                    {
+                        this.save_comment(window, cx);
+                    }
+                }),
+            );
+        self.field = Some(field.clone());
+        field
+    }
+
+    fn save_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((pick, _)) = self.comment.clone() else {
+            return;
+        };
+        let body = self
+            .field
+            .as_ref()
+            .map(|f| f.read(cx).value().to_string())
+            .unwrap_or_default();
+        if body.trim().is_empty() {
+            return;
+        }
+        self.state.update(cx, |s, cx| {
+            s.add_code_comment(pick.file, pick.lines, pick.text, body, cx)
+        });
+        self.close_comment(window, cx);
+        self.collapse(cx);
+    }
+
+    fn close_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.comment = None;
+        if let Some(editor) = &self.editor {
+            editor.update(cx, |e, cx| e.focus(window, cx));
+        }
+        cx.notify();
     }
 
     /// Undo or redo in the editor (the buttons are not inside it, so it is
@@ -181,18 +354,123 @@ impl Render for TextEditor {
             }
             self.dirty = false;
         }
-        let Some(editor) = &self.editor else {
+        let Some(editor) = self.editor.clone() else {
             return div().into_any_element();
+        };
+        let me = cx.entity().downgrade();
+        let on: code_pick::OnAct = {
+            let me = me.clone();
+            Rc::new(move |act, window, cx| {
+                me.update(cx, |this, cx| this.act(act, window, cx)).ok();
+            })
+        };
+        // The bar shows by a finished selection while the editor has the
+        // keys and nothing else is open over it.
+        let focused = gpui::Focusable::focus_handle(editor.read(cx), cx).is_focused(window);
+        let picked = self.pick(cx).is_some();
+        let bar = (focused
+            && picked
+            && !self.dragging
+            && self.menu_at.is_none()
+            && self.comment.is_none())
+        .then(|| self.under_selection(cx))
+        .flatten()
+        .map(|at| code_pick::bar(at, on.clone(), &t));
+        let out = t.size.menu_out_ms;
+        let menu = self
+            .menu_presence
+            .frame(self.menu_at, out, window)
+            .map(|(at, leaving)| {
+                let me = me.clone();
+                code_pick::menu(
+                    at,
+                    picked,
+                    leaving,
+                    on.clone(),
+                    Rc::new(move |_, cx| {
+                        me.update(cx, |this, cx| {
+                            this.menu_at = None;
+                            cx.notify();
+                        })
+                        .ok();
+                    }),
+                    window,
+                    &t,
+                )
+            });
+        let comment = match (&self.comment, &self.field) {
+            (Some((pick, at)), Some(field)) => {
+                let (save, cancel) = (me.clone(), me.clone());
+                Some(code_pick::comment_box(
+                    *at,
+                    pick,
+                    field,
+                    Rc::new(move |window, cx| {
+                        save.update(cx, |this, cx| this.save_comment(window, cx))
+                            .ok();
+                    }),
+                    Rc::new(move |window, cx| {
+                        cancel
+                            .update(cx, |this, cx| this.close_comment(window, cx))
+                            .ok();
+                    }),
+                    &t,
+                ))
+            }
+            _ => None,
         };
         div()
             .size_full()
+            // A press in the editor: a left one starts a selection (the bar
+            // waits for it to be let go), a right one opens the menu in
+            // place of the editor's own.
+            .capture_any_mouse_down(cx.listener(|this, ev: &gpui::MouseDownEvent, window, cx| {
+                match ev.button {
+                    MouseButton::Left => {
+                        this.dragging = true;
+                        this.menu_at = None;
+                    }
+                    MouseButton::Right => {
+                        cx.stop_propagation();
+                        if let Some(editor) = &this.editor {
+                            editor.update(cx, |e, cx| e.focus(window, cx));
+                        }
+                        this.menu_at = Some(ev.position);
+                    }
+                    _ => return,
+                }
+                cx.notify();
+            }))
+            .capture_any_mouse_up(cx.listener(|this, _: &gpui::MouseUpEvent, _, cx| {
+                if this.dragging {
+                    this.dragging = false;
+                    cx.notify();
+                }
+            }))
+            // Let go outside the editor: the next move over it says so.
+            .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
+                if this.dragging && ev.pressed_button.is_none() {
+                    this.dragging = false;
+                    cx.notify();
+                }
+            }))
+            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
+                if this.menu_at.is_some() && ev.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    this.menu_at = None;
+                    cx.notify();
+                }
+            }))
             .child(
-                Editor::new(editor)
+                Editor::new(&editor)
                     .appearance(false)
                     .font_family(t.font_mono.clone())
                     .text_size(t.text.body_sm)
                     .size_full(),
             )
+            .children(bar)
+            .children(menu)
+            .children(comment)
             .into_any_element()
     }
 }

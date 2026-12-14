@@ -345,6 +345,10 @@ pub struct LineComment {
     pub code: SharedString,
     pub kind: DiffKind,
     pub body: String,
+    /// A comment on lines of a file in the side panel (first, last, from 1)
+    /// rather than on a change: `code` is the selected text, and `msg`,
+    /// `block` and `line` name no change ([`LineComment::on_lines`]).
+    pub lines: Option<(usize, usize)>,
 }
 
 /// Comments on a change you deny, as the denial's words: why it was
@@ -360,10 +364,54 @@ pub fn deny_note(comments: &[LineComment]) -> Option<String> {
     })
 }
 
+/// The words before the comments that go with a message: "1 comment on
+/// the change:", or "on the code:" once any is on lines of a file.
+pub fn comments_heading(comments: &[LineComment]) -> String {
+    let n = comments.len();
+    let on = if comments.iter().any(|c| c.lines.is_some()) {
+        "the code"
+    } else {
+        "the change"
+    };
+    format!("{n} comment{} on {on}:", if n == 1 { "" } else { "s" })
+}
+
 impl LineComment {
+    /// A comment on lines `first..=last` of `file` picked in the side
+    /// panel, waiting to go with `chat`'s next message.
+    pub fn on_lines(
+        chat: usize,
+        file: SharedString,
+        (first, last): (usize, usize),
+        code: SharedString,
+        body: String,
+    ) -> LineComment {
+        LineComment {
+            chat,
+            // No change's message, block or diff line: never drawn on one.
+            msg: usize::MAX,
+            block: usize::MAX,
+            line: first,
+            file,
+            code,
+            kind: DiffKind::Same,
+            body,
+            lines: Some((first.min(last), first.max(last))),
+        }
+    }
+
     /// The comment as KodAct reads it in your message: where, the line,
     /// what you said, as a quoted block.
     pub fn quoted(&self) -> String {
+        if let Some(lines) = self.lines {
+            let code = self.code.trim_end_matches('\n').replace('\n', "\n> ");
+            return format!(
+                "> `{}`, {}:\n> ```\n> {code}\n> ```\n> {}",
+                self.file,
+                crate::attach::lines_word(lines).to_lowercase(),
+                self.body.trim().replace('\n', "\n> ")
+            );
+        }
         let sign = match self.kind {
             DiffKind::Add => "+",
             DiffKind::Del => "-",
@@ -10653,7 +10701,7 @@ fix everything under 8, render it again to check, then tell me the scores before
         });
         if let Some((file, code, kind)) = found {
             self.line_comments.retain(|c| !(c.chat == chat && c.msg == msg && c.block == block && c.line == line));
-            self.line_comments.push(LineComment { chat, msg, block, line, file, code, kind, body: body.trim().to_string() });
+            self.line_comments.push(LineComment { chat, msg, block, line, file, code, kind, body: body.trim().to_string(), lines: None });
         }
         cx.notify();
     }
@@ -10686,10 +10734,9 @@ fix everything under 8, render it again to check, then tell me the scores before
         let (mine, rest): (Vec<LineComment>, Vec<LineComment>) =
             std::mem::take(&mut self.line_comments).into_iter().partition(|c| c.chat == chat);
         self.line_comments = rest;
-        let n = mine.len();
         let mut out = format!(
-            "{n} comment{} on the change:\n\n{}",
-            if n == 1 { "" } else { "s" },
+            "{}\n\n{}",
+            comments_heading(&mine),
             mine.iter().map(LineComment::quoted).collect::<Vec<_>>().join("\n\n")
         );
         if !text.trim().is_empty() {
@@ -11022,6 +11069,66 @@ fix everything under 8, render it again to check, then tell me the scores before
         let mut a = crate::attach::pasted_text(&text, 0, self.attachment_seq);
         a.name = name.into();
         self.attachments.push(a);
+        cx.notify();
+    }
+
+    /// Lines picked in the side panel's file view, attached to the next
+    /// message as a code selection (Attach as context).
+    pub fn attach_code(
+        &mut self,
+        file: String,
+        lines: (usize, usize),
+        text: String,
+        cx: &mut Context<Self>,
+    ) {
+        if text.trim().is_empty() {
+            return self.show_toast("Select some code to attach.", cx);
+        }
+        if self.attachments.len() >= crate::attach::MAX_FILES {
+            return self.show_toast(
+                format!("A message takes up to {} files.", crate::attach::MAX_FILES),
+                cx,
+            );
+        }
+        // The same lines picked twice stay one card.
+        if self.attachments.iter().any(|a| {
+            a.lines == Some(lines) && a.path.as_deref() == Some(std::path::Path::new(&file))
+        }) {
+            return cx.notify();
+        }
+        self.attachment_seq += 1;
+        let a = crate::attach::code_selection(&file, lines, &text, self.attachment_seq);
+        self.attachments.push(a);
+        cx.notify();
+    }
+
+    /// A comment on lines picked in the side panel's file view: it waits
+    /// with the open chat's other comments and goes with its next message
+    /// (`review_bar.rs`). Without an open chat there is nothing to send it to.
+    pub fn add_code_comment(
+        &mut self,
+        file: String,
+        lines: (usize, usize),
+        code: String,
+        body: String,
+        cx: &mut Context<Self>,
+    ) {
+        if body.trim().is_empty() {
+            return;
+        }
+        let Some(chat) = self.current else {
+            return self.show_toast("Open a chat to comment on code.", cx);
+        };
+        self.line_comments.retain(|c| {
+            !(c.chat == chat && c.lines == Some(lines) && c.file.as_ref() == file.as_str())
+        });
+        self.line_comments.push(LineComment::on_lines(
+            chat,
+            file.into(),
+            lines,
+            code.into(),
+            body.trim().to_string(),
+        ));
         cx.notify();
     }
 
@@ -21337,6 +21444,31 @@ mod tests {
     }
 
     #[test]
+    fn a_comment_on_picked_lines_quotes_the_file_lines_and_code() {
+        let c = LineComment::on_lines(
+            1,
+            "src/main.rs".into(),
+            (18, 12),
+            "let a = 1;\nlet b = 2;\n".into(),
+            "Use one binding".into(),
+        );
+        assert_eq!(c.lines, Some((12, 18)));
+        let q = c.quoted();
+        assert!(q.starts_with("> `src/main.rs`, lines 12–18:"), "{q}");
+        assert!(q.contains("> let a = 1;\n> let b = 2;\n> ```"), "{q}");
+        assert!(q.ends_with("> Use one binding"), "{q}");
+        // Never drawn under a change's lines in the transcript.
+        assert_eq!((c.msg, c.block), (usize::MAX, usize::MAX));
+        assert_eq!(comments_heading(&[c.clone()]), "1 comment on the code:");
+        let mut on_change = c.clone();
+        on_change.lines = None;
+        assert_eq!(
+            comments_heading(&[on_change.clone(), on_change]),
+            "2 comments on the change:"
+        );
+    }
+
+    #[test]
     fn comments_on_a_denied_change_are_its_reason() {
         assert_eq!(deny_note(&[]), None);
         let c = LineComment {
@@ -21348,6 +21480,7 @@ mod tests {
             code: "println!(\"{}\", greeting());".into(),
             kind: DiffKind::Add,
             body: "Keep the old greeting".into(),
+            lines: None,
         };
         let note = deny_note(&[c.clone()]).unwrap();
         assert!(note.starts_with("1 comment on the change:"), "{note}");
