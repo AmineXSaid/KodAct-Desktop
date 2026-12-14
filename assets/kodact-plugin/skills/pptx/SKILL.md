@@ -28,6 +28,14 @@ The scripts are in `${KODACT_SKILL_DIR}/scripts`. Call them with `python` and th
    (a design chat sets `KODACT_DESIGN_SYSTEM`, which `init` uses on its own) or names one's
    folder, `--design FOLDER` takes its colours and fonts from its `tokens.css`; don't pass
    `--theme` then, since a named theme wins over the design system.
+   **The design system wins over every other look.** When `KODACT_DESIGN_SYSTEM` is set and the
+   deck is drawn by a python-pptx script of your own, take every colour and font from
+   `deck_design.from_tokens(os.environ["KODACT_DESIGN_SYSTEM"])` (`bg`, `ink`, `soft`, `card`,
+   `accents`, `head`, `body`; import it after
+   `sys.path.insert(0, r"${KODACT_SKILL_DIR}/../../scripts")`), never hex values of your own,
+   even when the request names colours ("dark title bar", "one accent") or an earlier build
+   script in the project has its own: reshape those to the design system's colours. `validate.py`
+   fails a deck that doesn't use the design system's accent.
 3. **Add the slides**, a few per call, as JSON (a list, or `@slides.json`):
    `python "$T/pptx_tool.py" add deck.pptx --json @slides.json`.
    Every layout and its keys: `python "$T/pptx_tool.py" --help`. A slide:

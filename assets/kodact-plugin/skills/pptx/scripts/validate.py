@@ -110,7 +110,53 @@ def validate_pptx(pptx_path: Path) -> tuple[list[str], list[str]]:
     body = _body_font(prs)
     for s_idx, slide in enumerate(prs.slides, start=1):
         _check_slide(slide, s_idx, sw, sh, tol, errors, warnings, body)
+    _check_design(pptx_path, errors)
     return errors, warnings
+
+
+def _near(a: str, b: str, tol: int = 24) -> bool:
+    """Two RRGGBB colours a reader would call the same."""
+    return all(abs(int(a[i:i + 2], 16) - int(b[i:i + 2], 16)) <= tol for i in (0, 2, 4))
+
+
+def deck_colours(pptx_path: Path) -> set[str]:
+    """Every RGB colour the slides, their charts and the deck's theme paint with."""
+    import re
+    found: set[str] = set()
+    with zipfile.ZipFile(pptx_path) as z:
+        for name in z.namelist():
+            if name.startswith(("ppt/slides/slide", "ppt/charts/", "ppt/theme/")) and name.endswith(".xml"):
+                text = z.read(name).decode("utf-8", "replace")
+                found.update(m.upper() for m in re.findall(r'(?:srgbClr|sysClr)[^>]*?(?:val|lastClr)="([0-9A-Fa-f]{6})"', text))
+    return found
+
+
+def _check_design(pptx_path: Path, errors: list[str]) -> None:
+    """The design system the person chose for this chat (KodAct sets KODACT_DESIGN_SYSTEM in a
+    design chat with one) must show: a deck without its accent colour is in another look, which
+    is what someone sees when they pick a design and the deck comes out as before."""
+    import os
+    folder = os.environ.get("KODACT_DESIGN_SYSTEM", "").strip()
+    if not folder:
+        return
+    try:
+        import deck_design
+        theme = deck_design.from_tokens(folder)
+    except Exception:
+        return
+    if not theme:
+        return
+    accent = theme["accents"][0].upper()
+    if any(_near(c, accent) for c in deck_colours(pptx_path)):
+        return
+    errors.append(
+        f"Design system '{theme.get('design', folder)}' is chosen for this chat, but its accent #{accent} "
+        "is used nowhere in the deck: it is in another look. Start the deck with `pptx_tool.py init` "
+        "(no --theme: it takes the design system on its own), or, in a script of your own, take every "
+        "colour and font from `deck_design.from_tokens(os.environ['KODACT_DESIGN_SYSTEM'])` "
+        "(bg, ink, soft, card, accents, head, body) in place of colours of your own; an earlier "
+        "build script's colours must change too."
+    )
 
 
 

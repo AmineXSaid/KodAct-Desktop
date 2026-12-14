@@ -278,7 +278,9 @@ Its tokens and assets are in `{}`.",
                 s.push_str(&format!(
                     " Paste the `:root` block of `{}` into each page's first `<style>` and use its `var(--…)` values; \
 don't fall back to colours or fonts of your own. A PowerPoint deck (.pptx) takes the same look: start it with the pptx \
-skill's `pptx_tool.py init … --design \"{}\"` (no `--theme`).",
+skill's `pptx_tool.py init … --design \"{}\"` (no `--theme`); a python-pptx script of your own takes every colour \
+and font from `deck_design.from_tokens(os.environ[\"KODACT_DESIGN_SYSTEM\"])`. This look wins over colours the request \
+names and over the colours of a build script already in the project: change those, never keep them.",
                     tokens.display(),
                     dir.display()
                 ));
