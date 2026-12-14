@@ -12,6 +12,7 @@ pub mod agents_view;
 pub mod approvals;
 pub mod ask_card;
 pub mod ask_panel;
+pub mod board;
 pub mod askpass;
 pub mod attachment_editor;
 pub mod attachments;
@@ -250,6 +251,10 @@ gpui::actions!(
         EditWaitingCommand,
         DenyWaiting,
         AllowWaitingKey,
+        ShowBoard,
+        InboxNext,
+        InboxPrevious,
+        InboxOpen,
         AlwaysAllowWaitingKey,
         AllowWaitingForChatKey,
         EditWaitingCommandKey,

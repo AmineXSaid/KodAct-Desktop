@@ -81,6 +81,7 @@ table in step.
 | Ctrl/⌘ N | New chat |
 | F2 | Rename this chat |
 | Ctrl/⌘ Shift P | Projects |
+| Ctrl/⌘ Shift B | Board: every chat at work |
 | Ctrl/⌘ Shift R | Rules and memory |
 | Ctrl/⌘ Shift D | Design: start from the library |
 | Ctrl/⌘ Shift I | Install a skill |
@@ -126,6 +127,9 @@ table in step.
 | A | Always allow what the permission asks |
 | E | Edit the waiting command before allowing it |
 | N | Deny the waiting permission |
+| ↓ | Inbox: the next ask |
+| ↑ | Inbox: the ask before |
+| Enter | Inbox: open the ask's chat |
 | Ctrl/⌘ Shift X | Stop every agent; the reply goes on |
 | Ctrl/⌘ Alt X | Stop the shown agent |
 | Ctrl/⌘ = | Zoom the page in |

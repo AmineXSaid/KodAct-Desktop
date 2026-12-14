@@ -43,6 +43,7 @@ icons!(
     "sticky-note",
     "pen-tool",
     "pencil-ruler",
+    "square-kanban",
     "folder-git-2",
     "square-minus",
     "arrow-up-down",

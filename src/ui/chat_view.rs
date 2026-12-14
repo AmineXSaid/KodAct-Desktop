@@ -1029,6 +1029,7 @@ impl Render for ChatView {
                             detail.clone(),
                             *since,
                             written(chat.messages.last()),
+                            chat.turn_files(),
                         ),
                         None => div().into_any_element(),
                     };
@@ -1252,6 +1253,8 @@ fn working_line(
     detail: Option<String>,
     since: Instant,
     written: usize,
+    // Files the turn has changed so far.
+    files: usize,
 ) -> gpui::AnyElement {
     let text = label.to_string();
     div()
@@ -1302,6 +1305,15 @@ fn working_line(
                     .text_size(t.text.caption)
                     .text_color(t.colors.text_subtle)
                     .child(format!("· ~{} tokens", tokens(written))),
+            )
+        })
+        .when(files > 0, |d| {
+            d.child(
+                div()
+                    .flex_none()
+                    .text_size(t.text.caption)
+                    .text_color(t.colors.text_subtle)
+                    .child(format!("· {files} file{}", if files == 1 { "" } else { "s" })),
             )
         })
         .when_some(detail, |d, step| {

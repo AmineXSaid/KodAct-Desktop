@@ -98,6 +98,8 @@ pub struct Workspace {
     /// When a bare character was last typed: a permission's one-key answer
     /// right after one is a letter of a word, and does nothing.
     typed_at: Option<std::time::Instant>,
+    /// The inbox was open last frame: it takes the keyboard as it opens.
+    inbox_was_open: bool,
 }
 
 impl Workspace {
@@ -210,6 +212,7 @@ impl Workspace {
             last_side_doc: None,
             focus: cx.focus_handle(),
             typed_at: None,
+            inbox_was_open: false,
             // Not over the first run's own welcome, which has its landing.
             intro: None,
             intro_armed: !first_run && super::intro::enabled(),
@@ -1111,6 +1114,12 @@ impl Render for Workspace {
         let bar = {
             let s = self.state.read(cx);
             let (sw, ta, ap) = (s.switcher_open, s.tasks_open, s.approvals_open);
+            // Opened: the keyboard comes here from the composer, so ↑↓, Y,
+            // C, N and Enter reach the inbox.
+            if ap && !self.inbox_was_open {
+                window.focus(&self.focus, cx);
+            }
+            self.inbox_was_open = ap;
             let p = &mut self.presence;
             let out = t.size.menu_out_ms;
             BarFrames {
@@ -1274,7 +1283,8 @@ impl Render for Workspace {
             Screen::Projects => 2,
             Screen::Documents => 3,
             Screen::Design => 4,
-            Screen::Project(id) => 5 + id,
+            Screen::Board => 5,
+            Screen::Project(id) => 6 + id,
         };
         // A file opened from the Files tab is pushed over its list (and
         // pulled back); a file opened from a reply just arrives.
@@ -1684,6 +1694,20 @@ impl Render for Workspace {
                             .flex()
                             .child(self.design_home.clone()),
                     )
+                    .children(pane),
+            )
+        } else if screen == Screen::Board {
+            let page = {
+                let s = self.state.read(cx);
+                super::board::render(&t, &self.state, s)
+            };
+            main.child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .when(below, |d| d.flex_col())
+                    .child(div().flex_1().min_w_0().min_h_0().flex().child(page))
                     .children(pane),
             )
         } else if screen == Screen::Documents {
@@ -2529,10 +2553,38 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ToggleTasks, _, cx| {
                 this.state.update(cx, |s, cx| s.toggle_tasks(cx))
             }))
+            // With the inbox open the keys answer its highlighted row, from
+            // any chat; otherwise the open chat's card.
             .on_action(cx.listener(|this, _: &AllowWaiting, _, cx| {
                 this.state.update(cx, |s, cx| {
-                    s.answer_waiting(crate::state::Verdict::Allowed, cx)
+                    if !(s.approvals_open && s.inbox_answer(crate::state::AskAnswer::Allow, cx)) {
+                        s.answer_waiting(crate::state::Verdict::Allowed, cx);
+                    }
                 });
+            }))
+            .on_action(cx.listener(|this, _: &InboxNext, _, cx| {
+                if this.state.read(cx).approvals_open {
+                    this.state.update(cx, |s, cx| s.inbox_move(1, cx));
+                } else {
+                    cx.propagate();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &InboxPrevious, _, cx| {
+                if this.state.read(cx).approvals_open {
+                    this.state.update(cx, |s, cx| s.inbox_move(-1, cx));
+                } else {
+                    cx.propagate();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &InboxOpen, _, cx| {
+                let focused = {
+                    let s = this.state.read(cx);
+                    s.approvals_open.then(|| s.inbox_focused()).flatten()
+                };
+                match focused {
+                    Some((_, ask)) => this.state.update(cx, |s, cx| s.open_ask(&ask, cx)),
+                    None => cx.propagate(),
+                }
             }))
             .on_action(cx.listener(|this, _: &AlwaysAllowWaiting, _, cx| {
                 this.state.update(cx, |s, cx| {
@@ -2541,7 +2593,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &AllowWaitingForChat, _, cx| {
                 this.state.update(cx, |s, cx| {
-                    s.answer_waiting(crate::state::Verdict::AllowedChat, cx)
+                    if !(s.approvals_open && s.inbox_answer(crate::state::AskAnswer::AllowChat, cx)) {
+                        s.answer_waiting(crate::state::Verdict::AllowedChat, cx);
+                    }
                 });
             }))
             .on_action(cx.listener(|this, _: &EditWaitingCommand, _, cx| {
@@ -2553,7 +2607,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &DenyWaiting, _, cx| {
                 this.state.update(cx, |s, cx| {
-                    s.answer_waiting(crate::state::Verdict::Denied, cx)
+                    if !(s.approvals_open && s.inbox_answer(crate::state::AskAnswer::Deny, cx)) {
+                        s.answer_waiting(crate::state::Verdict::Denied, cx);
+                    }
                 });
             }))
             // The one-key answers (Y, A, N): as the actions, unless the key
@@ -2585,6 +2641,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &SendReviewComments, _, cx| {
                 this.state.update(cx, |s, cx| s.send_comments(cx))
+            }))
+            .on_action(cx.listener(|this, _: &ShowBoard, _, cx| {
+                this.state.update(cx, |s, cx| s.toggle_board(cx))
             }))
             .on_action(cx.listener(|this, _: &ShowApprovals, _, cx| {
                 this.state.update(cx, |s, cx| s.toggle_approvals(cx))

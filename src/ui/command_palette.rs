@@ -412,6 +412,12 @@ impl CommandPalette {
                 Box::new(OpenProjects),
             ),
             act(
+                "Board: every chat at work",
+                "icons/square-kanban.svg",
+                Some(shortcut("Shift B")),
+                Box::new(ShowBoard),
+            ),
+            act(
                 "Documents: every file KodAct made",
                 "icons/file-text.svg",
                 None,

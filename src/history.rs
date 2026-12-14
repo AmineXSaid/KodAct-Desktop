@@ -26,6 +26,11 @@ const INLINE_BYTES: usize = 4 * 1024 * 1024;
 
 /// A saved answer's `rule` naming the mode that answered it, not a rule.
 const MODE_PREFIX: &str = "mode:";
+
+fn is_zero(x: &f64) -> bool {
+    *x == 0.
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct SavedChat {
     pub version: u32,
@@ -40,6 +45,9 @@ pub struct SavedChat {
     /// again after KodAct restarts, the app answers for you.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chat_rules: Vec<String>,
+    /// What its turns have cost, in US dollars.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cost_usd: f64,
     /// The KodAct CLI conversation exists on disk: the next message resumes it.
     #[serde(default)]
     pub resumable: bool,
@@ -399,6 +407,7 @@ fn save_messages(chat: &Chat, project: &Path) -> SavedChat {
         folder: chat.folder.clone(),
         worktree: chat.worktree.clone(),
         chat_rules: chat.chat_rules.clone(),
+        cost_usd: chat.cost_usd,
         resumable: chat.resumable,
         project: project.to_path_buf(),
         title: chat.title.to_string(),

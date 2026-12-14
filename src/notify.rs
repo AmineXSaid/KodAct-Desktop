@@ -155,6 +155,7 @@ mod tests {
             since: None,
             text: "Run".into(),
             code: Some("cargo test".into()),
+            counts: None,
             kind,
         }
     }

@@ -1447,7 +1447,7 @@ pub fn rail(
 /// A chat row's second line, when there is something to say: the step it
 /// is on, what it waits on you for (plum, `waits`), how it failed (danger), or,
 /// finished while you were away, the files it changed.
-fn second_line(
+pub(super) fn second_line(
     s: &crate::state::AppState,
     c: &crate::state::Chat,
     status: ChatStatus,
@@ -1523,7 +1523,7 @@ fn second_line(
 }
 
 /// A turn's running time ("1m 12s"), in mono, counted afresh each second.
-fn ticking(t: &crate::theme::Theme, since: std::time::Instant, id: usize) -> gpui::AnyElement {
+pub(super) fn ticking(t: &crate::theme::Theme, since: std::time::Instant, id: usize) -> gpui::AnyElement {
     let say = |since: std::time::Instant| {
         let secs = since.elapsed().as_secs();
         if secs < 60 { format!("{secs}s") } else { format!("{}m {}s", secs / 60, secs % 60) }
@@ -1716,7 +1716,7 @@ fn steps_back(minutes: u32) -> bool {
     minutes >= 7 * 1440
 }
 
-fn minutes_since(t: std::time::SystemTime) -> u32 {
+pub(super) fn minutes_since(t: std::time::SystemTime) -> u32 {
     std::time::SystemTime::now()
         .duration_since(t)
         .map(|d| (d.as_secs() / 60).min(u32::MAX as u64) as u32)
@@ -1730,11 +1730,13 @@ enum TopNav {
     Search,
     Documents,
     Projects,
+    Board,
     Design,
 }
 
 impl TopNav {
-    const ALL: [TopNav; 4] = [TopNav::Search, TopNav::Documents, TopNav::Projects, TopNav::Design];
+    const ALL: [TopNav; 5] =
+        [TopNav::Search, TopNav::Documents, TopNav::Projects, TopNav::Board, TopNav::Design];
 
     /// The row's id in the icon rail.
     fn rail_key(self) -> &'static str {
@@ -1742,6 +1744,7 @@ impl TopNav {
             TopNav::Search => "rail-search",
             TopNav::Documents => "rail-documents",
             TopNav::Projects => "rail-projects",
+            TopNav::Board => "rail-board",
             TopNav::Design => "rail-design",
         }
     }
@@ -1751,6 +1754,7 @@ impl TopNav {
             TopNav::Search => "search",
             TopNav::Documents => "documents",
             TopNav::Projects => "projects",
+            TopNav::Board => "board",
             TopNav::Design => "design",
         }
     }
@@ -1760,6 +1764,7 @@ impl TopNav {
             TopNav::Search => "icons/search.svg",
             TopNav::Documents => "icons/file-text.svg",
             TopNav::Projects => "icons/folder-open.svg",
+            TopNav::Board => "icons/square-kanban.svg",
             TopNav::Design => "icons/pencil-ruler.svg",
         }
     }
@@ -1769,6 +1774,7 @@ impl TopNav {
             TopNav::Search => "Search chats",
             TopNav::Documents => "Documents",
             TopNav::Projects => "Projects",
+            TopNav::Board => "Board",
             TopNav::Design => "Design",
         }
     }
@@ -1778,6 +1784,7 @@ impl TopNav {
         match self {
             TopNav::Search => Some("Shift F"),
             TopNav::Projects => Some("Shift P"),
+            TopNav::Board => Some("Shift B"),
             TopNav::Design => Some("Shift D"),
             TopNav::Documents => None,
         }
@@ -1789,6 +1796,7 @@ impl TopNav {
             TopNav::Search => false,
             TopNav::Documents => *screen == Screen::Documents,
             TopNav::Projects => matches!(screen, Screen::Projects | Screen::Project(_)),
+            TopNav::Board => *screen == Screen::Board,
             TopNav::Design => *screen == Screen::Design,
         }
     }
@@ -1798,6 +1806,7 @@ impl TopNav {
             TopNav::Search => Box::new(crate::SearchChats),
             TopNav::Documents => Box::new(OpenDocuments),
             TopNav::Projects => Box::new(OpenProjects),
+            TopNav::Board => Box::new(ShowBoard),
             TopNav::Design => Box::new(OpenDesign),
         }
     }
@@ -1825,7 +1834,7 @@ mod tests {
         use super::TopNav;
         use crate::state::Screen;
         let labels: Vec<_> = TopNav::ALL.iter().map(|r| r.label()).collect();
-        assert_eq!(labels, ["Search chats", "Documents", "Projects", "Design"]);
+        assert_eq!(labels, ["Search chats", "Documents", "Projects", "Board", "Design"]);
         let design = TopNav::Design;
         assert_eq!(design.icon(), "icons/pencil-ruler.svg");
         assert_eq!(design.keys(), Some("Shift D"));
@@ -1841,8 +1850,8 @@ mod tests {
         // One list draws both, so they can't drift apart; each row's key is
         // a real binding.
         let keys: Vec<_> = TopNav::ALL.iter().map(|r| r.keys()).collect();
-        assert_eq!(keys, [Some("Shift F"), None, Some("Shift P"), Some("Shift D")]);
+        assert_eq!(keys, [Some("Shift F"), None, Some("Shift P"), Some("Shift B"), Some("Shift D")]);
         let ids: Vec<_> = TopNav::ALL.iter().map(|r| r.rail_key()).collect();
-        assert_eq!(ids, ["rail-search", "rail-documents", "rail-projects", "rail-design"]);
+        assert_eq!(ids, ["rail-search", "rail-documents", "rail-projects", "rail-board", "rail-design"]);
     }
 }
