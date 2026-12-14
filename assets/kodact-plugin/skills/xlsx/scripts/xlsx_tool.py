@@ -1,6 +1,6 @@
 """Excel workbooks: read, set cells, append rows, create from CSV, recalculate.
 
-    python xlsx_tool.py init OUT.xlsx [--audience WORDS | --theme NAME] --title T [--subtitle S] [--sheet NAME]
+    python xlsx_tool.py init OUT.xlsx [--audience WORDS | --theme NAME | --design FOLDER] --title T [--subtitle S] [--sheet NAME]
     python xlsx_tool.py add FILE --json BLOCK       (BLOCK: JSON object or list, or @file.json; saves in place)
     python xlsx_tool.py read FILE [--sheet NAME] [--formulas] [--rows N]   (50 rows a sheet unless --rows; 0: all)
     python xlsx_tool.py read FILE --range "Sheet1!B2:D9"   (each cell's value and formula)
@@ -102,18 +102,46 @@ def _value(text):
 
 
 THEME_MARK = "kodact-theme:"
+# A workbook in a design system keeps the system's folder, so `add` lays
+# later blocks out in the same look.
+DESIGN_MARK = THEME_MARK + "design:"
 
 
-def init(out, theme="clean", title="", subtitle=None, sheet=None):
+def design_theme(folder):
+    """The look of the design system in `folder` (its tokens.css), or exit saying why not."""
+    import deck_design
+    t = deck_design.from_tokens(folder)
+    if t is None:
+        sys.exit(f"no usable tokens.css in {folder}: it needs --bg, --fg and --accent as colours")
+    return t
+
+
+def _theme_of(wb):
+    """The look a workbook was started in: a design system's, or a named theme."""
+    import os
+    import deck_design
+    cat = wb.properties.category or ""
+    if cat.startswith(DESIGN_MARK):
+        for folder in (cat[len(DESIGN_MARK):], os.environ.get("KODACT_DESIGN_SYSTEM", "").strip()):
+            t = folder and deck_design.from_tokens(folder)
+            if t:
+                return t
+        return "clean"
+    return cat[len(THEME_MARK):] if cat.startswith(THEME_MARK) else "clean"
+
+
+def init(out, theme="clean", title="", subtitle=None, sheet=None, design=None):
+    """A new workbook with its title band, in a named theme or, given `design` (a design
+    system's folder), in that system's colours and fonts."""
     import deck_design
     import sheet_design
-    t = deck_design.theme(theme)
+    t = design_theme(design) if design else deck_design.theme(theme)
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = (sheet or "Summary")[:31]
     sheet_design.title_band(ws, t, title, subtitle)
     _finish(wb, title, new=True)
-    wb.properties.category = THEME_MARK + theme
+    wb.properties.category = (DESIGN_MARK + design) if design else (THEME_MARK + theme)
     _save(wb, out)
 
 
@@ -122,8 +150,7 @@ def add(path, specs, theme=None):
     import deck_design
     import sheet_design
     wb = openpyxl.load_workbook(path)
-    cat = wb.properties.category or ""
-    t = deck_design.theme(theme or (cat[len(THEME_MARK):] if cat.startswith(THEME_MARK) else "clean"))
+    t = deck_design.theme(theme or _theme_of(wb))
     made = []
     for spec in specs if isinstance(specs, list) else [specs]:
         if not isinstance(spec, dict):
@@ -367,6 +394,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     i = sub.add_parser("init"); i.add_argument("out"); i.add_argument("--theme"); i.add_argument("--audience")
+    i.add_argument("--design", help="a design system's folder (its tokens.css): the workbook takes its colours and "
+                   "fonts. Defaults to KODACT_DESIGN_SYSTEM, which KodAct sets in a design chat with a design system")
     i.add_argument("--title", required=True); i.add_argument("--subtitle"); i.add_argument("--sheet")
     b = sub.add_parser("add"); b.add_argument("file"); b.add_argument("--json", required=True); b.add_argument("--theme")
     r = sub.add_parser("read"); r.add_argument("file"); r.add_argument("--sheet"); r.add_argument("--formulas", action="store_true"); r.add_argument("--range")
@@ -377,11 +406,16 @@ def main(argv=None):
     x = sub.add_parser("recalc"); x.add_argument("file"); x.add_argument("out")
     args = ap.parse_args(argv)
     if args.cmd == "init":
+        import os
         import deck_design
+        # A named theme wins; else the design system the user chose; else
+        # the audience's theme.
+        folder = None if args.theme else (args.design or os.environ.get("KODACT_DESIGN_SYSTEM", "").strip() or None)
         theme = args.theme or deck_design.for_audience(args.audience)
         deck_design.theme(theme)
-        init(args.out, theme, args.title, args.subtitle, args.sheet)
-        print(f"wrote {args.out}: its {theme} title band; add blocks with `add`")
+        init(args.out, theme, args.title, args.subtitle, args.sheet, design=folder)
+        look = f"the {os.path.basename(os.path.normpath(folder))} design system's" if folder else f"its {theme}"
+        print(f"wrote {args.out}: {look} title band; add blocks with `add`")
         return
     if args.cmd == "add":
         for m in add(args.file, _json(args.json), args.theme):

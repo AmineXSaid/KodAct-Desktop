@@ -21,6 +21,17 @@ The scripts are in `${KODACT_SKILL_DIR}/scripts`. Call them with `python` and th
    formulas: never type a number a formula could compute, never type a total.
 2. **Start the real file first**:
    `python "$T/xlsx_tool.py" init book.xlsx --audience "WHO USES IT" --title "…" --subtitle "…"`.
+   `--audience` picks the theme; `--theme NAME` forces one. When the person chose a design system
+   (a design chat sets `KODACT_DESIGN_SYSTEM`, which `init` uses on its own) or names one's folder,
+   `--design FOLDER` takes its colours and fonts from its `tokens.css`, and every `add` after
+   keeps that look; don't pass `--theme` then, since a named theme wins over the design system.
+   **The design system wins over every other look.** A workbook styled by an openpyxl script of
+   your own takes every colour and font from
+   `deck_design.from_tokens(os.environ["KODACT_DESIGN_SYSTEM"])` (`bg`, `ink`, `soft`, `card`,
+   `accents`, `head`, `body`; import it after
+   `sys.path.insert(0, r"${KODACT_SKILL_DIR}/../../scripts")`), never hex values of your own,
+   even when the request names colours or an earlier build script in the project has its own:
+   change those. The audit (step 4) fails a workbook that doesn't use the design system's accent.
 3. **Add blocks** as JSON (a list, or `@blocks.json`):
    `python "$T/xlsx_tool.py" add book.xlsx --json @blocks.json`. Every block and its keys:
    `python "$T/xlsx_tool.py" --help`. A `table` is a real Excel Table: `formats` per column (usd,

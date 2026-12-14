@@ -280,7 +280,9 @@ Its tokens and assets are in `{}`.",
 don't fall back to colours or fonts of your own. A PowerPoint deck (.pptx) takes the same look: start it with the pptx \
 skill's `pptx_tool.py init … --design \"{}\"` (no `--theme`); a python-pptx script of your own takes every colour \
 and font from `deck_design.from_tokens(os.environ[\"KODACT_DESIGN_SYSTEM\"])`. This look wins over colours the request \
-names and over the colours of a build script already in the project: change those, never keep them.",
+names and over the colours of a build script already in the project: change those, never keep them. An Excel \
+workbook (.xlsx) takes it the same way: `xlsx_tool.py init` (no `--theme`) starts it in this look, and an openpyxl \
+script of your own reads its colours from `deck_design.from_tokens` too.",
                     tokens.display(),
                     dir.display()
                 ));
