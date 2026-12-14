@@ -297,7 +297,7 @@ impl SheetNav {
             x + left,
             x + right,
             f32::from(v.left()) + gutter,
-            f32::from(v.right()),
+            f32::from(v.right()) - BAR,
         );
         if dx != 0. {
             let most = f32::from(self.across.max_offset().x);
@@ -313,7 +313,7 @@ impl SheetNav {
             y + top - lead,
             y + top + g.row_h,
             f32::from(v.top()),
-            f32::from(v.bottom()),
+            f32::from(v.bottom()) - BAR,
         );
         if dy != 0. {
             let most = f32::from(self.down.max_offset().y);
@@ -367,6 +367,44 @@ pub fn step(
         to.1.clamp(0, cols.max(1) as i64 - 1) as usize,
     );
     Some(if stretch { (anchor, at) } else { (at, at) })
+}
+
+/// A scrollbar's thickness (gpui-component's: a 4px inset each side of an
+/// 8px thumb). A cell brought into view with the keys stays clear of it.
+pub const BAR: f32 = 16.;
+
+/// One of the sheet's scrollbars: always shown, as a spreadsheet's are, on
+/// a quiet track with a thumb that reads at a glance (the app's default
+/// thumb is faint, for views that show it only while scrolling).
+pub fn bar(b: gpui::component::scroll::Scrollbar, t: &Theme) -> gpui::component::scroll::Scrollbar {
+    let (track, thumb, hover) = (t.extra.inset, t.colors.text_subtle.opacity(0.6), t.colors.text_muted);
+    // Placed by the view it sits in, not by the scroll's own bounds: the
+    // grid scrolls across in a strip as tall as all its rows, so its bar
+    // was drawn under the last row, off screen or over it.
+    b.viewport_from_layout().mode(gpui::component::scroll::ScrollbarMode::Always).styles(move |s| {
+        s.track(move |st| st.bg(track))
+            .thumb(move |st| st.bg(thumb))
+            .thumb_hover(move |st| st.bg(hover))
+            .thumb_active(move |st| st.bg(hover))
+    })
+}
+
+/// The last cell in use on a sheet, as Excel's Ctrl+End finds it: the
+/// lowest row and the rightmost column holding anything (edits not yet
+/// saved count), each on its own; (0, 0) on an empty sheet.
+pub fn last_used(rows: &[Vec<crate::office::CellText>], edits: impl Iterator<Item = (usize, usize)>) -> (usize, usize) {
+    let mut last = (0, 0);
+    for (r, row) in rows.iter().enumerate() {
+        for (c, cell) in row.iter().enumerate() {
+            if !cell.text.trim().is_empty() || cell.look.formula.is_some() {
+                last = (last.0.max(r), last.1.max(c));
+            }
+        }
+    }
+    for (r, c) in edits {
+        last = (last.0.max(r), last.1.max(c));
+    }
+    last
 }
 
 /// The fewest columns the grid shows, data or not.
@@ -809,6 +847,25 @@ pub fn render(
                 .key_context("SheetGrid")
                 .on_key_down(keys)
                 .track_scroll(&nav.across)
+                // The wheel scrolls the sheet down (the body), not across;
+                // Shift + the wheel scrolls across.
+                .restrict_scroll_to_axis()
+                .on_scroll_wheel({
+                    let across = nav.across.clone();
+                    move |ev, window, cx| {
+                        if !ev.modifiers.shift {
+                            return;
+                        }
+                        let d = ev.delta.pixel_delta(window.line_height());
+                        let step = if f32::from(d.x) != 0. { d.x } else { d.y };
+                        let off = across.offset();
+                        let most = f32::from(across.max_offset().x);
+                        let x = (f32::from(off.x) + f32::from(step)).clamp(-most, 0.);
+                        across.set_offset(gpui::point(px(x), off.y));
+                        cx.stop_propagation();
+                        window.refresh();
+                    }
+                })
                 .w_full()
                 .overflow_x_scroll()
                 .rounded(t.radius.button)
@@ -816,7 +873,10 @@ pub fn render(
                 .border_t_1()
                 .border_color(line)
                 .bg(t.colors.surface)
-                .child(grid.relative().child({
+                // As wide as its columns, so the strip scrolls across to the
+                // last of them (left to the strip's width, the grid was
+                // clipped there and could not be scrolled to).
+                .child(grid.relative().flex_none().w(px(gutter + widths.iter().sum::<f32>())).child({
                     // Where the grid lands, for bringing a cell into view.
                     let layout = nav.grid.clone();
                     let (across, down) = (nav.across.clone(), nav.down.clone());
@@ -880,6 +940,22 @@ mod nav_tests {
         // Shift with an arrow stretches the range from where it began.
         assert_eq!(step(at(2, 2), "right", true, 10, 5, 4), Some(((2, 2), (2, 3))));
         assert_eq!(step(at(2, 2), "x", false, 10, 5, 4), None);
+    }
+
+    #[test]
+    fn ctrl_end_finds_the_last_row_and_column_in_use() {
+        use crate::office::CellText;
+        let t = |s: &str| CellText { text: s.into(), ..Default::default() };
+        let rows = vec![
+            vec![t("Name"), t("Q1"), t("")],
+            vec![t("A"), t("1"), t("")],
+            vec![t(""), t(""), t("note")],
+            vec![t(""), t(""), t("")],
+        ];
+        assert_eq!(super::last_used(&rows, std::iter::empty()), (2, 2));
+        // An edit further out counts, as typed.
+        assert_eq!(super::last_used(&rows, [(5, 1)].into_iter()), (5, 2));
+        assert_eq!(super::last_used(&[], std::iter::empty()), (0, 0));
     }
 
     #[test]

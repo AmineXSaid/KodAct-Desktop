@@ -292,6 +292,15 @@ pub fn render(
             super::text_editor::counts(&file.content)
         ),
         _ if editing => super::text_editor::counts(fit.edit_text.as_ref().unwrap_or(&file.content)),
+        // The card's small pages show meanwhile; the footer says the sharp
+        // ones are coming, off the page, where it covers nothing.
+        _ if drawing_pages && !fit.early.is_empty() && !text_view => {
+            if pages.is_some_and(|(_, slides)| slides) {
+                "Drawing the slides…".to_string()
+            } else {
+                "Laying out the pages as they print…".to_string()
+            }
+        }
         _ if image => file
             .bytes
             .as_ref()
@@ -1127,19 +1136,42 @@ pub fn render(
                         full_t,
                         file,
                         header.child(formula),
-                        body.track_scroll(&fit.scroll).child(div().p(t.space.lg).child(super::sheet_view::render(
-                            sheets,
-                            sheet,
-                            pick,
-                            changed_cells,
-                            sheet_edits,
-                            sheet_extra.0,
-                            sheet_extra.1,
-                            sheet_zoom,
-                            &fit.sheet_nav,
-                            state,
-                            t,
-                        ))),
+                        // The sheet scrolls down in the body and across in
+                        // its grid; both bars stay at the view's edges, shown
+                        // always, as a spreadsheet's are.
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .flex()
+                            .relative()
+                            .child(body.track_scroll(&fit.scroll).child(div().p(t.space.lg).child(
+                                super::sheet_view::render(
+                                    sheets,
+                                    sheet,
+                                    pick,
+                                    changed_cells,
+                                    sheet_edits,
+                                    sheet_extra.0,
+                                    sheet_extra.1,
+                                    sheet_zoom,
+                                    &fit.sheet_nav,
+                                    state,
+                                    t,
+                                ),
+                            )))
+                            .child(div().absolute().inset_0().child(
+                                super::sheet_view::bar(
+                                    gpui::component::scroll::Scrollbar::vertical(&fit.scroll).id("sheet-scroll-down"),
+                                    t,
+                                ),
+                            ))
+                            .child(div().absolute().inset_0().child(
+                                super::sheet_view::bar(
+                                    gpui::component::scroll::Scrollbar::horizontal(&fit.sheet_nav.across).id("sheet-scroll-across"),
+                                    t,
+                                ),
+                            )),
                         footer(),
                         fit.width,
                         t,
@@ -1165,29 +1197,6 @@ pub fn render(
                                 notes: d.notes.clone(),
                                 ..Default::default()
                             };
-                            let note = div()
-                                .absolute()
-                                .top(t.space.md)
-                                .left_0()
-                                .right_0()
-                                .flex()
-                                .justify_center()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(t.space.xs)
-                                        .px(t.space.md)
-                                        .py(t.space.xs)
-                                        .rounded(t.radius.card)
-                                        .bg(t.colors.surface)
-                                        .border_1()
-                                        .border_color(t.colors.border)
-                                        .shadow(t.elevation_popover())
-                                        .text_size(t.text.caption)
-                                        .text_color(t.colors.text_muted)
-                                        .child(what),
-                                );
                             return finish_at(
                                 &fit,
                                 full_t,
@@ -1206,8 +1215,7 @@ pub fn render(
                                     None,
                                     state.clone(),
                                     t,
-                                ))
-                                .child(note),
+                                )),
                                 footer(),
                                 fit.width,
                                 t,

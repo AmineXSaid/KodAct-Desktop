@@ -2742,6 +2742,26 @@ impl Render for Workspace {
                     cx.notify();
                 })
             }))
+            .on_action(cx.listener(|this, _: &super::FirstCell, _, cx| {
+                this.state.update(cx, |s, cx| s.jump_sheet_cell(false, false, cx));
+                let pick = this.state.read(cx).doc_pick;
+                this.sheet_editor.read(cx).nav.reveal(pick);
+            }))
+            .on_action(cx.listener(|this, _: &super::LastCell, _, cx| {
+                this.state.update(cx, |s, cx| s.jump_sheet_cell(true, false, cx));
+                let pick = this.state.read(cx).doc_pick;
+                this.sheet_editor.read(cx).nav.reveal(pick);
+            }))
+            .on_action(cx.listener(|this, _: &super::SelectToFirstCell, _, cx| {
+                this.state.update(cx, |s, cx| s.jump_sheet_cell(false, true, cx));
+                let pick = this.state.read(cx).doc_pick;
+                this.sheet_editor.read(cx).nav.reveal(pick);
+            }))
+            .on_action(cx.listener(|this, _: &super::SelectToLastCell, _, cx| {
+                this.state.update(cx, |s, cx| s.jump_sheet_cell(true, true, cx));
+                let pick = this.state.read(cx).doc_pick;
+                this.sheet_editor.read(cx).nav.reveal(pick);
+            }))
             .on_action(cx.listener(|this, _: &super::CancelCellEdit, _, cx| {
                 this.state.update(cx, |s, cx| s.cancel_cell_edit(cx))
             }))

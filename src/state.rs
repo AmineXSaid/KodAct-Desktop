@@ -6910,6 +6910,36 @@ impl AppState {
         }
     }
 
+    /// Ctrl+Home (A1) or Ctrl+End (the last cell in use), as in Excel;
+    /// with Shift, the range stretches there from where it began.
+    pub fn jump_sheet_cell(&mut self, end: bool, extend: bool, cx: &mut Context<Self>) {
+        let si = self.doc_sheet;
+        let to = if end {
+            let rows = match self.doc_preview.as_ref().map(|(_, r)| r) {
+                Some(Ok(p)) => match p.as_ref() {
+                    crate::office::Preview::Sheets(sheets) => {
+                        sheets.get(si).map(|s| s.rows.as_slice()).unwrap_or_default()
+                    }
+                    _ => return,
+                },
+                _ => return,
+            };
+            let edits = self
+                .sheet_edits
+                .iter()
+                .filter(|(k, v)| k.0 == si && !v.is_empty())
+                .map(|(k, _)| (k.1, k.2));
+            crate::ui::sheet_view::last_used(rows, edits)
+        } else {
+            (0, 0)
+        };
+        self.doc_pick = Some(match (self.doc_pick, extend) {
+            (Some((anchor, _)), true) => (anchor, to),
+            _ => (to, to),
+        });
+        cx.notify();
+    }
+
     /// Esc: drop the edit in the cell's box (the cell is as it was) and
     /// narrow a range to its cell.
     pub fn cancel_cell_edit(&mut self, cx: &mut Context<Self>) {

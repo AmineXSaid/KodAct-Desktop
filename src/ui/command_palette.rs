@@ -1056,6 +1056,30 @@ impl CommandPalette {
                     Box::new(CancelCellEdit),
                 ),
                 act(
+                    "Go to the sheet's first cell",
+                    "icons/arrow-up.svg",
+                    Some(shortcut("Home")),
+                    Box::new(FirstCell),
+                ),
+                act(
+                    "Go to the sheet's last cell in use",
+                    "icons/arrow-down.svg",
+                    Some(shortcut("End")),
+                    Box::new(LastCell),
+                ),
+                act(
+                    "Select to the sheet's first cell",
+                    "icons/arrow-up.svg",
+                    Some(shortcut("Shift Home")),
+                    Box::new(SelectToFirstCell),
+                ),
+                act(
+                    "Select to the sheet's last cell in use",
+                    "icons/arrow-down.svg",
+                    Some(shortcut("Shift End")),
+                    Box::new(SelectToLastCell),
+                ),
+                act(
                     "Duplicate this chat",
                     "icons/copy-plus.svg",
                     None,
