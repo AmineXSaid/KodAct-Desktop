@@ -69,7 +69,7 @@ pub fn render(
     let can_copy = !modal.pending && !modal.output.trim().is_empty();
     let copy_ctx = super::markdown::CopyContext {
         state: state.clone(),
-        key: "cmd-modal".to_string(),
+        key: super::reveal::COMMAND_KEY.to_string(),
         copied: s.copied.clone(),
         scale: window.scale_factor(),
         sources: s.diagram_code.clone(),
@@ -192,7 +192,12 @@ pub fn render(
             .flex()
             .flex_col()
             .gap(t.space.sm)
-            .child(super::markdown::render(&md, t, &copy_ctx))
+            .child(super::markdown::render_revealing(
+                &md,
+                t,
+                &copy_ctx,
+                super::markdown::Look::Chat,
+            ))
             .when(modal.pending, |d| {
                 d.child(
                     div()

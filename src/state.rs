@@ -2508,6 +2508,8 @@ pub struct AppState {
     pub close_to_tray: bool,
     /// Look for a new KodAct now and then (`update.rs`); Settings > General.
     pub auto_update: bool,
+    /// Text writes itself in (`ui/reveal.rs`); Settings > Appearance.
+    pub animate_text: bool,
     /// Where an update stands: checking, downloading, ready to restart.
     pub update: crate::update::Status,
     /// The update card (`update_card.rs`) is up: it rises once when an
@@ -3191,6 +3193,11 @@ impl AppState {
             notify_needs_you: crate::app_settings::load_window().notify_needs_you,
             close_to_tray: crate::app_settings::load_window().close_to_tray,
             auto_update: crate::app_settings::load_window().auto_update,
+            animate_text: {
+                let on = crate::app_settings::load_window().animate_text;
+                crate::ui::reveal::set_enabled(on);
+                on
+            },
             update: Default::default(),
             update_card: false,
             update_news: None,
@@ -15941,6 +15948,15 @@ impl AppState {
         cx.notify();
     }
 
+    /// Text writing itself in, on or off (Settings > Appearance, or the
+    /// palette): kept for the next launch.
+    pub fn set_animate_text(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.animate_text = on;
+        crate::ui::reveal::set_enabled(on);
+        self.save_window();
+        cx.notify();
+    }
+
     /// Keep the dock as it is now for the next launch.
     pub fn save_window(&self) {
         crate::app_settings::save_window(crate::app_settings::WindowState {
@@ -15954,6 +15970,7 @@ impl AppState {
             notify_needs_you: self.notify_needs_you,
             close_to_tray: self.close_to_tray,
             auto_update: self.auto_update,
+            animate_text: self.animate_text,
             pending_update: self.pending_update.clone(),
             crash_seen: self.crash_seen.clone(),
         });

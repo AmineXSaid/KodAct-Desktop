@@ -911,6 +911,9 @@ impl Settings {
                 })
             });
         let state = self.state.clone();
+        let animate_row = super::button::Switch::new("animate-text", s.animate_text, "Animate text")
+            .on_toggle(move |on, _, cx| state.update(cx, |s, cx| s.set_animate_text(on, cx)));
+        let state = self.state.clone();
         let tray_row = super::button::Switch::new("close-to-tray", tray_on, "Keep running in the tray")
             .on_toggle(move |on, _, cx| {
                 state.update(cx, |s, cx| {
@@ -1088,6 +1091,13 @@ impl Settings {
                         "Appearance",
                         Some("Light or dark, for the whole app."),
                         appearance.into_any_element(),
+                        false,
+                    ),
+                    Self::row(
+                        t,
+                        "Animate text",
+                        Some("Replies, tool output and what you type write themselves in, softly. Off, text shows at once."),
+                        animate_row.into_any_element(),
                         false,
                     ),
                 ],

@@ -119,4 +119,4 @@ Corners from the tokens above; one radius per role. No coloured edge over 1px on
 - Don't put a kicker or eyebrow above a heading.
 - Don't use mono as a technical costume: mono is for code, paths in changes, and data.
 - Don't use colour for what isn't primary, selected or a state.
-- Don't add motion that isn't a state change; transitions take 120, 200 or 280ms; outside the three, only press feedback (100ms), the cooling of a step that lands (900ms) and the opening (900ms: your name 50ms after the lead, a 420ms glide of the dot to its place).
+- Don't add motion that isn't a state change; transitions take 120, 200 or 280ms; outside the three, only press feedback (100ms), the cooling of a step that lands (900ms), the opening (900ms: your name 50ms after the lead, a 420ms glide of the dot to its place) and text writing itself in (`ui/reveal.rs`: each new character from 35% to whole over 180ms, at least 90 characters a second and never more than 300ms behind; your sent message rising 4px over 220ms; Settings > Appearance > Animate text turns it off).

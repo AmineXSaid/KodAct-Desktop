@@ -1161,14 +1161,20 @@ impl Render for ChatView {
                             .filter(|(m, _)| *m == ix)
                             .map(|(_, r)| r.clone()),
                     };
-                    // A message rises into place as it arrives (and as it
+                    // A reply rises into place as it arrives (and as it
                     // scrolls back into view), as the reference's sections do.
-                    super::motion::row_in_full(
-                        message::render(m, &ctx, &t),
-                        SharedString::from(format!("msg-in-{}-{ix}", chat.id)),
-                        0,
-                        &t,
-                    )
+                    let drawn = message::render(m, &ctx, &t);
+                    // Text still writing itself in draws the next frame too;
+                    // once settled, the chat draws none.
+                    if super::reveal::live_where(|k| !super::reveal::panel_key(k)) {
+                        window.request_animation_frame();
+                    }
+                    let id = SharedString::from(format!("msg-in-{}-{ix}", chat.id));
+                    match m {
+                        // Your message rises into place once, as you send it.
+                        Message::User { sent, .. } => super::reveal::sent_rise(drawn, id, *sent, &t),
+                        _ => super::motion::row_in_full(drawn, id, 0, &t),
+                    }
                 }
                 None => {
                     let line = match &step {
