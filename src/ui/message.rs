@@ -1470,7 +1470,7 @@ fn thinking(
                         SharedString::from(format!("think-strike-{key}")),
                     )
                 } else {
-                    icon("icons/lightbulb.svg", t.size.step_icon, t.extra.thought).into_any_element()
+                    icon("icons/bubble-text.svg", t.size.step_icon, t.extra.thought).into_any_element()
                 }),
         )
         .child({

@@ -1,5 +1,5 @@
 //! Everything the app ships inside its binary: the icons (Lucide, ISC
-//! licence, `assets/icons/LICENSE`, plus `tool`, `server-2`, `chat` and the `project-folder` set from Tabler, MIT,
+//! licence, `assets/icons/LICENSE`, plus `tool`, `server-2`, `chat`, `bubble-text` and the `project-folder` set from Tabler, MIT,
 //! `assets/icons/LICENSE-tabler`), the animated icons (useAnimations,
 //! MIT, `assets/anim/LICENSE`), the file icons (Material Icon Theme, MIT,
 //! `assets/file-icons/LICENSE`). No font: Anthropic Sans is read from disk
@@ -127,6 +127,7 @@ icons!(
     "loader-circle",
     "map",
     "tool",
+    "bubble-text",
     "server-2",
     "chat",
     "project-folder",

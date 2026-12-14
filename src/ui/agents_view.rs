@@ -860,7 +860,7 @@ pub fn render(
                         .px(t.space.sm)
                         .hover(move |s| s.bg(notes_hover))
                         .child(super::button::disclosure(notes_open, t.size.chevron, t.colors.text_subtle))
-                        .child(icon("icons/lightbulb.svg", t.size.icon_xs, t.colors.text_subtle))
+                        .child(icon("icons/bubble-text.svg", t.size.icon_xs, t.colors.text_subtle))
                         .child(
                             div()
                                 .flex_1()
