@@ -62,6 +62,41 @@ pub struct Pending {
     pub dirty: usize,
     /// Commits on its branch that its base doesn't have.
     pub ahead: usize,
+    /// Commits origin doesn't have yet; None when the branch was never pushed.
+    pub unpushed: Option<usize>,
+}
+
+impl Pending {
+    /// The Worktree card's line: "3 files changed · 2 commits ahead of main".
+    pub fn summary(&self, base: &str) -> String {
+        let plural = |n: usize| if n == 1 { "" } else { "s" };
+        let mut parts = vec![];
+        if self.dirty > 0 {
+            parts.push(format!("{} file{} not committed", self.dirty, plural(self.dirty)));
+        }
+        if self.ahead > 0 {
+            parts.push(format!("{} commit{} ahead of {base}", self.ahead, plural(self.ahead)));
+        }
+        match self.unpushed {
+            Some(n) if n > 0 => parts.push(format!("{n} not pushed")),
+            Some(_) if self.ahead > 0 => parts.push("pushed".into()),
+            _ => {}
+        }
+        if parts.is_empty() {
+            format!("Up to date with {base}")
+        } else {
+            parts.join(" · ")
+        }
+    }
+}
+
+/// How a pull request was opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PrOpened {
+    /// `gh` made it: its address.
+    Made(String),
+    /// No `gh` (or it failed): GitHub's page to make one, to open in the browser.
+    Compare(String),
 }
 
 /// A few words as a branch-safe slug: lowercase ASCII words joined by `-`.
@@ -284,7 +319,111 @@ pub fn pending(place: &Place, wt: &Worktree) -> Result<Pending, String> {
         .ok()
         .and_then(|o| o.trim().parse().ok())
         .unwrap_or(0);
-    Ok(Pending { dirty, ahead })
+    // Never pushed: no origin branch to count against.
+    let upstream = format!("origin/{}..{}", wt.branch, wt.branch);
+    let unpushed = git(place, &dir, &["rev-list", "--count", &upstream])
+        .ok()
+        .and_then(|o| o.trim().parse().ok());
+    Ok(Pending { dirty, ahead, unpushed })
+}
+
+/// Commit everything the worktree changed with `message`; returns the new
+/// commit's short id. Blocking.
+pub fn commit(place: &Place, wt: &Worktree, message: &str) -> Result<String, String> {
+    let message = message.trim();
+    if message.is_empty() {
+        return Err("Write a commit message first.".into());
+    }
+    let dir = place.dir_of(wt);
+    if count_dirty(&git(place, &dir, &["status", "--porcelain"])?) == 0 {
+        return Err("There is nothing to commit: every change is already committed.".into());
+    }
+    git(place, &dir, &["add", "-A"])?;
+    git(place, &dir, &["commit", "-q", "-m", message])?;
+    git(place, &dir, &["rev-parse", "--short", "HEAD"]).map(|o| o.trim().to_string())
+}
+
+/// Push the worktree's branch to origin, tracking it. Blocking.
+pub fn push(place: &Place, wt: &Worktree) -> Result<(), String> {
+    git(place, &place.dir_of(wt), &["push", "-q", "-u", "origin", &wt.branch]).map(|_| ())
+}
+
+/// `gh`'s arguments to open a pull request from the worktree's branch.
+pub fn pr_args(wt: &Worktree) -> Vec<String> {
+    ["pr", "create", "--head", &wt.branch, "--base", &wt.base, "--fill"]
+        .iter()
+        .map(|a| a.to_string())
+        .collect()
+}
+
+/// GitHub's page to open a pull request from `branch` into `base`, for a
+/// repository whose origin is `origin` (None when it isn't on GitHub).
+pub fn compare_url(origin: &str, base: &str, branch: &str) -> Option<String> {
+    let (owner, name) = crate::git_status::github_repo(origin.trim())?;
+    Some(format!(
+        "https://github.com/{owner}/{name}/compare/{}...{}?expand=1",
+        crate::git_status::url_encode_component(base),
+        crate::git_status::url_encode_component(branch)
+    ))
+}
+
+/// Open a pull request from the worktree's branch: with `gh` here when it
+/// is installed and signed in, else GitHub's page to make one. Push first.
+/// Blocking.
+pub fn open_pr(place: &Place, wt: &Worktree) -> Result<PrOpened, String> {
+    let dir = place.dir_of(wt);
+    if let Place::Local(_) = place {
+        let args = pr_args(wt);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        if let Ok(out) = crate::git_status::run("gh", Path::new(&dir), &args) {
+            if let Some(url) = out.lines().rev().find(|l| l.starts_with("http")) {
+                return Ok(PrOpened::Made(url.trim().to_string()));
+            }
+        }
+    }
+    let origin = git(place, &dir, &["remote", "get-url", "origin"])
+        .map_err(|_| "The repository has no origin to open a pull request on.".to_string())?;
+    compare_url(&origin, &wt.base, &wt.branch)
+        .map(PrOpened::Compare)
+        .ok_or_else(|| "Its origin isn't on GitHub: open the pull request on your forge.".into())
+}
+
+/// Merge the worktree's branch into its base, in the project's own
+/// checkout, with a merge commit. Refused unless that checkout is on the
+/// base and clean, and the worktree has committed everything. On a
+/// conflict the merge is taken back and nothing changes. Blocking.
+pub fn merge_back(place: &Place, wt: &Worktree) -> Result<(), String> {
+    let repo = place.repo();
+    let on = head_branch(place).unwrap_or_default();
+    if on != wt.base {
+        return Err(format!(
+            "The project's checkout is on {on}, not {}. Switch it to {} first.",
+            wt.base, wt.base
+        ));
+    }
+    if count_dirty(&git(place, &repo, &["status", "--porcelain", "--untracked-files=no"])?) > 0 {
+        return Err(format!(
+            "The project's checkout of {} has changes not committed. Commit or stash them first.",
+            wt.base
+        ));
+    }
+    let pending = pending(place, wt)?;
+    if pending.dirty > 0 {
+        return Err("The chat has changes not committed yet. Commit them first.".into());
+    }
+    if pending.ahead == 0 {
+        return Err(format!("Nothing to merge: {} has every commit of {}.", wt.base, wt.branch));
+    }
+    let message = format!("Merge {} into {}", wt.branch, wt.base);
+    if let Err(e) = git(place, &repo, &["merge", "--no-ff", "-q", "-m", &message, &wt.branch]) {
+        let _ = git(place, &repo, &["merge", "--abort"]);
+        let first = e.lines().find(|l| l.contains("CONFLICT")).unwrap_or(e.trim());
+        return Err(format!(
+            "{} conflicts with {}, so nothing was merged. {first}",
+            wt.branch, wt.base
+        ));
+    }
+    Ok(())
 }
 
 /// The worktree's folder is still there.
@@ -358,6 +497,30 @@ mod tests {
     }
 
     #[test]
+    fn the_card_says_what_the_worktree_holds() {
+        let p = |dirty, ahead, unpushed| Pending { dirty, ahead, unpushed };
+        assert_eq!(p(0, 0, None).summary("main"), "Up to date with main");
+        assert_eq!(p(3, 0, None).summary("main"), "3 files not committed");
+        assert_eq!(p(0, 2, None).summary("main"), "2 commits ahead of main");
+        assert_eq!(p(1, 1, Some(1)).summary("dev"), "1 file not committed · 1 commit ahead of dev · 1 not pushed");
+        assert_eq!(p(0, 2, Some(0)).summary("main"), "2 commits ahead of main · pushed");
+    }
+
+    #[test]
+    fn a_pull_request_opens_from_the_branch_into_its_base() {
+        let wt = Worktree { branch: "kodact/fix-1".into(), path: "/w".into(), base: "main".into() };
+        assert_eq!(
+            pr_args(&wt),
+            ["pr", "create", "--head", "kodact/fix-1", "--base", "main", "--fill"]
+        );
+        assert_eq!(
+            compare_url("git@github.com:me/app.git\n", "main", "kodact/fix-1").as_deref(),
+            Some("https://github.com/me/app/compare/main...kodact%2Ffix-1?expand=1")
+        );
+        assert_eq!(compare_url("https://gitlab.com/me/app", "main", "x"), None);
+    }
+
+    #[test]
     fn worktrees_round_trip_through_serde() {
         let w = Worktree {
             branch: "kodact/a-0001".into(),
@@ -409,6 +572,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    /// One worktree root for every test here: they run at once, and the
+    /// variable is the whole process's. Each project gets its own folder in it.
+    fn shared_root() -> PathBuf {
+        std::env::temp_dir().join(format!("kodact-wt-root-{}", std::process::id()))
+    }
+
     /// A real repository: make a worktree, see what it holds, remove it.
     #[test]
     fn makes_and_removes_a_real_worktree() {
@@ -425,7 +594,7 @@ mod tests {
         sh(&["add", "."]).unwrap();
         sh(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "one"]).unwrap();
 
-        std::env::set_var("KODACT_WORKTREES", tmp.join("wt"));
+        std::env::set_var("KODACT_WORKTREES", shared_root());
         let place = Place::Local(repo.clone());
         let wt = create(&place, "Edit a", "seed").unwrap();
         assert_eq!(wt.base, "main");
@@ -443,6 +612,70 @@ mod tests {
         assert!(!wt.path.exists());
         // The branch stays.
         assert!(branches(&place).contains(&wt.branch));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A real repository: commit in a worktree, then merge it back, and the
+    /// refusals that keep the project's checkout safe.
+    #[test]
+    fn commits_and_merges_a_worktree_back() {
+        let tmp = std::env::temp_dir().join(format!("kodact-wt-merge-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let repo = tmp.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        let sh = |dir: &Path, args: &[&str]| crate::git_status::run("git", dir, args);
+        if sh(&repo, &["init", "-q", "-b", "main"]).is_err() {
+            eprintln!("git isn't installed: skipped");
+            return;
+        }
+        sh(&repo, &["config", "user.name", "t"]).unwrap();
+        sh(&repo, &["config", "user.email", "t@t"]).unwrap();
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        sh(&repo, &["add", "."]).unwrap();
+        sh(&repo, &["commit", "-qm", "one"]).unwrap();
+
+        std::env::set_var("KODACT_WORKTREES", shared_root());
+        let place = Place::Local(repo.clone());
+        let wt = create(&place, "Merge me", "seed-merge").unwrap();
+        // Nothing changed yet: nothing to commit, nothing to merge.
+        assert!(commit(&place, &wt, "Empty").is_err());
+        assert!(merge_back(&place, &wt).unwrap_err().contains("Nothing to merge"));
+
+        std::fs::write(wt.path.join("b.txt"), "new\n").unwrap();
+        assert!(merge_back(&place, &wt).unwrap_err().contains("Commit them first"));
+        assert!(commit(&place, &wt, "  ").is_err());
+        let id = commit(&place, &wt, "Add b").unwrap();
+        assert!(!id.is_empty());
+        let p = pending(&place, &wt).unwrap();
+        assert_eq!((p.dirty, p.ahead, p.unpushed), (0, 1, None));
+
+        // The project's checkout must be clean and on the base.
+        std::fs::write(repo.join("a.txt"), "edited\n").unwrap();
+        assert!(merge_back(&place, &wt).unwrap_err().contains("not committed"));
+        sh(&repo, &["checkout", "-q", "--", "a.txt"]).unwrap();
+        sh(&repo, &["checkout", "-q", "-b", "other"]).unwrap();
+        assert!(merge_back(&place, &wt).unwrap_err().contains("Switch it to main"));
+        sh(&repo, &["checkout", "-q", "main"]).unwrap();
+
+        merge_back(&place, &wt).unwrap();
+        assert_eq!(std::fs::read_to_string(repo.join("b.txt")).unwrap(), "new\n");
+        // A merge commit: two parents.
+        let parents = sh(&repo, &["rev-list", "--parents", "-n", "1", "HEAD"]).unwrap();
+        assert_eq!(parents.split_whitespace().count(), 3);
+        assert_eq!(pending(&place, &wt).unwrap().ahead, 0);
+
+        // A conflict is taken back: main stays as it was.
+        std::fs::write(wt.path.join("a.txt"), "from the chat\n").unwrap();
+        commit(&place, &wt, "Chat edits a").unwrap();
+        std::fs::write(repo.join("a.txt"), "from main\n").unwrap();
+        sh(&repo, &["commit", "-qam", "Main edits a"]).unwrap();
+        let before = sh(&repo, &["rev-parse", "HEAD"]).unwrap();
+        assert!(merge_back(&place, &wt).unwrap_err().contains("conflicts"));
+        assert_eq!(sh(&repo, &["rev-parse", "HEAD"]).unwrap(), before);
+        assert_eq!(std::fs::read_to_string(repo.join("a.txt")).unwrap(), "from main\n");
+        assert_eq!(count_dirty(&sh(&repo, &["status", "--porcelain"]).unwrap()), 0);
+
+        remove(&place, &wt, true).unwrap();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

@@ -1034,6 +1034,19 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
                 .child(used_card(t, state, s, c, &did, runs))
                 .into_any_element(),
         ))
+        .children(c.worktree.as_ref().map(|wt| {
+            let pending = s.wt_status.get(&chat);
+            card(
+                t,
+                state,
+                ("icons/git-branch.svg", "Worktree"),
+                pending.map(|p| worktree_gist(p)),
+                folded("Worktree", false),
+                false,
+                None,
+                worktree_card(t, state, wt, pending, s.wt_busy.get(&chat).copied(), chat),
+            )
+        }))
         .child(card(
             t,
             state,
@@ -1051,12 +1064,146 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
                     .fold((0, 0), |(a, d), f| (a + f.adds, d + f.dels));
                 super::message::diff_counts(adds, dels, t).into_any_element()
             }),
-            changed(t, state, &files, in_folder),
+            // A worktree chat finishes its work from the Worktree card.
+            changed(t, state, &files, in_folder && c.worktree.is_none()),
         ));
     div()
         .px(t.space.md)
         .pb(t.space.md)
         .child(cards)
+        .into_any_element()
+}
+
+/// The step a worktree's card puts forward, filled: commit what changed,
+/// then open a pull request; merging back stays a choice, never the default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NextStep {
+    Commit,
+    OpenPr,
+}
+
+fn next_step(p: &crate::worktree::Pending) -> Option<NextStep> {
+    if p.dirty > 0 {
+        Some(NextStep::Commit)
+    } else if p.ahead > 0 && p.unpushed != Some(0) {
+        Some(NextStep::OpenPr)
+    } else {
+        None
+    }
+}
+
+/// The Worktree card folded: what waits, in a few words.
+fn worktree_gist(p: &crate::worktree::Pending) -> String {
+    if p.dirty > 0 {
+        format!("{} to commit", p.dirty)
+    } else if p.ahead > 0 {
+        format!("{} ahead", p.ahead)
+    } else {
+        "up to date".into()
+    }
+}
+
+/// The Worktree card: the branch and its base, what it holds, and the
+/// steps that finish the chat's work (commit, push, pull request, merge).
+fn worktree_card(
+    t: &Theme,
+    state: &Entity<AppState>,
+    wt: &crate::worktree::Worktree,
+    pending: Option<&crate::worktree::Pending>,
+    busy: Option<&'static str>,
+    chat: usize,
+) -> AnyElement {
+    let p = pending.cloned().unwrap_or_default();
+    let next = pending.and_then(next_step);
+    let off = busy.is_some();
+    let button = |id: &'static str, label: &'static str, glyph: &'static str, step: Option<NextStep>| {
+        // The step put forward is filled and carries its icon; the rest stay
+        // plain, so the four fit one line.
+        if step.is_some() && step == next {
+            super::button::Button::primary(id, label).compact().with_icon(glyph)
+        } else {
+            super::button::Button::secondary(id, label).compact()
+        }
+    };
+    let act = |f: fn(&mut AppState, usize, &mut gpui::Context<AppState>)| {
+        let st = state.clone();
+        move |_: &gpui::ClickEvent, _: &mut gpui::Window, cx: &mut gpui::App| {
+            st.update(cx, |s, cx| f(s, chat, cx))
+        }
+    };
+    let line = match (busy, pending) {
+        (Some(doing), _) => doing.to_string(),
+        (None, Some(p)) => p.summary(&wt.base),
+        (None, None) => "Reading what it holds…".into(),
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap(t.space.sm)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(t.space.xs)
+                .min_w_0()
+                .text_size(t.text.caption)
+                .child(icon("icons/git-branch.svg", t.size.icon_xs, t.colors.text_muted))
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .font_family(t.font_mono.clone())
+                        .text_color(t.colors.text)
+                        .child(wt.branch.clone()),
+                )
+                .child(div().flex_none().text_color(t.colors.text_muted).child("into"))
+                .child(
+                    div()
+                        .flex_none()
+                        .font_family(t.font_mono.clone())
+                        .text_color(t.colors.text)
+                        .child(wt.base.clone()),
+                ),
+        )
+        .child(
+            div()
+                .text_size(t.text.body_sm)
+                .text_color(t.colors.text_muted)
+                .font_features(Theme::tabular_nums())
+                .child(line),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(t.space.xs)
+                .child(
+                    button("wt-commit", "Commit…", "icons/git-commit-horizontal.svg", Some(NextStep::Commit))
+                        .disabled(off || p.dirty == 0)
+                        .loading(busy == Some("Committing…"))
+                        .on_click(act(AppState::ask_commit_worktree)),
+                )
+                .child(
+                    button("wt-push", "Push", "icons/arrow-up.svg", None)
+                        .disabled(off || p.ahead == 0 || p.unpushed == Some(0))
+                        .loading(busy == Some("Pushing…"))
+                        .on_click(act(AppState::push_worktree)),
+                )
+                .child(
+                    button("wt-pr", "Open PR", "icons/git-pull-request.svg", Some(NextStep::OpenPr))
+                        .disabled(off || p.ahead == 0)
+                        .loading(busy == Some("Opening a pull request…"))
+                        .on_click(act(AppState::open_worktree_pr)),
+                )
+                .child(
+                    button("wt-merge", "Merge…", "icons/git-merge.svg", None)
+                        .disabled(off || p.ahead == 0 || p.dirty > 0)
+                        .loading(busy == Some("Merging…"))
+                        .on_click(act(AppState::ask_merge_worktree)),
+                ),
+        )
         .into_any_element()
 }
 
@@ -1218,6 +1365,25 @@ pub fn context_readout(s: &AppState, chat: usize) -> Option<(f32, String)> {
         u.used() as f32 / u.window.max(1) as f32,
         crate::context::percent(u.used(), u.window),
     ))
+}
+
+#[cfg(test)]
+mod worktree_card_tests {
+    use super::*;
+    use crate::worktree::Pending;
+
+    #[test]
+    fn the_card_puts_forward_commit_then_the_pull_request() {
+        let p = |dirty, ahead, unpushed| Pending { dirty, ahead, unpushed };
+        assert_eq!(next_step(&p(2, 1, None)), Some(NextStep::Commit));
+        assert_eq!(next_step(&p(0, 1, None)), Some(NextStep::OpenPr));
+        assert_eq!(next_step(&p(0, 1, Some(1))), Some(NextStep::OpenPr));
+        assert_eq!(next_step(&p(0, 1, Some(0))), None);
+        assert_eq!(next_step(&p(0, 0, None)), None);
+        assert_eq!(worktree_gist(&p(3, 0, None)), "3 to commit");
+        assert_eq!(worktree_gist(&p(0, 2, None)), "2 ahead");
+        assert_eq!(worktree_gist(&p(0, 0, None)), "up to date");
+    }
 }
 
 #[cfg(test)]

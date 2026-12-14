@@ -51,6 +51,11 @@ pub struct Composer {
     input: Entity<EditorState>,
     /// The Markdown and mentions styled in the box (`compose_style`).
     styling: TextDecorationCollection,
+    /// What the box means: its text as shown, and the styles its Markdown
+    /// turned into as you typed (`rich_draft.rs`).
+    draft: super::rich_draft::RichDraft,
+    /// The ink the styling was made in: a new theme styles it again.
+    styled_in: Option<gpui::Hsla>,
     /// The tallest the box grows, in lines.
     max_rows: usize,
     /// The model window's search box, and its row under the keyboard.
@@ -225,6 +230,19 @@ impl Composer {
                     InputEvent::PressEnter { shift: false, .. } => this.submit(window, cx),
                     InputEvent::Change => {
                         this.ac_selected = 0;
+                        // Markdown turns into what it means as you type:
+                        // `* ` and space is a bullet at once.
+                        let (now, caret) = {
+                            let i = this.input.read(cx);
+                            (i.value().to_string(), i.cursor())
+                        };
+                        if let Some(r) = this.draft.edit(&now, caret) {
+                            this.input.update(cx, |i, cx| {
+                                i.set_value(r.text.clone(), window, cx);
+                                let at = gpui::component::RopeExt::offset_to_position(i.text(), r.caret);
+                                i.set_cursor_position(at, window, cx);
+                            });
+                        }
                         this.restyle(cx);
                         if super::autocomplete::trigger(&this.text(cx)).is_some() {
                             this.state.update(cx, |s, cx| s.ensure_completions(cx));
@@ -254,6 +272,8 @@ impl Composer {
             dismissed_at: None,
             add_open: false,
             styling,
+            draft: Default::default(),
+            styled_in: None,
             max_rows,
             menu_focus: cx.focus_handle(),
             ac_selected: 0,
@@ -283,8 +303,29 @@ impl Composer {
         cx.notify();
     }
 
-    /// Put text in the box (a suggestion chip) and focus it.
+    /// Empty the box.
+    fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.draft = Default::default();
+        self.input.update(cx, |i, cx| i.set_value("", window, cx));
+        self.restyle(cx);
+    }
+
+    /// Put text you see in the box (an autocompletion), keeping the styles
+    /// of what stays, and focus it.
+    fn fill_shown(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.draft.edit(text, usize::MAX);
+        self.put(text, window, cx);
+    }
+
+    /// Put Markdown in the box (a suggestion chip, a message to edit),
+    /// turned into what it means, and focus it.
     pub fn fill(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.draft = super::rich_draft::RichDraft::from_markdown(text);
+        let shown = self.draft.shown.clone();
+        self.put(&shown, window, cx);
+    }
+
+    fn put(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.input.update(cx, |i, cx| {
             i.set_value(text.to_string(), window, cx);
             // The caret goes to the end, where you go on typing.
@@ -303,11 +344,13 @@ impl Composer {
         let text = self.input.read(cx).value().to_string();
         let marks = super::autocomplete::marks(&text, self.state.read(cx), false);
         let t = cx.theme().clone();
-        let decorations = super::compose_style::styles(&text, &marks, &t)
+        let rich = if self.draft.shown == text { self.draft.spans.clone() } else { vec![] };
+        let decorations = super::compose_style::styles_rich(&text, &marks, &rich, &t)
             .into_iter()
             .map(|(r, style)| TextDecoration::new(r, style))
             .collect();
         self.styling.set(decorations, cx);
+        self.styled_in = Some(t.colors.text);
     }
 
     /// What the "+" menu needs from the composer: closing it, and a press
@@ -336,11 +379,21 @@ impl Composer {
         self.input.read(cx).value().to_string()
     }
 
+    /// What the box sends: its Markdown, the marks it turned into styles
+    /// written back.
+    fn message(&mut self, cx: &gpui::App) -> String {
+        let now = self.text(cx);
+        if now != self.draft.shown {
+            self.draft.edit(&now, usize::MAX);
+        }
+        self.draft.markdown()
+    }
+
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.ac_took_enter) {
             return;
         }
-        let text = self.text(cx);
+        let text = self.message(cx);
         // UI, settings and out-of-band engine slash commands (`/plugins`,
         // `/status`, `/reload-plugins`, `/btw …`, `/routine …`) run immediately
         // without creating a user message bubble or waiting in the turn queue.
@@ -349,7 +402,7 @@ impl Composer {
                 .state
                 .update(cx, |s, cx| s.try_slash_action(&text, Some(window), cx));
             if handled {
-                self.input.update(cx, |i, cx| i.set_value("", window, cx));
+                self.clear(window, cx);
                 return;
             }
         }
@@ -361,7 +414,7 @@ impl Composer {
         {
             self.state
                 .update(cx, |s, cx| s.answer_in_words(text.trim().to_string(), cx));
-            self.input.update(cx, |i, cx| i.set_value("", window, cx));
+            self.clear(window, cx);
             return;
         }
         // While a reply runs, a message is queued for KodAct's next step
@@ -371,7 +424,7 @@ impl Composer {
             if !text.trim().is_empty() || !self.state.read(cx).attachments.is_empty() {
                 self.state
                     .update(cx, |s, cx| s.queue_message(text.trim().to_string(), cx));
-                self.input.update(cx, |i, cx| i.set_value("", window, cx));
+                self.clear(window, cx);
             }
             return;
         }
@@ -379,7 +432,7 @@ impl Composer {
             return;
         }
         self.state.update(cx, |s, cx| s.send(text, cx));
-        self.input.update(cx, |i, cx| i.set_value("", window, cx));
+        self.clear(window, cx);
     }
 
     /// A question waits and the box is empty: its number picks an option
@@ -438,18 +491,18 @@ impl Composer {
         let text = self.text(cx);
         let before = text[..trig.start].to_string();
         match rows.swap_remove(i).pick {
-            super::autocomplete::Pick::Text(t) => self.fill(&format!("{before}{t}"), window, cx),
+            super::autocomplete::Pick::Text(t) => self.fill_shown(&format!("{before}{t}"), window, cx),
             super::autocomplete::Pick::SlashAction(run) => {
-                self.fill(&before, window, cx);
+                self.fill_shown(&before, window, cx);
                 self.state
                     .update(cx, |s, cx| _ = s.try_slash_action(&run, Some(window), cx));
             }
             super::autocomplete::Pick::Action(a) => {
-                self.fill(&before, window, cx);
+                self.fill_shown(&before, window, cx);
                 window.dispatch_action(a, cx);
             }
             super::autocomplete::Pick::Mode(m) => {
-                self.fill(&before, window, cx);
+                self.fill_shown(&before, window, cx);
                 self.state.update(cx, |s, cx| s.set_mode(m, cx));
             }
         }
@@ -641,6 +694,10 @@ impl Composer {
 
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Light or dark changed: the styling's inks follow.
+        if self.styled_in.is_some_and(|ink| ink != cx.theme().colors.text) {
+            self.restyle(cx);
+        }
         // The box grows with what you write, up to `max_rows` lines, then
         // scrolls. An editor takes the height it is given, so count the
         // lines as the text wraps at the box's width.
@@ -650,24 +707,28 @@ impl Render for Composer {
             let width = input.input_bounds().size.width;
             let text = input.value();
             let rows = if width > px(40.) && !text.is_empty() {
-                let run = gpui::TextRun {
-                    len: text.len(),
-                    font: gpui::font(t.font_sans.clone()),
-                    color: t.colors.text,
-                    background_color: None,
-                    underline: None,
-                    strikethrough: None,
-                };
-                window
-                    .text_system()
-                    .shape_text(text.clone(), t.text.body, &[run], Some(width), None)
-                    .map(|lines| {
-                        lines
-                            .iter()
-                            .map(|l| l.wrap_boundaries().len() + 1)
-                            .sum::<usize>()
+                // Each line on its own, so a line break (even the last,
+                // with nothing after it yet) is a row.
+                text.split('\n')
+                    .map(|line| {
+                        if line.is_empty() {
+                            return 1;
+                        }
+                        let run = gpui::TextRun {
+                            len: line.len(),
+                            font: gpui::font(t.font_sans.clone()),
+                            color: t.colors.text,
+                            background_color: None,
+                            underline: None,
+                            strikethrough: None,
+                        };
+                        window
+                            .text_system()
+                            .shape_text(line.to_string().into(), t.text.body, &[run], Some(width), None)
+                            .map(|lines| lines.iter().map(|l| l.wrap_boundaries().len() + 1).sum::<usize>())
+                            .unwrap_or(1)
                     })
-                    .unwrap_or(1)
+                    .sum::<usize>()
             } else {
                 text.split('\n').count()
             };

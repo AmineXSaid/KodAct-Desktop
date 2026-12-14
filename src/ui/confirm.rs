@@ -67,6 +67,11 @@ impl ConfirmWindow {
                 s.remove_worktree(chat, force, cx);
                 cx.notify();
             }),
+            Some(Confirm::MergeWorktree { chat, .. }) => self.state.update(cx, |s, cx| {
+                s.confirm = None;
+                s.merge_worktree(chat, cx);
+                cx.notify();
+            }),
             None => {}
         }
         window.dispatch_action(Box::new(super::FocusComposer), cx);
@@ -91,7 +96,9 @@ impl Render for ConfirmWindow {
         };
         let home = crate::rules::home_dir();
         let worktree_body = match &asked {
-            Confirm::RemoveWorktree { body, .. } => body.clone(),
+            Confirm::RemoveWorktree { body, .. } | Confirm::MergeWorktree { body, .. } => {
+                body.clone()
+            }
             _ => String::new(),
         };
         let (title, subject, body, files, action): (
@@ -175,6 +182,23 @@ impl Render for ConfirmWindow {
                     if *force { "Remove anyway" } else { "Remove worktree" },
                 )
             }
+            Confirm::MergeWorktree { chat, .. } => {
+                let base = s
+                    .chat_worktree(*chat)
+                    .map(|w| w.base.clone())
+                    .unwrap_or_default();
+                let branch = s
+                    .chat_worktree(*chat)
+                    .map(|w| w.branch.clone())
+                    .unwrap_or_default();
+                (
+                    if base.is_empty() { "Merge this chat's work?" } else { "Merge into the base branch?" },
+                    branch.into(),
+                    worktree_body.into(),
+                    vec![],
+                    "Merge",
+                )
+            }
             Confirm::Bypass => (
                 "Allow Bypass permissions?",
                 "KodAct runs every tool without asking you first".into(),
@@ -186,6 +210,7 @@ impl Render for ConfirmWindow {
         let action_icon = match asked {
             Confirm::Bypass => "icons/triangle-alert.svg",
             Confirm::RestartToUpdate => "icons/refresh-cw.svg",
+            Confirm::MergeWorktree { .. } => "icons/git-merge.svg",
             _ => "icons/trash.svg",
         };
         let mut list = div()
@@ -280,8 +305,8 @@ impl Render for ConfirmWindow {
                                     this.cancel(window, cx)
                                 }))
                                 .into_any_element(),
-                            // Restarting stops work but loses nothing: not red.
-                            if asked == Confirm::RestartToUpdate {
+                            // Restarting and merging lose nothing: not red.
+                            if matches!(asked, Confirm::RestartToUpdate | Confirm::MergeWorktree { .. }) {
                                 super::button::Button::primary("confirm-delete", action)
                             } else {
                                 super::button::Button::danger("confirm-delete", action)
@@ -294,7 +319,11 @@ impl Render for ConfirmWindow {
                         ],
                     ),
                     "confirm",
-                    t.extra.danger,
+                    if matches!(asked, Confirm::MergeWorktree { .. }) {
+                        t.colors.primary
+                    } else {
+                        t.extra.danger
+                    },
                     leaving,
                     &t,
                 )),
