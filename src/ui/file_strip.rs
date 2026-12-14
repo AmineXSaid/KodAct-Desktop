@@ -464,9 +464,10 @@ pub fn render(
     // A workbook: no strip of its sheets (miniatures of a grid say little),
     // a compact card on the violet wash, its mark white on a violet tile.
     let workbook = file.office() == Some(crate::office::Kind::Xlsx);
-    // Markdown, text and the other files with no page preview sit on the
-    // same violet wash as a workbook's card, so a reply's files read alike.
-    let washed = workbook || (file.office().is_none() && !file.is_image());
+    // Every file but a picture sits on the violet wash a workbook's card
+    // has (PDF, PowerPoint, Word, Markdown, text), so a reply's files read
+    // alike; a picture keeps the plain card, as it is its own preview.
+    let washed = !file.is_image();
     let (fg, bg) = if workbook {
         (t.extra.file_mark_fg, t.extra.file_mark_bg)
     } else {
