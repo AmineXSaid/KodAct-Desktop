@@ -21,6 +21,9 @@ pub struct Changed {
     pub dels: usize,
     /// Its first edit, by block.
     pub block: usize,
+    /// A document a command made (a script writing the deck): no diff to
+    /// count, so the row names its kind and opens the document.
+    pub made: Option<crate::state::FileRef>,
 }
 
 impl Changed {
@@ -89,9 +92,24 @@ pub fn changed(blocks: &[Block]) -> Vec<Changed> {
                 adds,
                 dels,
                 block: b,
+                made: None,
             }),
         }
     }
+    // The documents the reply shows that no Write or Edit made: a command
+    // wrote them, and they are what the turn changed as much as its scripts.
+    for (b, block) in blocks.iter().enumerate() {
+        let Block::File(f) = block else { continue };
+        let path = f.path.as_ref().map_or(f.name.to_string(), |p| p.to_string());
+        let same = |o: &Changed| {
+            let (a, b) = (o.path.replace('\\', "/"), path.replace('\\', "/"));
+            a == b || a.ends_with(&format!("/{b}")) || b.ends_with(&format!("/{a}"))
+        };
+        if !out.iter().any(same) {
+            out.push(Changed { path, adds: 0, dels: 0, block: b, made: Some(f.clone()) });
+        }
+    }
+    out.sort_by_key(|f| f.block);
     out
 }
 
@@ -110,20 +128,13 @@ fn counts(adds: usize, dels: usize, t: &Theme) -> gpui::Div {
         .when(dels > 0, |d| d.child(div().text_color(t.extra.danger).child(format!("−{dels}"))))
 }
 
-/// Unified monochrome 16px Lucide icon for changed files lists.
-pub fn badge(_path: &str, name: &str, t: &Theme) -> AnyElement {
-    let icon_path = match name.rsplit('.').next().unwrap_or("").to_lowercase().as_str() {
-        "sh" | "bash" | "zsh" | "fish" | "ps1" | "bat" | "cmd" => "icons/file-terminal.svg",
-        "md" | "mdx" | "txt" | "rst" | "adoc" | "toml" | "yaml" | "yml" | "json" | "ini"
-        | "cfg" | "conf" | "env" | "lock" => "icons/file-text.svg",
-        "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "go" | "c" | "h" | "cpp" | "hpp"
-        | "cc" | "java" | "kt" | "swift" | "rb" | "php" | "cs" | "html" | "css" | "scss"
-        | "sql" | "xml" | "nsi" | "lua" | "zig" => "icons/file-code.svg",
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "ico" => "icons/file-image.svg",
-        "csv" | "xlsx" | "xls" => "icons/file-spreadsheet.svg",
-        _ => "icons/file.svg",
-    };
-    super::icon(icon_path, t.size.icon, t.colors.text_muted).into_any_element()
+/// A changed file's icon: its own full-colour one, as the reply's file
+/// chips and the side panel's header show it.
+pub fn badge(path: &str, name: &str, t: &Theme) -> AnyElement {
+    gpui::img(super::file_icon::asset(name, false, path))
+        .flex_none()
+        .size(t.size.icon)
+        .into_any_element()
 }
 
 /// The card for a reply's `files`; `open` shows every row.
@@ -178,9 +189,22 @@ pub fn render(files: &[Changed], open: bool, cx: &ItemContext, t: &Theme) -> Any
                         )
                     }),
             )
-            .child(counts(f.adds, f.dels, t))
-            .on_click(move |_, _, cx| {
-                st.update(cx, |s, cx| s.open_change(chat, msg, &path, None, cx))
+            .map(|d| match &f.made {
+                // A document: its kind where a code file has its +/−.
+                Some(file) => {
+                    let file = file.clone();
+                    d.child(
+                        div()
+                            .flex_none()
+                            .text_size(t.text.caption)
+                            .text_color(t.colors.text_muted)
+                            .child(file.label()),
+                    )
+                    .on_click(move |_, _, cx| st.update(cx, |s, cx| s.open_doc(file.clone(), cx)))
+                }
+                None => d.child(counts(f.adds, f.dels, t)).on_click(move |_, _, cx| {
+                    st.update(cx, |s, cx| s.open_change(chat, msg, &path, None, cx))
+                }),
             })
     });
     let (adds, dels) = files
@@ -290,12 +314,35 @@ mod tests {
     }
 
     #[test]
+    fn documents_a_command_made_count_as_changed() {
+        let doc = |path: &str| {
+            Block::File(crate::state::FileRef {
+                name: path.rsplit('/').next().unwrap().to_string().into(),
+                path: Some(path.to_string().into()),
+                content: "".into(),
+                bytes: None,
+            })
+        };
+        let blocks = vec![
+            edit("/p/build_deck.py", 400, 0, ToolStatus::Done),
+            doc("/p/deck.pptx"),
+            edit("/p/notes.md", 3, 0, ToolStatus::Done),
+            // A card for a file a Write made is that file's row already.
+            doc("/p/notes.md"),
+        ];
+        let c = changed(&blocks);
+        let names: Vec<_> = c.iter().map(|f| (f.name(), f.made.is_some())).collect();
+        assert_eq!(names, [("build_deck.py", false), ("deck.pptx", true), ("notes.md", false)]);
+    }
+
+    #[test]
     fn the_folder_is_the_parent() {
         let f = |p: &str| Changed {
             path: p.into(),
             adds: 0,
             dels: 0,
             block: 0,
+            made: None,
         };
         assert_eq!(f("installer/README.md").folder(), Some("installer"));
         assert_eq!(f("README.md").folder(), None);

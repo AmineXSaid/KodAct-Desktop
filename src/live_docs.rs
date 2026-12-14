@@ -85,6 +85,9 @@ struct Entry {
     shown: Option<Stamp>,
     /// What the last poll saw, waiting to hold still.
     seen: Option<Stamp>,
+    /// How it was when the watch began: a file a command only reads (the
+    /// workbook a deck is built from) stays like this and is never shown.
+    start: Option<Stamp>,
 }
 
 /// The files one chat is making.
@@ -94,12 +97,21 @@ pub struct Watch {
 }
 
 impl Watch {
-    /// Watch `path`; true when it is new to the watch.
-    pub fn add(&mut self, path: PathBuf) -> bool {
+    /// Watch `path`, which looks like `start` now (None: not there yet);
+    /// true when it is new to the watch. Only a change from `start` shows:
+    /// naming a file in a command doesn't mean writing it.
+    pub fn add(&mut self, path: PathBuf, start: Option<Stamp>) -> bool {
         if !is_watched(&path.to_string_lossy()) || self.files.contains_key(&path) {
             return false;
         }
-        self.files.insert(path, Entry::default());
+        self.files.insert(
+            path,
+            Entry {
+                shown: start,
+                seen: start,
+                start,
+            },
+        );
         true
     }
 
@@ -116,8 +128,13 @@ impl Watch {
         self.files.is_empty()
     }
 
-    pub fn paths(&self) -> impl Iterator<Item = &PathBuf> {
-        self.files.keys()
+    /// The files being made or changed: new since the watch began, or no
+    /// longer as they were. A file only read is not among them.
+    pub fn changing(&self) -> impl Iterator<Item = &PathBuf> {
+        self.files
+            .iter()
+            .filter(|(_, e)| e.start.is_none() || e.seen != e.start)
+            .map(|(p, _)| p)
     }
 
     /// One poll, with `stamp_of` reading each file: the files whose new
@@ -287,8 +304,8 @@ mod tests {
         let disk = RefCell::new(None);
         let read = |_: &Path| *disk.borrow();
         let mut w = Watch::default();
-        assert!(w.add(PathBuf::from("deck.pptx")));
-        assert!(!w.add(PathBuf::from("deck.pptx")), "watched once");
+        assert!(w.add(PathBuf::from("deck.pptx"), None));
+        assert!(!w.add(PathBuf::from("deck.pptx"), None), "watched once");
         assert!(w.poll(read).is_empty(), "not made yet");
         *disk.borrow_mut() = stamp(10, 1);
         assert!(w.poll(read).is_empty(), "just appeared: wait one poll");
@@ -304,9 +321,28 @@ mod tests {
     #[test]
     fn a_version_shown_another_way_is_not_shown_again() {
         let mut w = Watch::default();
-        w.add(PathBuf::from("deck.pptx"));
+        w.add(PathBuf::from("deck.pptx"), None);
         w.shown(Path::new("deck.pptx"), stamp(10, 1));
         assert!(w.poll(|_| stamp(10, 1)).is_empty());
+    }
+
+    #[test]
+    fn a_file_a_command_only_reads_is_not_shown_or_writing() {
+        let disk = RefCell::new(stamp(25, 1));
+        let read = |_: &Path| *disk.borrow();
+        let mut w = Watch::default();
+        // `python build_deck.py campaign.xlsx deck.pptx`: both are named.
+        w.add(PathBuf::from("campaign.xlsx"), stamp(25, 1));
+        w.add(PathBuf::from("deck.pptx"), None);
+        for _ in 0..3 {
+            assert!(w.poll(read).iter().all(|p| p != Path::new("campaign.xlsx")));
+        }
+        let writing: Vec<_> = w.changing().collect();
+        assert_eq!(writing, [&PathBuf::from("deck.pptx")], "the input is not being written");
+        // Rewritten after all: then it shows.
+        *disk.borrow_mut() = stamp(30, 2);
+        w.poll(read);
+        assert!(w.poll(read).contains(&PathBuf::from("campaign.xlsx")));
     }
 
     #[test]

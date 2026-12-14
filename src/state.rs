@@ -16227,7 +16227,8 @@ impl AppState {
         let mut added = false;
         for p in crate::live_docs::named(&named) {
             let full = std::path::PathBuf::from(self.chat_path(chat, &p));
-            added |= self.live.entry(chat).or_default().add(full);
+            let start = crate::live_docs::Stamp::of(&full);
+            added |= self.live.entry(chat).or_default().add(full, start);
         }
         if added {
             self.ensure_live_loop(cx);
@@ -16290,7 +16291,7 @@ impl AppState {
         }
         self.live
             .get(&chat)
-            .map(|w| w.paths().map(|p| p.display().to_string()).collect())
+            .map(|w| w.changing().map(|p| p.display().to_string()).collect())
             .unwrap_or_default()
     }
 

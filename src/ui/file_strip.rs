@@ -498,7 +498,16 @@ pub fn render(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icon(mark, t.size.icon_lg, fg)),
+                // A workbook keeps its white mark on violet; the rest show
+                // the file's own full-colour icon, as its chip in the reply
+                // and the panel's header do.
+                .child(if workbook {
+                    icon(mark, t.size.icon_lg, fg).into_any_element()
+                } else {
+                    gpui::img(super::file_icon::asset(&file.name, false, &file.name))
+                        .size(t.size.icon_lg)
+                        .into_any_element()
+                }),
         )
         .child(
             div()
