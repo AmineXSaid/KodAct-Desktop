@@ -28,83 +28,81 @@ pub fn waiting(s: &AppState) -> Option<(usize, usize, usize, usize, Vec<Question
     Some((chat, msg, block, step, qs))
 }
 
-/// The keys' line under the options: what each key does now.
-pub fn hint(options: usize, multi: bool) -> String {
-    let keys = match options {
-        0 => String::new(),
-        1 => "1 to choose".to_string(),
-        n if n <= 9 => format!("1–{n} to choose"),
-        _ => "1–9 to choose".to_string(),
-    };
-    let rest = if multi { "Submit when done" } else { "type below for your own answer" };
-    [keys.as_str(), rest, "Esc to skip"]
-        .iter()
-        .filter(|p| !p.is_empty())
-        .copied()
-        .collect::<Vec<_>>()
-        .join(" · ")
+/// The keys the tray names, as (key, what it does): the option numbers,
+/// then Esc. Your own answer is typed in the box below.
+pub fn hint(options: usize, multi: bool) -> Vec<(String, &'static str)> {
+    let mut out = vec![];
+    match options {
+        0 => {}
+        1 => out.push(("1".to_string(), if multi { "to pick" } else { "to choose" })),
+        n => out.push((
+            format!("1–{}", n.min(9)),
+            if multi { "to pick" } else { "to choose" },
+        )),
+    }
+    out.push(("Esc".to_string(), "to skip"));
+    out
 }
 
-/// The panel at the top of the composer, while a question waits.
+/// The panel at the top of the composer, while a question waits: the
+/// same header and tray as a permission card (`ask_card.rs`), the question
+/// as its loudest line, and an outlined row for each option.
 pub fn render(t: &Theme, state: &Entity<AppState>, cx: &gpui::App) -> Option<AnyElement> {
     let (chat, msg, b, step, qs) = waiting(state.read(cx))?;
     let q = qs.get(step)?.clone();
     let hover = t.colors.hover;
     let id = |name: &str| SharedString::from(format!("ask-{name}-{chat}-{msg}-{b}"));
 
-    // Several questions: a step each, named by its header, ticked once answered.
+    // Several questions: a tab each, named by its header, ticked once
+    // answered; the header line says which one this is.
     let steps = (qs.len() > 1).then(|| {
-        div()
-            .flex()
-            .items_center()
-            .gap(t.space.sm)
-            .child(div().flex().flex_wrap().gap(t.space.xs).children(qs.iter().enumerate().map(
-                |(i, question)| {
-                    let st = state.clone();
-                    let name = if question.header.is_empty() {
-                        format!("Question {}", i + 1)
-                    } else {
-                        question.header.clone()
-                    };
-                    let chip = div()
-                        .id(SharedString::from(format!("ask-step-{chat}-{msg}-{b}-{i}")))
-                        .flex()
-                        .items_center()
-                        .gap(t.space.xs)
-                        .h(px(22.))
-                        .px(t.space.sm)
-                        .rounded(t.radius.button)
-                        .text_size(t.text.caption)
-                        .cursor_pointer()
-                        .child(if question.answered() && i != step {
-                            icon("icons/check.svg", t.size.icon_xs, t.extra.success).into_any_element()
-                        } else {
-                            div().child(format!("{}", i + 1)).into_any_element()
-                        })
-                        .child(name)
-                        .on_click(move |_, _, app| {
-                            st.update(app, |s, cx| s.question_tab(chat, msg, b, i, cx))
-                        });
-                    if i == step {
-                        theme::selected(t, chip.text_color(t.colors.text_strong)).into_any_element()
-                    } else {
-                        chip.text_color(t.colors.text_muted)
-                            .hover(move |s| s.bg(hover))
-                            .into_any_element()
-                    }
-                },
-            )))
-            .child(div().flex_1())
-            .child(
-                div()
-                    .flex_none()
+        div().flex().flex_wrap().gap(t.space.xs).px(t.space.lg).children(qs.iter().enumerate().map(
+            |(i, question)| {
+                let st = state.clone();
+                let name = if question.header.is_empty() {
+                    format!("Question {}", i + 1)
+                } else {
+                    question.header.clone()
+                };
+                let chip = div()
+                    .id(SharedString::from(format!("ask-step-{chat}-{msg}-{b}-{i}")))
+                    .role(gpui::accesskit::Role::Tab)
+                    .aria_label(SharedString::from(name.clone()))
+                    .flex()
+                    .items_center()
+                    .gap(t.space.xs)
+                    .h(px(24.))
+                    .px(t.space.sm)
+                    .rounded(t.radius.button)
                     .text_size(t.text.caption)
-                    .text_color(t.colors.text_muted)
-                    .child(format!("Question {} of {}", step + 1, qs.len())),
-            )
+                    .cursor_pointer()
+                    .child(if question.answered() && i != step {
+                        icon("icons/check.svg", t.size.icon_xs, t.extra.success).into_any_element()
+                    } else {
+                        div()
+                            .font_features(Theme::tabular_nums())
+                            .child(format!("{}", i + 1))
+                            .into_any_element()
+                    })
+                    .child(name)
+                    .on_click(move |_, _, app| {
+                        st.update(app, |s, cx| s.question_tab(chat, msg, b, i, cx))
+                    });
+                if i == step {
+                    theme::selected(t, chip.text_color(t.colors.text_strong)).into_any_element()
+                } else {
+                    chip.text_color(t.colors.text_muted)
+                        .hover(move |s| s.bg(hover))
+                        .into_any_element()
+                }
+            },
+        ))
     });
 
-    // The options: a row each, its number key first.
+    // The options: an outlined row each, its number key first, a check
+    // once picked; the row lights on hover, so it reads as a button.
+    let edge = t.colors.border;
+    let strong = t.extra.border_strong;
     let rows = q.options.iter().enumerate().map(|(o, opt)| {
         let picked = q.picked.contains(&o);
         let (label, rec) = recommended(&opt.label);
@@ -117,19 +115,21 @@ pub fn render(t: &Theme, state: &Entity<AppState>, cx: &gpui::App) -> Option<Any
             .justify_center()
             .rounded(t.radius.small)
             .border_1()
-            .border_color(if picked { t.extra.border_strong } else { t.colors.border })
+            .border_color(if picked { strong } else { edge })
             .bg(t.colors.surface)
             .font_family(t.font_mono.clone())
             .text_size(t.text.caption)
             .text_color(if picked { t.colors.text_strong } else { t.colors.text_muted })
             .child(if o < 9 { format!("{}", o + 1) } else { String::new() });
-        let mark = q.multi.then(|| {
-            icon(
+        let mark = if q.multi {
+            Some(icon(
                 if picked { "icons/square-check.svg" } else { "icons/square.svg" },
                 t.size.icon_sm,
                 if picked { t.colors.text_strong } else { t.colors.text_subtle },
-            )
-        });
+            ))
+        } else {
+            picked.then(|| icon("icons/check.svg", t.size.icon_sm, t.colors.text_strong))
+        };
         let row = div()
             .id(SharedString::from(format!("ask-opt-{chat}-{msg}-{b}-{step}-{o}")))
             .role(if q.multi {
@@ -142,9 +142,11 @@ pub fn render(t: &Theme, state: &Entity<AppState>, cx: &gpui::App) -> Option<Any
             .items_center()
             .gap(t.space.md)
             .min_h(px(44.))
-            .px(t.space.sm)
-            .py(t.space.xs)
+            .px(t.space.md)
+            .py(t.space.sm)
             .rounded(t.radius.button)
+            .border_1()
+            .border_color(if picked { strong } else { edge })
             .cursor_pointer()
             .child(key)
             .child(
@@ -181,39 +183,44 @@ pub fn render(t: &Theme, state: &Entity<AppState>, cx: &gpui::App) -> Option<Any
         if picked {
             theme::selected(t, row).into_any_element()
         } else {
-            row.hover(move |s| s.bg(hover)).into_any_element()
+            row.hover(move |s| s.bg(hover).border_color(strong)).into_any_element()
         }
     });
 
-    let (skip, submit) = (state.clone(), state.clone());
-    let quiet = t.colors.text;
+    // The tray: the keys as keycaps on the left; Back, Skip and (several
+    // allowed) Next or Submit on the right.
+    let (skip, submit, back) = (state.clone(), state.clone(), state.clone());
     let next_open = qs.iter().enumerate().position(|(i, x)| i != step && !x.answered());
-    let footer = div()
+    let keys = div()
+        .flex_1()
+        .min_w_0()
         .flex()
+        .flex_wrap()
         .items_center()
-        .gap(t.space.sm)
-        .px(t.space.sm)
+        .gap_x(t.space.md)
+        .gap_y(t.space.xs)
+        .text_size(t.text.caption)
+        .text_color(t.colors.text_muted)
+        .children(hint(q.options.len(), q.multi).into_iter().map(|(k, what)| {
+            div().flex().items_center().gap(t.space.xs).child(super::kbd(t, k)).child(what)
+        }))
+        .when(!q.multi, |d| d.child("or type your own answer below"));
+    let footer = super::ask_card::tray(t)
+        .items_center()
+        .child(keys)
+        .when(step > 0, |d| {
+            d.child(
+                Button::ghost(id("back"), "Back")
+                    .compact()
+                    .on_click(move |_, _, app| {
+                        back.update(app, |s, cx| s.question_tab(chat, msg, b, step - 1, cx))
+                    }),
+            )
+        })
         .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_size(t.text.caption)
-                .text_color(t.colors.text_muted)
-                .child(hint(q.options.len(), q.multi)),
-        )
-        .child(
-            div()
-                .id(id("skip"))
-                .role(gpui::accesskit::Role::Button)
-                .aria_label(SharedString::from("Skip: KodAct goes on with its own assumptions"))
-                .px(t.space.sm)
-                .py(px(3.))
-                .rounded(t.radius.button)
-                .text_size(t.text.body_sm)
-                .text_color(t.colors.text_muted)
-                .cursor_pointer()
-                .hover(move |s| s.text_color(quiet).bg(hover))
-                .child("Skip")
+            Button::ghost(id("skip"), "Skip")
+                .compact()
+                .describe("Skip: KodAct goes on with its own assumptions")
                 .on_click(move |_, _, app| {
                     skip.update(app, |s, cx| s.answer(chat, msg, b, Verdict::Denied, cx))
                 }),
@@ -223,6 +230,7 @@ pub fn render(t: &Theme, state: &Entity<AppState>, cx: &gpui::App) -> Option<Any
             let label = if next_open.is_some() { "Next" } else { "Submit" };
             d.child(
                 Button::accent(id("submit"), label)
+                    .compact()
                     .disabled(q.picked.is_empty())
                     .on_click(move |_, _, app| {
                         submit.update(app, |s, cx| match next_open {
@@ -233,27 +241,47 @@ pub fn render(t: &Theme, state: &Entity<AppState>, cx: &gpui::App) -> Option<Any
             )
         });
 
+    // The same header as a permission card: where you are, how long it
+    // has waited.
+    let since = state.read(cx).chats.iter().find(|c| c.id == chat).and_then(|c| match c.messages.get(msg) {
+        Some(crate::state::Message::Assistant { blocks }) => match blocks.get(b) {
+            Some(crate::state::Block::Permission { info, .. }) => info.at,
+            _ => None,
+        },
+        _ => None,
+    });
+    let verb = if qs.len() > 1 {
+        format!("KodAct asks · question {} of {}", step + 1, qs.len())
+    } else {
+        "KodAct asks you".to_string()
+    };
+    let header = super::ask_card::header(
+        t,
+        icon("icons/hand.svg", t.size.icon_sm, t.extra.waits).into_any_element(),
+        verb,
+        None,
+        since.map(|at| super::ask_card::waiting_clock(at, id("clock"), t)),
+    );
     Some(
         div()
             .id(id("panel"))
             .flex()
             .flex_col()
-            .gap(t.space.sm)
-            .pt(t.space.md)
-            .px(t.space.sm)
-            .pb(t.space.sm)
             .border_b_1()
             .border_color(t.colors.border)
-            .children(steps.map(|s| div().px(t.space.xs).child(s)))
+            .child(header)
+            .children(steps)
             .child(
                 div()
-                    .px(t.space.sm)
+                    .px(t.space.lg)
+                    .pt(t.space.md)
                     .flex()
                     .flex_col()
                     .gap(px(2.))
                     .child(
                         div()
-                            .text_size(t.text.body + px(1.))
+                            .text_size(t.size.chat_text)
+                            .line_height(px(22.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(t.colors.text_strong)
                             .child(q.text.clone()),
@@ -267,7 +295,16 @@ pub fn render(t: &Theme, state: &Entity<AppState>, cx: &gpui::App) -> Option<Any
                         )
                     }),
             )
-            .child(div().flex().flex_col().children(rows))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(t.space.xs)
+                    .px(t.space.lg)
+                    .pt(t.space.md)
+                    .pb(t.space.md)
+                    .children(rows),
+            )
             .child(footer)
             .into_any_element(),
     )
@@ -279,9 +316,15 @@ mod tests {
 
     #[test]
     fn the_hint_says_what_each_key_does() {
-        assert_eq!(hint(2, false), "1–2 to choose · type below for your own answer · Esc to skip");
-        assert_eq!(hint(1, false), "1 to choose · type below for your own answer · Esc to skip");
-        assert_eq!(hint(12, true), "1–9 to choose · Submit when done · Esc to skip");
+        let words = |o, m| {
+            hint(o, m)
+                .into_iter()
+                .map(|(k, w)| format!("{k} {w}"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(words(2, false), ["1–2 to choose", "Esc to skip"]);
+        assert_eq!(words(1, false), ["1 to choose", "Esc to skip"]);
+        assert_eq!(words(12, true), ["1–9 to pick", "Esc to skip"]);
     }
 
     #[test]

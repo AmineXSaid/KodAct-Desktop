@@ -541,7 +541,7 @@ impl Theme {
     }
 
     /// What lifts a card that waits on your answer (a permission, a
-    /// question): the grain, and a soft halo in the unified "needs you" teal.
+    /// question): the grain, and a soft halo in the unified "needs you" plum.
     pub fn waiting_lift(&self) -> Vec<BoxShadow> {
         let mut lift = self.elevation_grain();
         lift.push(BoxShadow {
@@ -554,7 +554,7 @@ impl Theme {
         lift
     }
 
-    /// The edge of a card that waits on your answer (unified teal).
+    /// The edge of a card that waits on your answer (unified plum).
     pub fn waiting_edge(&self) -> Hsla {
         self.extra.waits.opacity(0.45)
     }
@@ -685,7 +685,7 @@ fn exact(r: u8, g: u8, b: u8, a: f32) -> Hsla {
 // Each coloured token below belongs to one hue family, and each family
 // means one thing (`palette_check::HUES`, checked by test): crimson KodAct
 // and its primary action, red a fault, amber work under way, gold memory,
-// green a change that landed, teal waiting on you, blue the model's own
+// green a change that landed, plum waiting on you, blue the model's own
 // work, violet skills, Auto mode and the workbook cards. Anything else is ink.
 #[derive(Clone, Copy)]
 pub struct ExtraColors {
@@ -786,9 +786,10 @@ pub struct ExtraColors {
     // (marigold). A failure uses `danger`. UI parts: 3:1 on the session.
     pub thought: Hsla,
     pub nudge: Hsla,
-    // What waits on you (the hand: a question, a permission): teal, a hue
-    // nothing else uses, so "your turn" never reads as the brand, as work
-    // under way (amber) or as a fault (red). `waits_tint` is its wash.
+    // What waits on you (the hand: a question, a permission): plum, the
+    // burgundy's quiet cousin, a hue nothing else uses, so "your turn" sits
+    // with the palette yet never reads as the brand, as work under way
+    // (amber) or as a fault (red). `waits_tint` is its wash.
     pub waits: Hsla,
     pub waits_tint: Hsla,
     // Permission modes, as KodAct for VS Code tints them (forge-tokens.css).
@@ -916,8 +917,8 @@ impl ExtraColors {
                 user_bubble: rgb(0x1d1d1d).into(),
                 thought: rgb(0x7cc0f5).into(),
                 nudge: rgb(0xffc85a).into(),
-                waits: rgb(0x5cd0c0).into(),
-                waits_tint: Hsla::from(rgb(0x5cd0c0)).opacity(0.14),
+                waits: rgb(0xcf9bd0).into(),
+                waits_tint: Hsla::from(rgb(0xcf9bd0)).opacity(0.14),
                 mode_edit: rgb(0x2da160).into(),
                 mode_auto: rgb(0xa08cf2).into(),
                 mode_plan: rgb(0x428fdc).into(),
@@ -1030,8 +1031,8 @@ impl ExtraColors {
                 user_bubble: rgb(0xececee).into(),
                 thought: rgb(0x2f7cc0).into(),
                 nudge: rgb(0x9a6400).into(),
-                waits: rgb(0x0b7569).into(),
-                waits_tint: Hsla::from(rgb(0x0b7569)).opacity(0.10),
+                waits: rgb(0x7a3d78).into(),
+                waits_tint: Hsla::from(rgb(0x7a3d78)).opacity(0.10),
                 mode_edit: rgb(0x108548).into(),
                 mode_auto: rgb(0x6247c7).into(),
                 mode_plan: rgb(0x1f75cb).into(),
@@ -1948,7 +1949,7 @@ mod signal_spec {
             assert_eq!(e.code_inline_fg, t.colors.text_body, "inline code takes the body's ink");
             assert_eq!(e.code_inline_bg.s, 0., "inline code's pill is neutral");
             assert_eq!(solid(e.perm_bar), if dark { 0x000000 } else { 0xfcfcfc });
-            assert_eq!(rgba8(t.waiting_edge()), if dark { (92, 208, 192, 450) } else { (11, 117, 105, 450) });
+            assert_eq!(rgba8(t.waiting_edge()), if dark { (207, 155, 208, 450) } else { (122, 61, 120, 450) });
             assert_eq!(rgba8(e.composer_running), if dark { (237, 179, 120, 421) } else { (137, 74, 15, 428) });
             assert_eq!(
                 (solid(e.ctx_tools), solid(e.ctx_mcp)),

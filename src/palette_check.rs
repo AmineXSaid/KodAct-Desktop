@@ -568,7 +568,7 @@ fn the_mark_reads_on_every_surface() {
 }
 
 /// What each hue means, as the tokens hold it: every coloured token of the
-/// app belongs to one family, and each family means one thing. Teal is
+/// app belongs to one family, and each family means one thing. Plum is
 /// only ever "waits on you"; crimson only KodAct and its primary action.
 /// (OKLab hue, degrees: the family's band, both ends included.)
 pub const HUES: [(&str, &str, (f32, f32)); 8] = [
@@ -577,7 +577,7 @@ pub const HUES: [(&str, &str, (f32, f32)); 8] = [
     ("amber", "work under way and what stops it: running, stopped, a nudge", (50., 85.)),
     ("gold", "memory: what KodAct keeps between chats", (86., 100.)),
     ("green", "a change that landed: success, an added line, Edit automatically", (125., 165.)),
-    ("teal", "a chat waits on you: a question, a permission", (170., 200.)),
+    ("plum", "a chat waits on you: a question, a permission", (315., 340.)),
     ("blue", "the model's own work: its reasoning, its tools, Plan mode", (230., 262.)),
     ("violet", "what you add or let run on its own: skills, Auto mode", (275., 305.)),
 ];
@@ -635,7 +635,7 @@ fn every_hue_means_one_thing() {
             ("green", "diff_add", solid(x.diff_add)),
             ("green", "diff_add_strong", solid(x.diff_add_strong)),
             ("green", "mode_edit", x.mode_edit),
-            ("teal", "waits", x.waits),
+            ("plum", "waits", x.waits),
             ("blue", "thought", x.thought),
             ("blue", "ctx_tools", x.ctx_tools),
             ("blue", "ctx_mcp", x.ctx_mcp),
@@ -652,10 +652,10 @@ fn every_hue_means_one_thing() {
                 "{name} (dark {dark}) has hue {h:.0}°, outside {family}'s band"
             );
         }
-        // Teal is the waiting hue alone.
+        // Plum is the waiting hue alone.
         for (family, name, c) in &tokens {
-            if *family != "teal" {
-                assert!(!in_band(hue_of(*c), band("teal")), "{name} borrows waiting's teal");
+            if *family != "plum" {
+                assert!(!in_band(hue_of(*c), band("plum")), "{name} borrows waiting's plum");
             }
         }
     }

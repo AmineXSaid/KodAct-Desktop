@@ -95,6 +95,9 @@ pub struct ItemContext {
     pub comments: Vec<crate::state::LineComment>,
     pub comment_open: Option<(usize, usize)>,
     pub comment_field: Option<gpui::Entity<gpui::component::input::TextareaState>>,
+    /// The waiting command being edited on this message: its card's block,
+    /// and the field.
+    pub command_field: Option<(usize, gpui::Entity<gpui::component::input::TextareaState>)>,
     pub initials: SharedString,
     /// The chat's goal, on the newest turn's end only: its check's card.
     pub goal: Option<crate::state::Goal>,
@@ -1195,7 +1198,7 @@ pub(super) fn answer_for(blocks: &[Block], b: usize) -> Option<usize> {
         return None;
     }
     blocks.iter().enumerate().skip(b + 1).find_map(|(i, blk)| {
-        matches!(blk, Block::Permission { verdict: Verdict::Allowed | Verdict::AllowedAlways, info, .. } if info.row == Some(b) && info.questions.is_empty() && info.by != Decider::You)
+        matches!(blk, Block::Permission { verdict: Verdict::Allowed | Verdict::AllowedAlways | Verdict::AllowedChat, info, .. } if info.row == Some(b) && info.questions.is_empty() && info.by != Decider::You)
             .then_some(i)
     })
 }
@@ -1212,7 +1215,7 @@ pub(super) fn asked_call(blocks: &[Block], b: usize) -> bool {
 pub(super) fn folded_answer(blocks: &[Block], b: usize) -> bool {
     match &blocks[b] {
         Block::Permission {
-            verdict: Verdict::Allowed | Verdict::AllowedAlways,
+            verdict: Verdict::Allowed | Verdict::AllowedAlways | Verdict::AllowedChat,
             info,
             ..
         } => info
@@ -1280,7 +1283,7 @@ fn same_answers(blocks: &[Block], b: usize) -> usize {
         } if info.questions.is_empty()
             && matches!(
                 verdict,
-                Verdict::Allowed | Verdict::AllowedAlways | Verdict::Denied
+                Verdict::Allowed | Verdict::AllowedAlways | Verdict::AllowedChat | Verdict::Denied
             ) =>
         {
             Some((title.clone(), *verdict))
@@ -3278,6 +3281,7 @@ fn verdict_word(verdict: Verdict) -> &'static str {
     match verdict {
         Verdict::Denied => "Denied",
         Verdict::AllowedAlways => "Always allowed",
+        Verdict::AllowedChat => "Allowed for this chat",
         _ => "Allowed",
     }
 }
@@ -3697,6 +3701,7 @@ fn permission(
         Verdict::Allowed => 1,
         Verdict::AllowedAlways => 2,
         Verdict::Denied => 3,
+        Verdict::AllowedChat => 5,
         _ => 4,
     };
     let (fold, rise) = (played(t.size.panel_in_ms), played(t.motion_ms));
@@ -3704,7 +3709,10 @@ fn permission(
     let yours = info.by == Decider::You
         && info.questions.is_empty()
         && title.as_ref() != crate::backend::PLAN_ASK_TITLE
-        && matches!(verdict, Verdict::Allowed | Verdict::AllowedAlways | Verdict::Denied);
+        && matches!(
+            verdict,
+            Verdict::Allowed | Verdict::AllowedAlways | Verdict::AllowedChat | Verdict::Denied
+        );
     if !yours {
         return permission_card(title, detail, verdict, info, blocks, b, true, cx, t);
     }
@@ -3763,6 +3771,7 @@ fn answer_line(
     let word = match verdict {
         Verdict::Denied => "Denied",
         Verdict::AllowedAlways => "Always allowed",
+        Verdict::AllowedChat => "Allowed for this chat",
         _ => "Allowed once",
     };
     let call = info.row.and_then(|r| match blocks.get(r) {
@@ -3828,6 +3837,21 @@ fn answer_line(
                                 .truncate()
                                 .child(what),
                         )
+                        // You changed the command first: what KodAct asked
+                        // for is on hover.
+                        .children(info.edited.as_ref().map(|was| {
+                            let tip = SharedString::from(format!("KodAct asked to run: {was}"));
+                            div()
+                                .id(SharedString::from(format!("{key}-edited")))
+                                .flex_none()
+                                .child(
+                                    theme::pill(t, t.extra.inset, t.colors.text_muted, "edited")
+                                        .text_size(t.text.caption),
+                                )
+                                .tooltip(move |w, cx| {
+                                    gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
+                                })
+                        }))
                         .child(format!("· {}", decider(info))),
                 )
                 .child(div().flex_1())
@@ -3899,7 +3923,7 @@ fn permission_card(
     };
     if matches!(
         verdict,
-        Verdict::Allowed | Verdict::AllowedAlways | Verdict::Denied
+        Verdict::Allowed | Verdict::AllowedAlways | Verdict::AllowedChat | Verdict::Denied
     ) {
         return answered(title, detail, verdict, info, blocks, b, cx, t);
     }
@@ -3915,6 +3939,7 @@ fn permission_card(
             ),
             Verdict::PlanApprove => ("Approved · Manual", t.extra.success_tint, t.extra.success),
             Verdict::AllowedAlways => ("Always allowed", t.extra.success_tint, t.extra.success),
+            Verdict::AllowedChat => ("Allowed for this chat", t.extra.success_tint, t.extra.success),
             _ => ("Allowed", t.extra.success_tint, t.extra.success),
         };
         return div()
@@ -3939,6 +3964,13 @@ fn permission_card(
     let command = call
         .filter(|c| c.kind == ToolKind::Bash)
         .map(|c| c.target.clone());
+    // The command can be changed before it runs, while the card waits.
+    let editing = cx
+        .command_field
+        .as_ref()
+        .filter(|(blk, _)| *blk == b && verdict == Verdict::Pending)
+        .map(|(_, f)| f.clone());
+    let editable = command.is_some() && editing.is_none() && verdict == Verdict::Pending && measured;
     use super::button::Button;
     // Comments on the waiting change go with Deny as its reason: it says so.
     let commented = info
@@ -3998,51 +4030,26 @@ fn permission_card(
     } else {
         verb
     };
-    let header = div()
-        .flex()
-        .items_center()
-        .gap(t.space.sm)
-        .px(t.space.lg)
-        .pt(t.space.md)
-        .pb(t.space.sm)
-        .child(super::anim_icon::anim_icon(
+    let header = super::ask_card::header(
+        t,
+        super::anim_icon::anim_icon(
             "shield",
             SharedString::from(format!("perm-shield-{}-{}-{b}", cx.chat, cx.index)),
             t.size.icon_sm,
             t.extra.waits,
             super::anim_icon::Play::Replay { n: 0, first: true },
-        ))
-        .child(
-            div()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .text_size(t.text.body_sm)
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(t.colors.text_strong)
-                .child(verb),
-        )
+        ),
+        verb,
         // A command names no file: its path stays on this line.
-        .children(target.clone().filter(|_| diff.is_none()).map(|path| {
-            div()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .font_family(t.font_mono.clone())
-                .text_size(t.text.caption)
-                .text_color(t.colors.text_muted)
-                .child(path)
-        }))
-        .child(div().flex_1())
-        .children(info.at.map(|at| {
-            waiting_clock(
+        target.clone().filter(|_| diff.is_none()).map(|path| super::ask_card::aside(t, path)),
+        info.at.map(|at| {
+            super::ask_card::waiting_clock(
                 at,
                 SharedString::from(format!("perm-clock-{}-{}-{b}", cx.chat, cx.index)),
                 t,
             )
-        }));
+        }),
+    );
     // The change's tab: the file's icon and path, what it adds and removes.
     let tab = diff.filter(|_| !is_plan).map(|c| {
         let name = c.target.rsplit(['/', '\\']).next().unwrap_or(&c.target).to_string();
@@ -4172,8 +4179,34 @@ fn permission_card(
     } else {
         // A command reads on one line as it would be typed: it scrolls
         // sideways when long, and never wraps.
-        command.map(|cmd| {
-            div()
+        command.map(|cmd| match editing.clone() {
+            // Being edited: a field in the well, the command as you change it.
+            Some(field) => div()
+                .px(t.space.md)
+                .py(t.space.sm)
+                .flex()
+                .font_family(t.font_mono.clone())
+                .text_size(t.size.text_small)
+                .text_color(t.colors.text_strong)
+                .child(div().flex_none().text_color(t.colors.text_subtle).child("$ "))
+                .child(
+                    // The least inner padding, so the field's text sits
+                    // where the command's did.
+                    div().flex_1().min_w_0().child(
+                        gpui::component::Sizable::with_size(
+                            gpui::component::input::Textarea::new(&field),
+                            gpui::component::Size::XSmall,
+                        )
+                        .appearance(false)
+                        .font_family(t.font_mono.clone())
+                        .text_size(t.size.text_small)
+                        .text_color(t.colors.text_strong),
+                    ),
+                )
+                .into_any_element(),
+            None => div()
+                .relative()
+                .child(div()
                 .id(id("command"))
                 .overflow_x_scroll()
                 .bg(t.extra.inset)
@@ -4197,22 +4230,23 @@ fn permission_card(
                         )
                         .child(l.to_string())
                 }))
-                .into_any_element()
+                // Room for the Edit button in the corner.
+                .when(editable, |d| d.pr(px(36.))))
+                .when(editable, |d| {
+                    let st = cx.state.clone();
+                    d.child(
+                        div().absolute().top(px(4.)).right(px(4.)).child(
+                            Button::icon(id("edit"), "icons/pencil.svg", "Edit the command before allowing it")
+                                .compact()
+                                .on_click(move |_, _, app| st.update(app, |s, cx| s.edit_command(cx))),
+                        ),
+                    )
+                })
+                .into_any_element(),
         })
     };
     // The command or change sits in a sunk well inside the card.
-    let subject = subject.map(|body| {
-        div()
-            .mx(t.space.lg)
-            .rounded(t.radius.button)
-            .overflow_hidden()
-            .bg(t.extra.inset)
-            .border_1()
-            .border_color(t.colors.border)
-            .children(tab)
-            .child(body)
-            .into_any_element()
-    });
+    let subject = subject.map(|body| super::ask_card::well(t, tab.map(|d| d.into_any_element()), body, editing.is_some()));
     // The ask in words, as the loudest line on the card: what the call says
     // it is for (its description), when that is not the command itself.
     let shown = call.map(|c| c.target.as_ref());
@@ -4312,6 +4346,11 @@ fn permission_card(
         }
         None => (crate::state::always_label(None), None),
     };
+    // For this chat: the same rule, kept with the chat only.
+    let chat_tip = match &info.offer {
+        Some(rule) => format!("Adds the rule {rule} until this chat ends, even if KodAct restarts."),
+        None => "KodAct won't ask again for this in this chat.".to_string(),
+    };
     let always_tip = match (&info.offer, info.scope) {
         (Some(rule), Some(scope)) => format!("Adds the rule {rule}, {scope}."),
         (Some(rule), None) => format!("Adds the rule {rule}."),
@@ -4360,130 +4399,99 @@ fn permission_card(
             },
         ));
     // The answers on a tray of their own along the card's foot (Signal).
-    let actions = div()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .flex_wrap()
-                .gap(t.space.sm)
-                .px(t.space.lg)
-                .py(t.space.md)
-                .border_t_1()
-                .border_color(t.colors.border)
-                .bg(t.extra.perm_bar)
-                // A plan: start on it (edits automatically, or each one
-                // asked), or keep planning; as KodAct for VS Code has it.
-                .when(is_plan, |d| {
-                    d.child(
-                        Button::accent(id("plan-auto"), "Yes, edit automatically")
-                            .on_click(answer(Verdict::PlanAutoAccept)),
-                    )
-                    .child(
-                        Button::ghost(id("plan-manual"), "Yes, ask before edits")
-                            .on_click(answer(Verdict::PlanApprove)),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        Button::ghost(id("keep"), "No, keep planning")
-                            .on_click(answer(Verdict::KeepPlanning)),
-                    )
-                })
-                // A tool: allow it this once (single burgundy primary action),
-                // always (quiet ghost), or deny (quiet ghost).
-                .when(!is_plan, |d| {
-                    d.child(
-                        Button::accent(id("allow"), "Allow once")
-                            .hint(ASK_KEYS.0)
-                            .on_click(answer(Verdict::Allowed)),
-                    )
-                    .when(!info.every_time, |d| {
-                        d.child(
-                            Button::ghost(id("always"), always)
-                                .note(always_rule.unwrap_or_default())
-                                .hint(ASK_KEYS.1)
-                                .describe(always_tip)
-                                .tooltip(true)
-                                .on_click(answer(Verdict::AllowedAlways)),
-                        )
-                    })
-                    .child(div().flex_1())
-                    .child(
-                        Button::ghost(id("deny"), deny_label.clone())
-                            .hint(ASK_KEYS.2)
-                            .on_click(answer(Verdict::Denied)),
-                    )
-                }),
-        );
-    let key = format!("perm-{}-{}-{b}", cx.chat, cx.index);
-    let card = div()
-        .relative()
-        .flex()
-        .flex_col()
-        .overflow_hidden()
-        .bg(t.colors.surface)
-        .border_1()
-        .border_color(t.waiting_edge())
-        .rounded(t.radius.card)
-        .shadow(t.waiting_lift())
-        .when(measured, |d| d.child(super::motion::measure(key.clone())))
-        .child(header)
-        .children(ask)
-        .children(subject)
-        .children(more)
-        .children(facts)
-        .children(footer)
-        // Room above the tray, whatever came last.
-        .child(div().h(t.space.md))
-        .child(actions);
-    let arrive = super::motion::played(t.size.panel_in_ms);
-    match super::motion::first_seen(&key, arrive) {
-        Some(at) if measured && !super::motion::reduced_motion() => {
-            let gone = (at.elapsed().as_millis() as u64).min(arrive);
-            let start = gone as f32 / arrive as f32;
-            let (edge, wash, mut lift) = (t.waiting_edge(), t.extra.waits_tint, t.waiting_lift());
-            let ring = lift.pop();
-            card.with_animation(
-                gpui::ElementId::Name(format!("{key}-in").into()),
-                Animation::new(Duration::from_millis((arrive - gone).max(1))),
-                move |d, k| {
-                    let e = super::motion::ease_out(start + (1. - start) * k);
-                    let mut shadows = lift.clone();
-                    shadows.extend(ring.clone().map(|mut r| {
-                        r.spread_radius = px(12. - 8. * e);
-                        r.color = wash.opacity(wash.a * e);
-                        r
-                    }));
-                    d.opacity(e)
-                        .top(px(8. * (1. - e)))
-                        .border_color(edge.opacity(edge.a * e))
-                        .shadow(shadows)
-                },
+    let tray = super::ask_card::tray(t)
+        // A plan: start on it (edits automatically, or each one asked), or
+        // keep planning; as KodAct for VS Code has it.
+        .when(is_plan, |d| {
+            d.child(
+                Button::accent(id("plan-auto"), "Yes, edit automatically")
+                    .on_click(answer(Verdict::PlanAutoAccept)),
             )
-            .into_any_element()
-        }
-        _ => card.into_any_element(),
-    }
-}
-
-/// "42s": how long the ask has waited, counting on while it does.
-fn waiting_clock(since: std::time::SystemTime, id: SharedString, t: &Theme) -> AnyElement {
-    let words = move || {
-        let secs = since.elapsed().map_or(0, |d| d.as_secs());
-        super::chat_view::elapsed(secs)
-    };
-    div()
-        .flex_none()
-        .font_family(t.font_mono.clone())
-        .text_size(t.size.text_tiny)
-        .text_color(t.colors.text_subtle)
-        .font_features(Theme::tabular_nums())
-        .with_animation(
-            id,
-            Animation::new(Duration::from_millis(t.motion.pulse_ms)).repeat(),
-            move |d, _| d.child(words()),
-        )
-        .into_any_element()
+            .child(
+                Button::ghost(id("plan-manual"), "Yes, ask before edits")
+                    .on_click(answer(Verdict::PlanApprove)),
+            )
+            .child(div().flex_1())
+            .child(
+                Button::ghost(id("keep"), "No, keep planning")
+                    .on_click(answer(Verdict::KeepPlanning)),
+            )
+        })
+        // The command being edited: allow your version, or put it back.
+        .when_some(editing.clone().filter(|_| !is_plan), |d, field| {
+            let (st, back) = (cx.state.clone(), cx.state.clone());
+            d.child(
+                Button::accent(id("allow-edited"), "Allow edited")
+                    .hint(super::shortcut("Enter"))
+                    .on_click(move |_, _, app| {
+                        let text = field.read(app).value().to_string();
+                        st.update(app, |s, cx| s.allow_edited(text, cx))
+                    }),
+            )
+            .child(
+                Button::ghost(id("cancel-edit"), "Cancel")
+                    .hint("Esc")
+                    .on_click(move |_, _, app| back.update(app, |s, cx| s.cancel_command_edit(cx))),
+            )
+            .child(div().flex_1())
+            .child(
+                Button::ghost(id("deny"), deny_label.clone())
+                    .on_click(answer(Verdict::Denied)),
+            )
+        })
+        // A tool: allow it this once (the one filled action), for the rest
+        // of this chat, or always; or deny it.
+        .when(!is_plan && editing.is_none(), |d| {
+            // The allows wrap as a group when the column is narrow; Deny
+            // keeps its place at the end of the first line.
+            d.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(t.space.sm)
+            .child(
+                Button::accent(id("allow"), "Allow once")
+                    .hint(ASK_KEYS.0)
+                    .on_click(answer(Verdict::Allowed)),
+            )
+            .when(!info.every_time, |d| {
+                d.child(
+                    Button::ghost(id("chat"), "Allow for this chat")
+                        .hint(ASK_CHAT_KEY)
+                        .describe(chat_tip.clone())
+                        .tooltip(true)
+                        .on_click(answer(Verdict::AllowedChat)),
+                )
+                .child(
+                    Button::ghost(id("always"), always)
+                        .note(always_rule.unwrap_or_default())
+                        .hint(ASK_KEYS.1)
+                        .describe(always_tip)
+                        .tooltip(true)
+                        .on_click(answer(Verdict::AllowedAlways)),
+                )
+            }))
+            .child(
+                Button::ghost(id("deny"), deny_label.clone())
+                    .hint(ASK_KEYS.2)
+                    .on_click(answer(Verdict::Denied)),
+            )
+        });
+    let key = format!("perm-{}-{}-{b}", cx.chat, cx.index);
+    let parts = [Some(header.into_any_element())]
+        .into_iter()
+        .chain([
+            ask.map(|d| d.into_any_element()),
+            subject,
+            more.map(|d| d.into_any_element()),
+            facts.map(|d| d.into_any_element()),
+            footer.map(|d| d.into_any_element()),
+        ])
+        .flatten();
+    super::ask_card::frame(t, &key, measured, parts, tray)
 }
 
 /// A path as the card's header shows it: its last three parts (the file
@@ -4507,6 +4515,10 @@ const ASK_FOLD: usize = DIFF_FOLD;
 /// once, always allow, deny (bound in `main.rs`). From an empty composer
 /// Enter, Shift Enter and Esc answer too.
 pub const ASK_KEYS: (&str, &str, &str) = ("Y", "A", "N");
+/// Allow the waiting tool for the rest of this chat.
+pub const ASK_CHAT_KEY: &str = "C";
+/// Edit the waiting command before allowing it.
+pub const ASK_EDIT_KEY: &str = "E";
 
 /// A call's time as its row shows it: "0.4s", "19s", "1m 02s".
 fn took_words(d: std::time::Duration) -> String {

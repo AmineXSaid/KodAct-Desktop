@@ -746,7 +746,7 @@ impl Session {
         &self,
         request_id: &str,
         allow: bool,
-        always: bool,
+        scope: Scope,
         input: &Value,
         suggestions: &Value,
         note: Option<&str>,
@@ -754,7 +754,7 @@ impl Session {
         self.write(answer_line(
             request_id,
             allow,
-            always,
+            scope,
             input,
             suggestions,
             note,
@@ -976,18 +976,43 @@ pub fn user_line(text: &str) -> Value {
     json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "text", "text": text }] }, "parent_tool_use_id": null, "session_id": "" })
 }
 
+/// How far an allow reaches: this one call, the rest of the chat, or
+/// where the suggested rule says (a settings file, for good).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    Once,
+    Chat,
+    Always,
+}
+
+/// The suggested rules with every destination set to this chat's session,
+/// so they end with it and are written to no settings file.
+pub fn session_rules(suggestions: &Value) -> Value {
+    let mut s = suggestions.clone();
+    for r in s.as_array_mut().into_iter().flatten() {
+        if r.get("destination").is_some() {
+            r["destination"] = "session".into();
+        }
+    }
+    s
+}
+
 pub fn answer_line(
     request_id: &str,
     allow: bool,
-    always: bool,
+    scope: Scope,
     input: &Value,
     suggestions: &Value,
     note: Option<&str>,
 ) -> Value {
     let response = if allow {
         let mut r = json!({ "behavior": "allow", "updatedInput": input });
-        if always && suggestions.as_array().is_some_and(|a| !a.is_empty()) {
-            r["updatedPermissions"] = suggestions.clone();
+        if suggestions.as_array().is_some_and(|a| !a.is_empty()) {
+            match scope {
+                Scope::Once => {}
+                Scope::Chat => r["updatedPermissions"] = session_rules(suggestions),
+                Scope::Always => r["updatedPermissions"] = suggestions.clone(),
+            }
         }
         r
     } else {
@@ -2150,18 +2175,18 @@ mod tests {
     #[test]
     fn answers_carry_the_input_and_always_carries_the_rules() {
         let input = json!({"command":"ls"});
-        let sugg = json!([{"type":"addRules"}]);
-        let a = answer_line("r1", true, true, &input, &sugg, None);
+        let sugg = json!([{"type":"addRules","destination":"localSettings","rules":[{"toolName":"Bash","ruleContent":"ls:*"}]}]);
+        let a = answer_line("r1", true, Scope::Always, &input, &sugg, None);
         assert_eq!(a["response"]["request_id"], "r1");
         assert_eq!(a["response"]["response"]["behavior"], "allow");
         assert_eq!(a["response"]["response"]["updatedInput"], input);
         assert_eq!(a["response"]["response"]["updatedPermissions"], sugg);
-        let once = answer_line("r1", true, false, &input, &sugg, None);
+        let once = answer_line("r1", true, Scope::Once, &input, &sugg, None);
         assert!(once["response"]["response"]
             .get("updatedPermissions")
             .is_none());
         assert_eq!(
-            answer_line("r1", false, false, &input, &sugg, None)["response"]["response"]
+            answer_line("r1", false, Scope::Once, &input, &sugg, None)["response"]["response"]
                 ["behavior"],
             "deny"
         );
@@ -2169,13 +2194,31 @@ mod tests {
         let said = answer_line(
             "r1",
             false,
-            false,
+            Scope::Once,
             &input,
             &sugg,
             Some("Use lib.rs instead"),
         );
         let message = said["response"]["response"]["message"].as_str().unwrap();
         assert!(message.contains("Use lib.rs instead"), "{message}");
+    }
+
+    #[test]
+    fn allowed_for_the_chat_keeps_the_rule_in_the_session() {
+        let input = json!({"command":"npm test"});
+        let sugg = json!([
+            {"type":"addRules","destination":"localSettings","rules":[{"toolName":"Bash","ruleContent":"npm test:*"}],"behavior":"allow"},
+            {"type":"setMode","mode":"acceptEdits","destination":"projectSettings"}
+        ]);
+        let a = answer_line("r1", true, Scope::Chat, &input, &sugg, None);
+        let sent = &a["response"]["response"]["updatedPermissions"];
+        assert_eq!(sent[0]["destination"], "session");
+        assert_eq!(sent[1]["destination"], "session");
+        assert_eq!(sent[0]["rules"], sugg[0]["rules"]);
+        // Edited before allowing: the new command is what runs.
+        let edited = json!({"command":"npm test -- --quiet"});
+        let e = answer_line("r1", true, Scope::Once, &edited, &sugg, None);
+        assert_eq!(e["response"]["response"]["updatedInput"]["command"], "npm test -- --quiet");
     }
 
     #[test]

@@ -36,6 +36,10 @@ pub struct SavedChat {
     /// The chat's own git worktree (`worktree.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<crate::worktree::Worktree>,
+    /// What you allowed for the whole chat (`Bash(npm test:*)`): asked
+    /// again after KodAct restarts, the app answers for you.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chat_rules: Vec<String>,
     /// The KodAct CLI conversation exists on disk: the next message resumes it.
     #[serde(default)]
     pub resumable: bool,
@@ -183,6 +187,10 @@ pub enum SavedBlock {
         /// AskUserQuestion's questions, with what you chose.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         questions: Vec<crate::state::Question>,
+        /// The command as KodAct asked to run it, when you edited it
+        /// before allowing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        edited: Option<String>,
     },
     File {
         name: String,
@@ -361,11 +369,13 @@ fn save_messages(chat: &Chat, project: &Path) -> SavedChat {
             row: info.row,
             note: info.note.as_ref().map(|n| n.to_string()),
             questions: info.questions.clone(),
+            edited: info.edited.as_ref().map(|e| e.to_string()),
             verdict: match verdict {
                 // A question nobody answered is denied once the app is gone.
                 Verdict::Pending | Verdict::Denied => "denied",
                 Verdict::Allowed => "allowed",
                 Verdict::AllowedAlways => "always",
+                Verdict::AllowedChat => "chat",
                 Verdict::PlanAutoAccept => "plan_auto",
                 Verdict::PlanApprove => "plan_manual",
                 Verdict::KeepPlanning => "keep_planning",
@@ -388,6 +398,7 @@ fn save_messages(chat: &Chat, project: &Path) -> SavedChat {
         session: chat.session.clone(),
         folder: chat.folder.clone(),
         worktree: chat.worktree.clone(),
+        chat_rules: chat.chat_rules.clone(),
         resumable: chat.resumable,
         project: project.to_path_buf(),
         title: chat.title.to_string(),
@@ -514,6 +525,7 @@ pub fn messages_of(saved: &SavedChat) -> Vec<Message> {
             row,
             note,
             questions,
+            edited,
         } => Block::Permission {
             title: title.clone().into(),
             detail: detail.clone().into(),
@@ -531,11 +543,13 @@ pub fn messages_of(saved: &SavedChat) -> Vec<Message> {
                 row: *row,
                 note: note.clone().map(Into::into),
                 questions: questions.clone(),
+                edited: edited.clone().map(Into::into),
                 ..Default::default()
             },
             verdict: match verdict.as_str() {
                 "allowed" => Verdict::Allowed,
                 "always" => Verdict::AllowedAlways,
+                "chat" => Verdict::AllowedChat,
                 "plan_auto" => Verdict::PlanAutoAccept,
                 "plan_manual" => Verdict::PlanApprove,
                 "keep_planning" => Verdict::KeepPlanning,
@@ -975,6 +989,36 @@ mod tests {
         let saved = save_form(&chat, Path::new("/p"));
         let back: SavedChat = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
         assert_eq!(back.worktree, chat.worktree);
+    }
+
+    #[test]
+    fn what_you_allowed_for_a_chat_and_an_edited_command_are_kept() {
+        let mut chat = sample();
+        let saved = save_form(&chat, Path::new("/p"));
+        assert!(!serde_json::to_string(&saved).unwrap().contains("chat_rules"));
+        chat.chat_rules = vec!["Bash(npm test:*)".into(), "Edit".into()];
+        chat.messages.push(Message::Assistant {
+            blocks: vec![Block::Permission {
+                title: "Run a command".into(),
+                detail: "".into(),
+                verdict: Verdict::AllowedChat,
+                info: PermInfo {
+                    edited: Some("npm test".into()),
+                    ..Default::default()
+                },
+            }],
+        });
+        let json = serde_json::to_string(&save_form(&chat, Path::new("/p"))).unwrap();
+        let back: SavedChat = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.chat_rules, chat.chat_rules);
+        let Some(Message::Assistant { blocks }) = messages_of(&back).pop() else {
+            panic!()
+        };
+        let Block::Permission { verdict, info, .. } = &blocks[0] else {
+            panic!()
+        };
+        assert_eq!(*verdict, Verdict::AllowedChat);
+        assert_eq!(info.edited.as_deref(), Some("npm test"));
     }
 
     #[test]

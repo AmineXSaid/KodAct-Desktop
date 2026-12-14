@@ -77,7 +77,7 @@ pub fn notification(a: &InboxAsk) -> SystemNotification {
     // The hand leads, as in the chat and the sidebar: GPUI's notification
     // takes no image, so it is the character, which toasts draw in colour.
     let title = match a.kind {
-        AskKind::Permission => format!("{HAND} {} needs your OK", a.title),
+        AskKind::Permission { .. } => format!("{HAND} {} needs your OK", a.title),
         AskKind::Choice(_) | AskKind::Open => format!("{HAND} {} has a question", a.title),
     };
     let mut body = a.text.to_string();
@@ -106,7 +106,7 @@ pub fn actions(kind: &AskKind) -> Vec<SystemNotificationAction> {
         label: label.into(),
     };
     match kind {
-        AskKind::Permission => vec![
+        AskKind::Permission { .. } => vec![
             button("allow".into(), "Allow".into()),
             button("deny".into(), "Deny".into()),
         ],
@@ -162,7 +162,7 @@ mod tests {
     #[test]
     fn each_ask_is_told_once_and_taken_back_when_gone() {
         let mut w = Watch::default();
-        let a = ask(1, 2, AskKind::Permission);
+        let a = ask(1, 2, AskKind::Permission { for_chat: true });
         let b = ask(3, 0, AskKind::Open);
         let c = w.look(std::slice::from_ref(&a));
         assert_eq!((c.new.len(), c.gone.len()), (1, 0));
@@ -184,7 +184,7 @@ mod tests {
 
     #[test]
     fn it_says_what_is_asked() {
-        let n = notification(&ask(1, 2, AskKind::Permission));
+        let n = notification(&ask(1, 2, AskKind::Permission { for_chat: true }));
         assert_eq!(n.title.as_ref(), "\u{270B} Release checklist needs your OK");
         assert_eq!(n.body.as_ref(), "Run: cargo test");
         let q = notification(&ask(1, 2, AskKind::Choice(vec!["a".into()])));
@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn a_permission_and_a_short_question_answer_from_the_notification() {
-        let allow_deny: Vec<_> = actions(&AskKind::Permission)
+        let allow_deny: Vec<_> = actions(&AskKind::Permission { for_chat: true })
             .into_iter()
             .map(|a| (a.id.to_string(), a.label.to_string()))
             .collect();
@@ -209,7 +209,7 @@ mod tests {
         // Too many choices for a toast, or more than one question: open it.
         assert!(actions(&AskKind::Choice(vec!["a".into(); 4])).is_empty());
         assert!(actions(&AskKind::Open).is_empty());
-        for a in actions(&AskKind::Permission).iter().chain(&two) {
+        for a in actions(&AskKind::Permission { for_chat: true }).iter().chain(&two) {
             assert!(parse_action(&a.id).is_some(), "{}", a.id);
         }
         assert_eq!(parse_action("pick-1"), Some(AskAnswer::Pick(1)));

@@ -1445,7 +1445,7 @@ pub fn rail(
 /// warning when it ended on an error, the link colour's dot when a reply is
 /// unread, a faint ring at rest.
 /// A chat row's second line, when there is something to say: the step it
-/// is on, what it waits on you for (teal, `waits`), how it failed (danger), or,
+/// is on, what it waits on you for (plum, `waits`), how it failed (danger), or,
 /// finished while you were away, the files it changed.
 fn second_line(
     s: &crate::state::AppState,

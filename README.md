@@ -122,7 +122,9 @@ table in step.
 | Shift Tab | Next permission mode |
 | Esc | Stop the reply, or close what's open |
 | Y | Allow the waiting permission once |
+| C | Allow the waiting permission for this chat |
 | A | Always allow what the permission asks |
+| E | Edit the waiting command before allowing it |
 | N | Deny the waiting permission |
 | Ctrl/⌘ Shift X | Stop every agent; the reply goes on |
 | Ctrl/⌘ Alt X | Stop the shown agent |
