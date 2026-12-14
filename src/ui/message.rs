@@ -2248,6 +2248,19 @@ fn shimmer_text(
     bold: bool,
     t: &Theme,
 ) -> AnyElement {
+    shimmer_sized(id, text, mono, bold, None, t)
+}
+
+/// A line of muted text with the step shimmer running through it (still
+/// under reduced motion), at `size` when given, else the step's own size.
+pub(super) fn shimmer_sized(
+    id: impl Into<gpui::ElementId>,
+    text: String,
+    mono: bool,
+    bold: bool,
+    size: Option<gpui::Pixels>,
+    t: &Theme,
+) -> AnyElement {
     let muted = t.colors.text_muted;
     let main = t.colors.text;
     let base = div()
@@ -2259,6 +2272,7 @@ fn shimmer_text(
                 .text_size(t.text.caption + px(0.5))
         })
         .when(!mono, |d| d.text_size(t.text.body_sm))
+        .when_some(size, |d, size| d.text_size(size))
         .when(bold, |d| d.font_weight(FontWeight::MEDIUM))
         .text_color(muted);
     if super::motion::reduced_motion() || text.is_empty() {

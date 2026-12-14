@@ -546,6 +546,19 @@ fn terminal_colours_read_on_the_dock() {
 }
 
 #[test]
+fn a_project_folder_reads_on_the_sidebar() {
+    for (mode, t) in both() {
+        // A UI part's 3:1 on the sidebar, at rest, hovered and selected.
+        for ground in [t.extra.pane, Hsla::from(over(t.colors.hover, t.extra.pane)), t.extra.selected] {
+            for (i, c) in t.extra.projects.iter().enumerate() {
+                let r = contrast(*c, ground);
+                assert!(r >= AA_UI, "{mode}: projects[{i}] is {r:.2}:1 on the sidebar");
+            }
+        }
+    }
+}
+
+#[test]
 fn the_mark_reads_on_every_surface() {
     for (mode, t) in both() {
         // Both strokes are one colour: a UI part's 3:1 on each surface the
@@ -571,14 +584,16 @@ fn the_mark_reads_on_every_surface() {
 /// app belongs to one family, and each family means one thing. Plum is
 /// only ever "waits on you"; crimson only KodAct and its primary action.
 /// (OKLab hue, degrees: the family's band, both ends included.)
-pub const HUES: [(&str, &str, (f32, f32)); 8] = [
+pub const HUES: [(&str, &str, (f32, f32)); 10] = [
     ("crimson", "KodAct itself and the one primary action: the mark, New chat, Send", (345., 15.)),
     ("red", "a fault or a destructive choice: an error, a removed line, Bypass permissions", (20., 45.)),
     ("amber", "work under way and what stops it: running, stopped, a nudge", (50., 85.)),
     ("gold", "memory: what KodAct keeps between chats", (86., 100.)),
     ("green", "a change that landed: success, an added line, Edit automatically", (125., 165.)),
     ("plum", "a chat waits on you: a question, a permission", (315., 340.)),
-    ("blue", "the model's own work: its reasoning, its tools, Plan mode", (230., 262.)),
+    ("sea", "which project a row belongs to: the sidebar's project folders", (166., 229.)),
+    ("blue", "the model's own work: its reasoning, its tools, Plan mode", (230., 261.)),
+    ("indigo", "which project a row belongs to, as sea: the sidebar's project folders", (263., 274.)),
     ("violet", "what you add or let run on its own: skills, Auto mode", (275., 305.)),
 ];
 
@@ -636,6 +651,9 @@ fn every_hue_means_one_thing() {
             ("green", "diff_add_strong", solid(x.diff_add_strong)),
             ("green", "mode_edit", x.mode_edit),
             ("plum", "waits", x.waits),
+            ("sea", "projects[0]", x.projects[0]),
+            ("sea", "projects[1]", x.projects[1]),
+            ("indigo", "projects[2]", x.projects[2]),
             ("blue", "thought", x.thought),
             ("blue", "ctx_tools", x.ctx_tools),
             ("blue", "ctx_mcp", x.ctx_mcp),

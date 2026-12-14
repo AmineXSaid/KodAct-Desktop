@@ -304,6 +304,12 @@ impl Theme {
         }
     }
 
+    /// A project's own colour (one of `extra.projects`, by its id), so the
+    /// same project keeps its colour wherever the sidebar shows it.
+    pub fn project_hue(&self, id: usize) -> Hsla {
+        self.extra.projects[id % self.extra.projects.len()]
+    }
+
     /// A theme in one mode: the system's neutrals and type, its surfaces and colour.
     pub fn of(look: Look, dark: bool) -> Self {
         let mut t = if dark { Self::dark() } else { Self::light() };
@@ -792,6 +798,12 @@ pub struct ExtraColors {
     // (amber) or as a fault (red). `waits_tint` is its wash.
     pub waits: Hsla,
     pub waits_tint: Hsla,
+    // Which project a row belongs to: the sidebar's project folders, each
+    // project one of these by its id, so two projects read apart at a
+    // glance: teal, sky and indigo, from the two bands no state uses (sea
+    // and indigo), so a folder's colour never reads as running, done or
+    // waiting. UI parts: 3:1 on the sidebar.
+    pub projects: [Hsla; 3],
     // Permission modes, as KodAct for VS Code tints them (forge-tokens.css).
     pub mode_edit: Hsla,   // Edit automatically
     pub mode_auto: Hsla,   // Auto
@@ -919,6 +931,11 @@ impl ExtraColors {
                 nudge: rgb(0xffc85a).into(),
                 waits: rgb(0xcf9bd0).into(),
                 waits_tint: Hsla::from(rgb(0xcf9bd0)).opacity(0.14),
+                projects: [
+                    rgb(0x4cc2ad).into(),
+                    rgb(0x62bfd9).into(),
+                    rgb(0x758ef2).into(),
+                ],
                 mode_edit: rgb(0x2da160).into(),
                 mode_auto: rgb(0xa08cf2).into(),
                 mode_plan: rgb(0x428fdc).into(),
@@ -1033,6 +1050,11 @@ impl ExtraColors {
                 nudge: rgb(0x9a6400).into(),
                 waits: rgb(0x7a3d78).into(),
                 waits_tint: Hsla::from(rgb(0x7a3d78)).opacity(0.10),
+                projects: [
+                    rgb(0x0e7d6e).into(),
+                    rgb(0x0a7590).into(),
+                    rgb(0x4562cc).into(),
+                ],
                 mode_edit: rgb(0x108548).into(),
                 mode_auto: rgb(0x6247c7).into(),
                 mode_plan: rgb(0x1f75cb).into(),
