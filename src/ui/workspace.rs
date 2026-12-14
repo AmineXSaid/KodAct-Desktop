@@ -10,9 +10,6 @@ use gpui::{
 };
 
 use super::chat_view::ChatView;
-
-/// The Files pane's share of the side column, under a file open above it.
-const FILES_SHARE: f32 = 0.5;
 use super::command_palette::CommandPalette;
 use super::composer::Composer;
 use super::confirm::ConfirmWindow;
@@ -88,8 +85,8 @@ pub struct Workspace {
     md_rename_for: Option<SharedString>,
     /// Interactive spreadsheet editor bar (`sheet_view.rs`).
     sheet_editor: Entity<super::sheet_view::SheetEditor>,
-    /// The project's tree and a viewer, under the side panel (`files_pane.rs`).
-    files: Entity<super::files_pane::FilesPane>,
+    /// The consolidated Files explorer tab (`explorer.rs`).
+    explorer: Entity<super::explorer::ExplorerView>,
     /// The windows drawn here, kept for the beat each takes to leave.
     presence: Presences,
     /// The file the side panel last showed, for its slide out after it closes.
@@ -172,7 +169,7 @@ impl Workspace {
         }
         let sheet_editor =
             cx.new(|cx| super::sheet_view::SheetEditor::new(state.clone(), window, cx));
-        let files = cx.new(|cx| super::files_pane::FilesPane::new(state.clone(), window, cx));
+        let explorer = cx.new(|cx| super::explorer::ExplorerView::new(state.clone(), window, cx));
         let first_run = state.read(cx).onboarding;
         let mut ws = Self {
             state,
@@ -205,7 +202,7 @@ impl Workspace {
             md_rename,
             md_rename_for: None,
             sheet_editor,
-            files,
+            explorer,
             presence: Presences::default(),
             last_side_doc: None,
             focus: cx.focus_handle(),
@@ -1228,16 +1225,14 @@ impl Render for Workspace {
         let panel_now = s.panel.filter(|p| {
             *p != crate::state::PanelTab::Session || (s.current.is_some() && session_fits)
         });
-        let side_now = (s.doc.is_some() || panel_now.is_some() || s.files_open)
-            .then(|| (doc_id, panel_now, s.files_open));
+        let side_now = (s.doc.is_some() || panel_now.is_some()).then(|| (doc_id, panel_now));
         let side_f = self
             .presence
             .side
             .frame(side_now, super::motion::close_ms(&t), window);
         let side_leaving = side_f.as_ref().is_some_and(|(_, leaving)| *leaving);
         let side_open = side_f.is_some();
-        let (side_id, side_panel, files_open) =
-            side_f.map(|(k, _)| k).unwrap_or((None, None, false));
+        let (side_id, side_panel) = side_f.map(|(k, _)| k).unwrap_or((None, None));
         // The file itself while it is the one open; the last one seen while
         // the panel slides out.
         let side_doc = match (side_id, s.doc.clone()) {
@@ -1249,21 +1244,19 @@ impl Render for Workspace {
             (None, _) => None,
         };
         let panel_full = !loading
-            && !empty
             && screen == Screen::Chat
             && side_doc.is_none()
-            && side_panel == Some(crate::state::PanelTab::Agents)
-            && s.panel_full
-            && !files_open;
-        let doc_full_want = !loading && side_doc.is_some() && s.doc_full && !files_open;
+            && side_panel.is_some_and(|p| matches!(p, PanelTab::Agents | PanelTab::Browser))
+            && s.panel_full;
+        let doc_full_want = !loading && side_doc.is_some() && s.doc_full;
         let doc_full_t = self
             .presence
             .doc_full
             .value(doc_full_want, 320, 260, window);
         let doc_full_settled = doc_full_t >= 0.999;
         let doc_full_active = doc_full_t > 0.001;
-        // With Files open or full-screen active, the side column stands beside the chat.
-        let below = s.doc_below && !files_open && !panel_full && !doc_full_active;
+        // With full-screen active, the side column stands beside the chat.
+        let below = s.doc_below && !panel_full && !doc_full_active;
         // The terminal dock, kept while it slides back out.
         let dock_f = self.presence.dock.frame(
             s.terminal_open.then_some(()),
@@ -1350,9 +1343,7 @@ impl Render for Workspace {
         // A file opened from the Files tab is pushed over its list (and
         // pulled back); a file opened from a reply just arrives.
         let push_frame = self.presence.push.frame(
-            side_doc
-                .clone()
-                .filter(|_| side_panel.is_some() && !files_open && !below),
+            side_doc.clone().filter(|_| side_panel.is_some() && !below),
             t.size.window_in_ms,
             window,
         );
@@ -1435,7 +1426,7 @@ impl Render for Workspace {
                         - f32::from(t.size.titlebar)
                         - f32::from(t.size.statusbar);
                     (if below {
-                        stage * super::doc_pane::BELOW_SHARE
+                        stage * s.below_share
                     } else {
                         stage
                     }) - f32::from(t.size.panel_header + t.size.panel_toolbar + t.size.panel_footer)
@@ -1514,6 +1505,7 @@ impl Render for Workspace {
                         messages: s.chat().map_or(&[][..], |c| c.messages.as_slice()),
                         working: s.busy(),
                         browser: self.browser.clone().into(),
+                        explorer: self.explorer.clone().into(),
                         agents: s
                             .current
                             .and_then(|c| s.agents.get(&c))
@@ -1531,15 +1523,6 @@ impl Render for Workspace {
                         agent_strip: &s.agent_strip,
                         agent_strip_at: &s.agent_strip_at,
                         agent_jumper_focus: &s.agent_jumper_focus,
-                        open_doc: s.doc.as_ref(),
-                        project_index: s.project_file_index(),
-                        project_name: s
-                            .project_dir
-                            .file_name()
-                            .map(|n| n.to_string_lossy().to_string())
-                            .unwrap_or_else(|| "Project".into()),
-                        project_dir: &s.project_dir,
-                        explorer_menu: s.explorer_menu.as_ref(),
                         session: (tab == crate::state::PanelTab::Session)
                             .then(|| {
                                 s.current.map(|chat| {
@@ -1558,10 +1541,11 @@ impl Render for Workspace {
                     &t,
                 )
             });
-            let has_top = side_doc.is_some() || side_panel.is_some();
             let extra_rows = s.sheet_extra_rows.get(&s.doc_sheet).copied().unwrap_or(0);
             let extra_cols = s.sheet_extra_cols.get(&s.doc_sheet).copied().unwrap_or(0);
             let panel_resizing = s.panel_resizing;
+            let below_share = s.below_share;
+            let below_resizing = s.below_resizing;
             let leaving_fit = fit.clone();
             let doc_view = |f: &crate::state::FileRef, fit: super::doc_pane::Fit, leaving: bool| {
                 // A file leaving has nothing to edit or comment on any more.
@@ -1620,7 +1604,7 @@ impl Render for Workspace {
                 )
             };
             use super::motion::PushFrame;
-            let top = match (push_frame, side_doc.as_ref(), panel) {
+            let column = match (push_frame, side_doc.as_ref(), panel) {
                 (PushFrame::Forward(k), Some(f), Some(list)) => Some(super::motion::push(
                     list,
                     doc_view(f, fit, false),
@@ -1638,39 +1622,55 @@ impl Render for Workspace {
                 (_, Some(f), _) => Some(doc_view(f, fit, false)),
                 (_, None, panel) => panel,
             }
-            .map(|p| match files_open {
-                // A file or tab above, the Files pane under it.
-                true => div().flex_1().min_h_0().flex().child(p).into_any_element(),
-                false => p,
-            });
-            let column = match (top, files_open) {
-                (top, true) => Some(
-                    div()
-                        .w(px(pane_width))
-                        .h_full()
-                        .flex()
-                        .flex_col()
-                        .border_l_1()
-                        .border_color(t.colors.border)
-                        .children(top)
-                        .child(
-                            div()
-                                .when(has_top, |d| d.h(gpui::relative(FILES_SHARE)).border_t_1())
-                                .when(!has_top, |d| d.flex_1())
-                                .min_h_0()
-                                .border_color(t.colors.border)
-                                .child(self.files.clone()),
-                        )
-                        .into_any_element(),
-                ),
-                (top, false) => top,
-            }
             .map(|inner| {
-                if pane_below || panel_full || doc_full_active || side_leaving {
+                if panel_full || doc_full_active || side_leaving {
                     return inner;
                 }
                 let grip_state = self.state.clone();
                 let line = t.colors.primary;
+                if pane_below {
+                    return div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .child(inner)
+                        .child(
+                            div()
+                                .id("below-panel-grip")
+                                .occlude()
+                                .tooltip(|w, cx| {
+                                    gpui::component::tooltip::Tooltip::new(
+                                        "Drag to resize · Double-click to reset",
+                                    )
+                                    .build(w, cx)
+                                })
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .right_0()
+                                .h(px(6.))
+                                .cursor(gpui::CursorStyle::ResizeUpDown)
+                                .when(below_resizing, |d| d.bg(line.opacity(0.35)))
+                                .hover(move |st| st.bg(line.opacity(0.35)))
+                                .on_mouse_down(gpui::MouseButton::Left, move |ev, _, cx| {
+                                    grip_state.update(cx, |s, cx| {
+                                        if ev.click_count >= 2 {
+                                            s.below_share = super::doc_pane::BELOW_SHARE;
+                                            s.below_resizing = false;
+                                            s.save_window();
+                                        } else {
+                                            s.below_resizing = true;
+                                        }
+                                        cx.notify();
+                                    });
+                                    cx.stop_propagation();
+                                }),
+                        )
+                        .into_any_element();
+                }
                 div()
                     .relative()
                     .flex_none()
@@ -1688,10 +1688,10 @@ impl Render for Workspace {
                                 .build(w, cx)
                             })
                             .absolute()
-                            .left(px(-4.))
+                            .left(px(-3.))
                             .top_0()
                             .bottom_0()
-                            .w(px(8.))
+                            .w(px(6.))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -1731,7 +1731,7 @@ impl Render for Workspace {
                         .child(p)
                         .into_any_element()
                 } else if pane_below {
-                    super::motion::split_in(p, super::doc_pane::BELOW_SHARE, &t)
+                    super::motion::split_in(p, below_share, &t)
                 } else {
                     super::motion::slide_in(p, pane_width, pane_below, &t)
                 }),
@@ -2039,13 +2039,6 @@ impl Render for Workspace {
                     this.open_session_tab(window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &ToggleFiles, _, cx| {
-                this.state.update(cx, |s, cx| s.toggle_files(cx))
-            }))
-            .on_action(cx.listener(|this, _: &ShowChatFiles, _, cx| {
-                this.state
-                    .update(cx, |s, cx| s.toggle_panel_tab(PanelTab::Files, cx))
-            }))
             .on_action(cx.listener(|this, _: &OpenDocuments, _, cx| {
                 this.state.update(cx, |s, cx| {
                     s.screen = crate::state::Screen::Documents;
@@ -2293,14 +2286,31 @@ impl Render for Workspace {
                     cx.notify();
                 })
             }))
-            .on_action(cx.listener(|this, _: &ToggleDocFull, _, cx| {
-                this.state.update(cx, |s, cx| {
-                    if s.doc.is_none() {
-                        s.show_toast("Open a file first to view it full screen.", cx);
-                    } else {
+            .on_action(cx.listener(|this, _: &ToggleDocFull, window, cx| {
+                enum Kind {
+                    Doc,
+                    Panel(bool),
+                    None,
+                }
+                let kind = this.state.update(cx, |s, cx| {
+                    if s.doc.is_some() {
                         s.toggle_doc_full(cx);
+                        Kind::Doc
+                    } else if matches!(s.panel, Some(PanelTab::Agents | PanelTab::Browser)) {
+                        s.toggle_panel_full(cx);
+                        Kind::Panel(s.panel_full)
+                    } else {
+                        s.show_toast("Open a file, Agents, or Browser first to view full screen.", cx);
+                        Kind::None
                     }
-                })
+                });
+                if let Kind::Panel(full) = kind {
+                    if full {
+                        window.focus(&this.focus, cx);
+                    } else {
+                        this.focus_composer(window, cx);
+                    }
+                }
             }))
             .on_action(cx.listener(|this, _: &ToggleSidebar, window, cx| {
                 let compact = is_compact(window, cx.theme());
@@ -2434,7 +2444,10 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &TogglePanelFull, window, cx| {
                 let full = this.state.update(cx, |s, cx| {
-                    if s.panel != Some(crate::state::PanelTab::Agents) {
+                    if !matches!(
+                        s.panel,
+                        Some(crate::state::PanelTab::Agents | crate::state::PanelTab::Browser)
+                    ) {
                         s.show_panel(crate::state::PanelTab::Agents, cx);
                     }
                     s.toggle_panel_full(cx);
@@ -2490,7 +2503,12 @@ impl Render for Workspace {
                     } else if s.doc_finding {
                         // The find bar first, then the file.
                         s.toggle_doc_find(cx);
-                    } else if s.panel_full && s.panel == Some(crate::state::PanelTab::Agents) {
+                    } else if s.panel_full
+                        && matches!(
+                            s.panel,
+                            Some(crate::state::PanelTab::Agents | crate::state::PanelTab::Browser)
+                        )
+                    {
                         s.panel_full = false;
                         cx.notify();
                     } else if s.doc_full && s.doc.is_some() {
@@ -2845,16 +2863,17 @@ impl Render for Workspace {
             }))
             .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, window, cx| {
                 let compact = is_compact(window, cx.theme());
-                let (term_drag, panel_drag, sidebar_w, terminal_open) = {
+                let (term_drag, panel_drag, below_drag, sidebar_w, terminal_open) = {
                     let s = this.state.read(cx);
                     (
                         s.terminal_resizing,
                         s.panel_resizing,
+                        s.below_resizing,
                         sidebar_room(s, compact, cx.theme()).1,
                         s.terminal_open,
                     )
                 };
-                if !term_drag && !panel_drag {
+                if !term_drag && !panel_drag && !below_drag {
                     return;
                 }
                 // A drag lasts while the button is held: a release that went
@@ -2864,6 +2883,7 @@ impl Render for Workspace {
                     this.state.update(cx, |s, cx| {
                         s.terminal_resizing = false;
                         s.panel_resizing = false;
+                        s.below_resizing = false;
                         s.save_window();
                         cx.notify();
                     });
@@ -2890,15 +2910,26 @@ impl Render for Workspace {
                         s.panel_share = Some(share);
                         cx.notify();
                     });
+                } else if below_drag {
+                    let t = cx.theme();
+                    let vh = f32::from(window.viewport_size().height);
+                    let stage_bottom = vh - f32::from(t.size.statusbar);
+                    let stage = (stage_bottom - f32::from(t.size.titlebar)).max(1.);
+                    let share = ((stage_bottom - f32::from(ev.position.y)) / stage).clamp(0.2, 0.75);
+                    this.state.update(cx, |s, cx| {
+                        s.below_share = share;
+                        cx.notify();
+                    });
                 }
             }))
             .on_mouse_up(
                 gpui::MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     this.state.update(cx, |s, cx| {
-                        if s.terminal_resizing || s.panel_resizing {
+                        if s.terminal_resizing || s.panel_resizing || s.below_resizing {
                             s.terminal_resizing = false;
                             s.panel_resizing = false;
+                            s.below_resizing = false;
                             s.save_window();
                             cx.notify();
                         }
@@ -3030,7 +3061,6 @@ struct Presences {
     side: super::motion::Presence<(
         Option<crate::state::FileRef>,
         Option<crate::state::PanelTab>,
-        bool,
     )>,
     doc_full: super::motion::Tween,
     /// The side panel narrowing to the Session tab's width and back.

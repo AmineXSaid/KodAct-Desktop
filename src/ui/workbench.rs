@@ -172,11 +172,32 @@ fn empty(t: &Theme, title: &str, body: &str, action: Option<AnyElement>) -> AnyE
         .into_any_element()
 }
 
-/// The Plan tab's task list, as calm as the Session tab: "Tasks" and how
-/// many are done, over a hairline that fills as tasks finish (gliding to its
-/// new share), then each task with the reply's card's mark, rising in one
-/// after another.
-fn tasks(t: &Theme, todos: &[(ToolStatus, String)], hot: bool) -> AnyElement {
+fn pending_plan_approval(messages: &[Message]) -> Option<(usize, usize)> {
+    messages.iter().enumerate().rev().find_map(|(m_ix, msg)| {
+        let Message::Assistant { blocks } = msg else {
+            return None;
+        };
+        blocks.iter().enumerate().rev().find_map(|(b_ix, b)| match b {
+            Block::Permission {
+                title,
+                verdict: crate::state::Verdict::Pending,
+                ..
+            } if title.as_ref() == crate::backend::PLAN_ASK_TITLE => Some((m_ix, b_ix)),
+            _ => None,
+        })
+    })
+}
+
+/// The Plan tab's task list, as calm as the Session tab: "Tasks" (collapsible)
+/// and how many are done, over a hairline that fills as tasks finish (gliding
+/// to its new share), then each task with the reply's card's mark.
+fn tasks(
+    t: &Theme,
+    state: &Entity<AppState>,
+    todos: &[(ToolStatus, String)],
+    hot: bool,
+    folded: bool,
+) -> AnyElement {
     use gpui::AnimationExt as _;
     let n = todos.len();
     let done = todos.iter().filter(|(s, _)| *s == ToolStatus::Done).count();
@@ -200,11 +221,25 @@ fn tasks(t: &Theme, todos: &[(ToolStatus, String)], hot: bool) -> AnyElement {
         )
         .into_any_element()
     };
+    let st = state.clone();
+    let hover = t.colors.hover;
     let head = div()
+        .id("plan-tasks-toggle")
         .flex()
         .items_center()
         .gap(t.space.tight)
+        .px(px(4.))
+        .mx(px(-4.))
+        .py(px(2.))
+        .rounded(t.radius.button)
+        .cursor_pointer()
+        .hover(move |d| d.bg(hover))
         .text_size(t.text.body_sm)
+        .child(super::button::disclosure(
+            !folded,
+            t.size.chevron,
+            t.colors.text_subtle,
+        ))
         .child(icon("icons/list-todo.svg", t.size.icon_sm, t.colors.text_subtle))
         .child(
             div()
@@ -220,7 +255,10 @@ fn tasks(t: &Theme, todos: &[(ToolStatus, String)], hot: bool) -> AnyElement {
                 .text_size(t.text.caption)
                 .text_color(t.colors.text_subtle)
                 .child(format!("{done} of {n}")),
-        );
+        )
+        .on_click(move |_, _, cx| {
+            st.update(cx, |s, cx| s.toggle_ui("plan:tasks-folded".into(), None, cx))
+        });
     let track = div()
         .relative()
         .w_full()
@@ -266,7 +304,9 @@ fn tasks(t: &Theme, todos: &[(ToolStatus, String)], hot: bool) -> AnyElement {
         .gap(t.space.sm)
         .child(head)
         .child(track)
-        .child(div().flex().flex_col().gap(t.space.sm).pt(t.space.xs).children(rows))
+        .when(!folded, |d| {
+            d.child(div().flex().flex_col().gap(t.space.sm).pt(t.space.xs).children(rows))
+        })
         .into_any_element()
 }
 
@@ -286,12 +326,14 @@ pub struct View<'a> {
     pub working: bool,
     /// The Browser tab's live view (`browser_view.rs`).
     pub browser: gpui::AnyView,
+    /// The Files tab's consolidated tree view (`explorer.rs`).
+    pub explorer: gpui::AnyView,
     /// The chat's sub-agents, open prompt disclosures, and focused agent.
     pub agents: &'a [crate::state::AgentRun],
     pub agents_open: &'a std::collections::HashSet<String>,
     pub ui_toggles: &'a std::collections::HashSet<String>,
     pub selected_agent: Option<String>,
-    /// True when the Agents inspector expands across the session column.
+    /// True when the Agents/Browser inspector expands across the session column.
     pub full: bool,
     pub copied: Option<SharedString>,
     pub width: f32,
@@ -304,13 +346,6 @@ pub struct View<'a> {
     pub agent_strip: &'a gpui::ScrollHandle,
     pub agent_strip_at: &'a std::cell::Cell<Option<usize>>,
     pub agent_jumper_focus: &'a std::cell::Cell<Option<usize>>,
-    /// The Files tab's explorer: the file open beside the chat, and the
-    /// project's index (None while read), name and folder.
-    pub open_doc: Option<&'a crate::state::FileRef>,
-    pub project_index: Option<std::sync::Arc<Vec<String>>>,
-    pub project_name: String,
-    pub project_dir: &'a std::path::Path,
-    pub explorer_menu: Option<&'a (crate::state::ExplorerItem, gpui::Point<gpui::Pixels>)>,
     /// The Session tab's cards, built while it shows, and its Lens readout
     /// (the context's share, once counted).
     pub session: Option<AnyElement>,
@@ -320,8 +355,8 @@ pub struct View<'a> {
     pub live: Option<AnyElement>,
 }
 
-/// The bar over a plan, as over a document in Claude's panel: what it is,
-/// its versions, Preview or Markdown, Copy and Download.
+/// The bar over a plan: wraps cleanly into 2 rows below 380px so Preview/Markdown,
+/// version arrows, Copy and Download never squeeze out the title.
 fn plan_bar(
     t: &Theme,
     state: &Entity<AppState>,
@@ -330,6 +365,7 @@ fn plan_bar(
     total: usize,
     source: bool,
     copied: bool,
+    width: f32,
 ) -> AnyElement {
     let title = plan_title(md);
     let step = |id: &'static str, path: &'static str, tip: &'static str, to: Option<usize>| {
@@ -354,16 +390,12 @@ fn plan_bar(
             bytes: None,
         },
     );
-    div()
-        .flex_none()
+    let title_block = div()
+        .flex_1()
+        .min_w_0()
         .flex()
         .items_center()
         .gap(t.space.sm)
-        .px(t.space.lg)
-        .py(t.space.sm)
-        .border_b_1()
-        .border_color(t.colors.border)
-        .bg(t.colors.surface)
         .child(
             div()
                 .flex_none()
@@ -403,7 +435,12 @@ fn plan_bar(
                             "Plan · Markdown".to_string()
                         }),
                 ),
-        )
+        );
+    let actions = div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(t.space.xs)
         .when(total > 1, |d| {
             d.child(step(
                 "plan-older",
@@ -446,8 +483,29 @@ fn plan_bar(
         .child(
             icon_button(t, "plan-download", "icons/download.svg", "Download")
                 .on_click(move |_, _, cx| saver.update(cx, |s, cx| s.download(&file, cx))),
-        )
-        .into_any_element()
+        );
+    let base = div()
+        .flex_none()
+        .px(t.space.lg)
+        .py(t.space.sm)
+        .border_b_1()
+        .border_color(t.colors.border)
+        .bg(t.colors.surface);
+    if width < 380. {
+        base.flex()
+            .flex_col()
+            .gap(t.space.xs)
+            .child(div().flex().items_center().child(title_block))
+            .child(div().flex().items_center().justify_end().child(actions))
+            .into_any_element()
+    } else {
+        base.flex()
+            .items_center()
+            .gap(t.space.sm)
+            .child(title_block)
+            .child(actions)
+            .into_any_element()
+    }
 }
 
 thread_local! {
@@ -466,17 +524,18 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
         .unwrap_or(all_plans.len().saturating_sub(1));
     let plan = all_plans.get(plan_at).cloned();
     let todos = todos(v.messages);
+    let pending_approval = pending_plan_approval(v.messages);
     // Heat only while the chat works: a task left in progress cools.
     let hot = v.working;
-    let closer = state.clone();
+    let (closer, fuller) = (state.clone(), state.clone());
     // Work going on shows in the live line under the header, on every tab,
     // so the header carries no chip of its own.
     let mut trailing: Vec<AnyElement> = Vec::new();
-    // Close, as plain as the file view's.
+    let can_full = matches!(v.tab, PanelTab::Agents | PanelTab::Browser);
     trailing.push(super::panel_chrome::window_controls(
         "panel",
-        None,
-        |_, _, _| {},
+        can_full.then_some(v.full),
+        move |_, _, cx| fuller.update(cx, |s, cx| s.toggle_panel_full(cx)),
         move |_, _, cx| closer.update(cx, |s, cx| s.close_panel(cx)),
     ));
     let header = super::panel_chrome::header(
@@ -577,55 +636,96 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                         .role(gpui::accesskit::Role::Button)
                         .aria_label("Switch to Plan")
                         .map(|d| crate::ui::button::reachable(d, t))
-                        .on_click(move |_, _, cx| {
+                        .on_click(move |_, window, cx| {
                             planner.update(cx, |s, cx| {
-                                s.set_mode(crate::modes::ModeId::Plan, cx)
-                            })
+                                s.set_mode(crate::modes::ModeId::Plan, cx);
+                                s.show_toast("Switched to Plan mode.", cx);
+                            });
+                            window.dispatch_action(Box::new(super::FocusComposer), cx);
                         })
                         .into_any_element(),
                 ),
             )
         }
-        PanelTab::Plan => pad(div())
-            .when(!todos.is_empty(), |d| d.child(tasks(t, &todos, hot)))
-            .when(!todos.is_empty() && plan.is_some(), |d| {
-                d.child(div().h(px(1.)).w_full().bg(t.colors.border))
-            })
-            .children(plan.as_ref().filter(|_| v.source).map(|md| {
-                super::source_view::render("plan-source", md, "markdown", t)
-            }))
-            .children(plan.as_ref().filter(|_| !v.source).map(|md| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(t.space.sm)
-                    .when(plan_at + 1 < all_plans.len(), |d| {
-                        d.child(
-                            div()
-                                .text_size(t.text.caption)
-                                .text_color(t.extra.warning)
-                                .child(format!(
-                                    "An earlier version. KodAct's latest plan is version {}.",
-                                    all_plans.len()
-                                )),
-                        )
-                    })
-                    .child(markdown::render_as(
-                        md,
-                        t,
-                        &CopyContext {
-                            streaming: false,
-                            state: state.clone(),
-                            key: "panel-plan".into(),
-                            copied: v.copied.clone(),
-                            scale: v.scale,
-                            sources: Default::default(),
-                            zooms: Default::default(),
-                        },
-                        Look::Document,
-                    ))
-            }))
-            .into_any_element(),
+        PanelTab::Plan => {
+            let tasks_folded = v.ui_toggles.contains("plan:tasks-folded");
+            pad(div())
+                .when_some(pending_approval, |d, (msg_ix, blk_ix)| {
+                    let st = state.clone();
+                    d.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(t.space.sm)
+                            .px(t.space.md)
+                            .py(t.space.sm)
+                            .rounded(t.radius.button)
+                            .bg(t.colors.surface)
+                            .border_1()
+                            .border_color(t.colors.border)
+                            .child(
+                                div()
+                                    .text_size(t.text.caption)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(t.colors.text_strong)
+                                    .child("Waiting for your approval"),
+                            )
+                            .child(
+                                super::button::Button::secondary(
+                                    "plan-jump-approval",
+                                    "Jump to approval",
+                                )
+                                .compact()
+                                .with_icon("icons/arrow-down.svg")
+                                .on_click(move |_, _, cx| {
+                                    st.update(cx, |s, cx| s.jump_to_block(msg_ix, blk_ix, cx));
+                                }),
+                            ),
+                    )
+                })
+                .when(!todos.is_empty(), |d| {
+                    d.child(tasks(t, &state, &todos, hot, tasks_folded))
+                })
+                .when(!todos.is_empty() && plan.is_some(), |d| {
+                    d.child(div().h(px(1.)).w_full().bg(t.colors.border))
+                })
+                .children(plan.as_ref().filter(|_| v.source).map(|md| {
+                    super::source_view::render("plan-source", md, "markdown", t)
+                }))
+                .children(plan.as_ref().filter(|_| !v.source).map(|md| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(t.space.sm)
+                        .when(plan_at + 1 < all_plans.len(), |d| {
+                            d.child(
+                                div()
+                                    .text_size(t.text.caption)
+                                    .text_color(t.extra.warning)
+                                    .child(format!(
+                                        "An earlier version. KodAct's latest plan is version {}.",
+                                        all_plans.len()
+                                    )),
+                            )
+                        })
+                        .child(markdown::render_as(
+                            md,
+                            t,
+                            &CopyContext {
+                                streaming: false,
+                                state: state.clone(),
+                                key: "panel-plan".into(),
+                                copied: v.copied.clone(),
+                                scale: v.scale,
+                                sources: Default::default(),
+                                zooms: Default::default(),
+                            },
+                            Look::Document,
+                        ))
+                }))
+                .into_any_element()
+        }
         PanelTab::Agents => super::agents_view::render(
             super::agents_view::View {
                 runs: v.agents,
@@ -642,20 +742,11 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
             v.ui_toggles,
             t,
         ),
-        // The explorer: this chat's files in their folders, then the project.
-        PanelTab::Files => super::explorer::render(
-            super::explorer::View {
-                files,
-                open: v.open_doc,
-                toggles: v.ui_toggles,
-                index: v.project_index.clone(),
-                project: v.project_name.clone(),
-                project_dir: v.project_dir,
-                menu: v.explorer_menu,
-            },
-            state.clone(),
-            t,
-        ),
+        // The consolidated explorer: toolbar, filter, and tree (`explorer.rs`).
+        PanelTab::Files => div()
+            .size_full()
+            .child(v.explorer.clone())
+            .into_any_element(),
         PanelTab::Browser => div().size_full().child(v.browser.clone()).into_any_element(),
     };
 
@@ -681,11 +772,11 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
             }
         })
     };
-    let fills = matches!(v.tab, PanelTab::Browser | PanelTab::Agents);
-    let full_agents = v.full && v.tab == PanelTab::Agents;
+    let fills = matches!(v.tab, PanelTab::Browser | PanelTab::Agents | PanelTab::Files);
+    let full_panel = v.full && can_full;
     div()
-        .when(full_agents, |d| d.flex_1().min_w_0().w_full().h_full())
-        .when(!full_agents, |d| {
+        .when(full_panel, |d| d.flex_1().min_w_0().w_full().h_full())
+        .when(!full_panel, |d| {
             d.flex_none()
                 .when(!v.below, |d| d.w(px(v.width)).h_full().border_l_1())
                 .when(v.below, |d| d.w_full().h_full().border_t_1())
@@ -704,6 +795,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                 all_plans.len(),
                 v.source,
                 v.copied.as_deref() == Some(PLAN_COPY),
+                v.width,
             )
         }))
         .children(v.live.map(|line| {

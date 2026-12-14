@@ -333,21 +333,20 @@ pub fn render(
         .saturating_duration_since(run.started);
 
     // ---- 1. Top Agent Switcher Bar ----
-    let compact_split = !v.full && v.runs.len() > 1;
-    let equal_row = compact_split && v.runs.len() <= 3;
+    let two_row = !v.full && v.runs.len() > 3;
+    let equal_row = !v.full && v.runs.len() > 1 && v.runs.len() <= 3;
 
     let prev_state = state.clone();
     let next_state = state.clone();
-    let full_state = state.clone();
-    let full_hover = t.colors.hover;
     let jumper_open = ui_toggles.contains(super::AGENT_JUMPER);
+    let show_jumper = v.runs.len() > 3;
     let jumper_button = super::agent_jumper::button(active_idx, v.runs, jumper_open, &state, t);
-    let jumper_popover = jumper_open.then(|| {
+    let jumper_popover = (show_jumper && jumper_open).then(|| {
         super::agent_jumper::popover(
             v.runs,
             active_idx,
             ui_toggles,
-            compact_split,
+            two_row,
             v.jumper_focus.take(),
             &state,
             t,
@@ -367,7 +366,7 @@ pub fn render(
                         prev_state.update(cx, |s, cx| s.cycle_agent(-1, cx))
                     }),
             )
-            .child(jumper_button)
+            .when(show_jumper, |d| d.child(jumper_button))
             .child(
                 nav_icon_button(t, "agent-next", "icons/arrow-right.svg", "Next agent")
                     .on_click(move |_, _, cx| {
@@ -376,49 +375,6 @@ pub fn render(
             )
             .children(jumper_popover)
         });
-
-    let full_active_hover = t.colors.primary.opacity(0.18);
-    let full_button = super::button::KeyRow::new(
-        "agent-full-view",
-        SharedString::from(if v.full {
-            "Switch to split view"
-        } else {
-            "Expand inspector to full view"
-        }),
-        div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(5.))
-            .h(px(26.))
-            .px(t.space.sm + px(2.))
-            .rounded(t.radius.compact)
-            .when(v.full, |d| d.bg(t.colors.primary_tint))
-            .hover(move |s| s.bg(if v.full { full_active_hover } else { full_hover }))
-            .text_size(t.text.caption)
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(if v.full {
-                t.colors.primary
-            } else {
-                t.colors.text
-            })
-            .child(icon(
-                if v.full {
-                    "icons/split.svg"
-                } else {
-                    "icons/maximize-2.svg"
-                },
-                t.size.icon_xs,
-                if v.full {
-                    t.colors.primary
-                } else {
-                    t.colors.text_muted
-                },
-            ))
-            .child(if v.full { "Split view" } else { "Full view" }),
-    )
-    .expanded(v.full)
-    .on_activate(move |_, cx| full_state.update(cx, |s, cx| s.toggle_panel_full(cx)));
 
     let tabs_strip = super::agent_strip::render(
         v.runs,
@@ -438,7 +394,7 @@ pub fn render(
         .border_color(t.colors.border)
         .bg(t.extra.panel);
 
-    let switcher = if compact_split {
+    let switcher = if two_row {
         switcher_base
             .flex()
             .flex_col()
@@ -448,10 +404,9 @@ pub fn render(
                     .w_full()
                     .flex()
                     .items_center()
-                    .justify_between()
+                    .justify_end()
                     .gap(t.space.sm)
-                    .child(nav_cluster)
-                    .child(full_button),
+                    .child(nav_cluster),
             )
             .child(tabs_strip)
     } else {
@@ -460,15 +415,16 @@ pub fn render(
             .items_center()
             .gap(t.space.sm)
             .child(div().flex_1().min_w_0().child(tabs_strip))
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(nav_cluster)
-                    .child(full_button),
-            )
+            .when(v.runs.len() > 1, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(nav_cluster),
+                )
+            })
     };
 
     // ---- 2. Focused Agent Header + At-a-Glance Summary Strip ----
@@ -1136,13 +1092,9 @@ pub fn render(
         super::agent_roster::status_line(super::agent_roster::status(run), run.steps.len(), Some(took))
     };
 
-    let footer = div()
-        .flex_none()
-        .h(px(42.))
-        .px(t.space.md)
-        .border_t_1()
-        .border_color(t.colors.border)
-        .bg(t.extra.panel)
+    let left = div()
+        .flex_1()
+        .min_w_0()
         .flex()
         .items_center()
         .gap(t.space.sm)
@@ -1159,10 +1111,13 @@ pub fn render(
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
-                .text_size(t.text.caption)
-                .text_color(t.colors.text_muted)
                 .child(footer_summary),
-        )
+        );
+    let right = div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(t.space.xs)
         .when(has_copyable, |d| {
             d.child(
                 div()
@@ -1225,6 +1180,7 @@ pub fn render(
                 )
             },
         );
+    let footer = super::panel_chrome::footer(t, left, right);
 
     div()
         .flex_1()

@@ -97,6 +97,10 @@ pub struct BrowserView {
     /// Input field for JS `prompt()` dialogs, and key identifying the prompt it was seeded for.
     dialog_input: Entity<InputState>,
     dialog_for: Option<String>,
+    /// Last download path dismissed from the transient download banner.
+    download_dismissed: Option<std::path::PathBuf>,
+    /// Browser body area bounds from the last frame, used to clamp rail widths safely.
+    view_bounds: Rc<Cell<Bounds<Pixels>>>,
     _subs: Vec<Subscription>,
 }
 
@@ -216,6 +220,8 @@ impl BrowserView {
             hand_at: None,
             dialog_input,
             dialog_for: None,
+            download_dismissed: None,
+            view_bounds: Rc::new(Cell::new(Bounds::default())),
             _subs: subs,
         }
     }
@@ -678,7 +684,8 @@ impl Render for BrowserView {
         let url = page.url.clone();
         let hover = t.colors.hover;
 
-        // The tabs, as a browser has them: the one on screen raised.
+        let single_tab = tabs.len() <= 1;
+        // The tabs, as a browser has them: shown once more than one tab is open.
         let tab_strip = div()
             .flex_none()
             .flex()
@@ -861,6 +868,35 @@ impl Render for BrowserView {
                         }),
                 )
             })
+            .when(single_tab, |d| {
+                d.child(
+                    bar_button(&t, "web-new-tab-bar", "icons/plus.svg", "New tab", true)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.send(Cmd::NewTab("about:blank".into()), cx);
+                            this.address.update(cx, |i, cx| {
+                                i.set_value("", window, cx);
+                                i.focus(window, cx);
+                            });
+                        })),
+                )
+            })
+            .child(
+                bar_button(
+                    &t,
+                    "web-agent-toggle",
+                    "icons/boxes.svg",
+                    if browser_on {
+                        "KodAct can use this browser (each step asks first)"
+                    } else {
+                        "Only you use this browser (click to let KodAct use it)"
+                    },
+                    true,
+                )
+                .when(browser_on, |d| crate::theme::selected(&t, d))
+                .on_click(|_, window, cx| {
+                    window.dispatch_action(Box::new(super::ToggleBrowser), cx);
+                }),
+            )
             .child(
                 bar_button(
                     &t,
@@ -1446,18 +1482,27 @@ impl Render for BrowserView {
         };
         // Presenting, the page alone, with a quiet way back and through.
         let present_controls = presenting.then(|| present_controls(&t, cx));
+        let view_bounds = self.view_bounds.clone();
+        let view_w = f32::from(self.view_bounds.get().size.width);
+        let show_rails = view_w <= 0. || view_w >= 280.;
+        let rail_w = px(if view_w > 0. {
+            (view_w * 0.35).min(200.)
+        } else {
+            200.
+        });
         // A deck's slides beside it: a click goes to the slide.
-        let slide_rail = slides.map(|(page, pics, at, count)| {
+        let slide_rail = slides.filter(|_| show_rails).map(|(page, pics, at, count)| {
             if pics.is_none() {
                 let st = self.state.clone();
                 cx.defer(move |cx| st.update(cx, |s, cx| s.design_want_slides(page, cx)));
             }
             let hover = t.colors.text_subtle;
             let pics = pics.unwrap_or_default();
+            let closer = self.state.clone();
             div()
                 .id("design-slides")
                 .flex_none()
-                .w(px(200.))
+                .w(rail_w)
                 .h_full()
                 .overflow_y_scroll()
                 .flex()
@@ -1468,11 +1513,27 @@ impl Render for BrowserView {
                 .border_r_1()
                 .border_color(t.colors.border)
                 .child(
-                    crate::theme::section_label(
-                        &t,
-                        &format!("{} · {count}", crate::i18n::tr("Slides")),
-                    )
-                    .px(t.space.xs),
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(t.space.xs)
+                        .pl(t.space.xs)
+                        .child(crate::theme::section_label(
+                            &t,
+                            &format!("{} · {count}", crate::i18n::tr("Slides")),
+                        ))
+                        .child(
+                            super::button::Button::icon(
+                                "design-slides-close",
+                                "icons/x.svg",
+                                "Close slides",
+                            )
+                            .compact()
+                            .on_click(move |_, _, cx| {
+                                closer.update(cx, |s, cx| s.design_set_outline(false, cx))
+                            }),
+                        ),
                 )
                 .children((1..=count).map(|n| {
                     let state = self.state.clone();
@@ -1523,13 +1584,14 @@ impl Render for BrowserView {
         });
         let outline = if slide_rail.is_some() { None } else { outline };
         // The outline beside the page: a heading's click scrolls to it.
-        let outline_rail = outline.map(|(heads, at)| {
+        let outline_rail = outline.filter(|_| show_rails).map(|(heads, at)| {
             let hover = t.colors.hover;
             let empty = heads.is_empty();
+            let closer = self.state.clone();
             div()
                 .id("design-outline")
                 .flex_none()
-                .w(px(200.))
+                .w(rail_w)
                 .h_full()
                 .overflow_y_scroll()
                 .flex()
@@ -1540,9 +1602,25 @@ impl Render for BrowserView {
                 .border_r_1()
                 .border_color(t.colors.border)
                 .child(
-                    crate::theme::section_label(&t, "Outline")
-                        .px(t.space.sm)
-                        .pb(t.space.xs),
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(t.space.xs)
+                        .pl(t.space.sm)
+                        .pb(t.space.xs)
+                        .child(crate::theme::section_label(&t, "Outline"))
+                        .child(
+                            super::button::Button::icon(
+                                "design-outline-close",
+                                "icons/x.svg",
+                                "Close outline",
+                            )
+                            .compact()
+                            .on_click(move |_, _, cx| {
+                                closer.update(cx, |s, cx| s.design_set_outline(false, cx))
+                            }),
+                        ),
                 )
                 .when(empty, |d| {
                     d.child(
@@ -1593,52 +1671,65 @@ impl Render for BrowserView {
                 }))
         });
 
+        let shown_download =
+            last_download.filter(|p| self.download_dismissed.as_ref() != Some(p));
         div()
             .key_context("Browser")
             .size_full()
             .flex()
             .flex_col()
             .when(!presenting && !bare, |d| {
-                d.child(tab_strip).child(bar).child(progress)
+                d.when(!single_tab, |d| d.child(tab_strip))
+                    .child(bar)
+                    .child(progress)
             })
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .flex()
+                    .child(
+                        canvas(move |b, _, _| view_bounds.set(b), |_, _, _, _| {})
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full(),
+                    )
                     .children(slide_rail)
                     .children(outline_rail)
                     .child(viewport.min_w_0().children(present_controls)),
             )
             .when(!presenting && !bare, |d| {
-                d.child(
-                    // The agent's access, said once at the foot.
+                d.children(shown_download.map(|path| {
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    let folder = path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+                    let dismiss_path = path.clone();
                     div()
                         .flex_none()
+                        .h(t.size.panel_footer)
                         .flex()
                         .items_center()
+                        .justify_between()
                         .gap(t.space.sm)
                         .px(t.space.md)
-                        .py(t.space.xs)
                         .border_t_1()
                         .border_color(t.colors.border)
+                        .bg(t.extra.panel)
                         .text_size(t.text.caption)
                         .text_color(t.colors.text_muted)
-                        .children(last_download.map(|path| {
-                            // The last download, named, and its folder a click away.
-                            let name = path
-                                .file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_default();
-                            let folder = path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+                        .child(
                             div()
                                 .id("web-download")
+                                .flex_1()
+                                .min_w_0()
                                 .flex()
                                 .items_center()
                                 .gap(t.space.xs)
-                                .max_w(px(220.))
                                 .cursor_pointer()
-                                .text_color(t.colors.text_muted)
                                 .child(icon(
                                     "icons/download.svg",
                                     t.size.icon_xs,
@@ -1656,32 +1747,21 @@ impl Render for BrowserView {
                                     gpui::component::tooltip::Tooltip::new("Show in folder")
                                         .build(window, cx)
                                 })
-                                .on_click(move |_, _, cx| cx.open_with_system(&folder))
-                        }))
-                        .child(icon(
-                            "icons/boxes.svg",
-                            t.size.icon_xs,
-                            t.colors.text_subtle,
-                        ))
-                        .child(div().flex_1().min_w_0().child(if browser_on {
-                            "KodAct can use this browser. Each step asks first."
-                        } else {
-                            "Only you use this browser. Turn it on for KodAct in Settings."
-                        }))
-                        .when(!browser_on, |d| {
-                            d.child(
-                                div()
-                                    .id("web-agent-on")
-                                    .cursor_pointer()
-                                    .text_color(t.colors.primary)
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child("Turn on")
-                                    .on_click(|_, window, cx| {
-                                        window.dispatch_action(Box::new(super::ToggleBrowser), cx)
-                                    }),
+                                .on_click(move |_, _, cx| cx.open_with_system(&folder)),
+                        )
+                        .child(
+                            super::button::Button::icon(
+                                "web-download-dismiss",
+                                "icons/x.svg",
+                                "Dismiss",
                             )
-                        }),
-                )
+                            .compact()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.download_dismissed = Some(dismiss_path.clone());
+                                cx.notify();
+                            })),
+                        )
+                }))
             })
             .into_any_element()
     }

@@ -314,6 +314,7 @@ pub fn render(
             .top(t.size.ribbon)
             .bottom(t.size.ribbon)
             .right(px(4.))
+            .mr(t.space.xs)
             .w(t.size.ribbon)
             .occlude()
             .cursor_pointer()
