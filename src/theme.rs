@@ -23,7 +23,7 @@ pub struct Colors {
     pub text_strong: Hsla, // ink 100% (headings)
     pub text_body: Hsla, // graphite: body text
     pub text_muted: Hsla, // ink 60%
-    pub text_subtle: Hsla, // ink 40% (placeholders, disabled)
+    pub text_subtle: Hsla, // placeholders and meta lines: AA on every ground
     pub border: Hsla,  // hairline, ink 8%
     pub hover: Hsla,   // row / ghost hover wash
     pub primary: Hsla, // the single filled-action color
@@ -368,12 +368,12 @@ impl Theme {
                 canvas: rgb(0xfcfcfc).into(),
                 surface: rgb(0xffffff).into(),
                 sidebar: rgb(0xfafafa).into(),
-                // T3 Code light text: #18181b primary (zinc-900), #71717b muted (zinc-500).
+                // T3 Code light text: #18181b primary (zinc-900), #71717b muted (zinc-500), darkened to #6a6a73 for AA under washes.
                 text: rgb(0x18181b).into(),
                 text_strong: rgb(0x18181b).into(),
                 text_body: rgb(0x18181b).into(),
                 text_muted: rgb(0x696972).into(),
-                text_subtle: rgb(0x71717b).into(),
+                text_subtle: rgb(0x6a6a73).into(),
                 border: ink(0.075),
                 hover: ink(0.035),
                 // Links, focus and selected text: ink, underlined for links.
@@ -1921,7 +1921,7 @@ mod signal_spec {
     fn surfaces_inks_and_signal_are_the_specs() {
         for (dark, want) in [
             (true, [0x000000, 0x000000, 0x000000, 0x111111, 0x1d1d1d, 0x000000, 0xf5f5f5, 0xf5f5f5, 0xa1a1a1, 0xa1a1a1, 0xe0889f, 0xa8324f, 0xfff7ef, 0x9fd39a, 0xff8a7a]),
-            (false, [0xfcfcfc, 0xfafafa, 0xfcfcfc, 0xffffff, 0xffffff, 0xf4f4f5, 0x18181b, 0x18181b, 0x696972, 0x71717b, 0x7a1f3d, 0x7a1f3d, 0xf08a1c, 0x2f6b2b, 0xb82a1a]),
+            (false, [0xfcfcfc, 0xfafafa, 0xfcfcfc, 0xffffff, 0xffffff, 0xf4f4f5, 0x18181b, 0x18181b, 0x696972, 0x6a6a73, 0x7a1f3d, 0x7a1f3d, 0xf08a1c, 0x2f6b2b, 0xb82a1a]),
         ] {
             let t = Theme::of(Look::Calm, dark);
             let (c, e) = (&t.colors, &t.extra);

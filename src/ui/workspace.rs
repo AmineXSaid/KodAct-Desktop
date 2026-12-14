@@ -925,6 +925,7 @@ impl Workspace {
                         .child(
                             div()
                                 .id("welcome-view-artifacts")
+                                .map(|d| super::button::reachable(d, &t))
                                 .text_size(t.text.caption)
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(t.colors.text_muted)
@@ -3475,6 +3476,7 @@ pub fn switcher_menu(
     let row = |id: SharedString, current: bool| {
         div()
             .id(id)
+            .map(|d| super::button::reachable(d, &t))
             .flex()
             .items_center()
             .gap(t.space.md)

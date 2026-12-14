@@ -471,6 +471,7 @@ impl Render for ProjectRail {
             .child(
                 div()
                     .id("instr-rules")
+                    .map(|d| super::button::reachable(d, &t))
                     .flex()
                     .items_center()
                     .gap(t.space.sm)
@@ -514,6 +515,7 @@ impl Render for ProjectRail {
             let tip = SharedString::from(action.clone());
             div()
                 .id(SharedString::from(format!("rail-row-{title}")))
+                .map(|d| super::button::reachable(d, &t))
                 .flex()
                 .items_center()
                 .gap(t.space.md)

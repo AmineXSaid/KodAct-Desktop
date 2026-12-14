@@ -16,7 +16,7 @@ colors:
   ink-body-dark: "#f5f5f5"
   ink-muted: "#696972"
   ink-muted-dark: "#a1a1a1"
-  ink-subtle: "#71717b"
+  ink-subtle: "#6a6a73"
   ink-subtle-dark: "#a1a1a1"
   border: "rgba(0, 0, 0, 0.08)"
   border-dark: "rgba(255, 255, 255, 0.08)"

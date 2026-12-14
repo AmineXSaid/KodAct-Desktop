@@ -131,6 +131,7 @@ impl Sidebar {
                       state: Entity<AppState>| {
             div()
                 .id(id)
+                .map(|d| super::button::reachable(d, t))
                 .flex()
                 .items_center()
                 .gap(t.space.sm)
@@ -196,6 +197,7 @@ impl Sidebar {
                 let st = self.state.clone();
                 div()
                     .id("filter-archived")
+                    .map(|d| super::button::reachable(d, t))
                     .flex()
                     .items_center()
                     .gap(t.space.sm)
@@ -234,6 +236,7 @@ impl Sidebar {
             .child(
                 div()
                     .id("chat-filter")
+                    .map(|d| super::button::reachable(d, t))
                     .p(px(3.))
                     .rounded(t.radius.small)
                     .cursor_pointer()
@@ -890,6 +893,7 @@ impl Render for Sidebar {
                                     .child(
                                         div()
                                             .id(("pin", id))
+                                            .map(|d| super::button::reachable(d, &t))
                                             .role(gpui::accesskit::Role::Button)
                                             .aria_label(if pinned { "Unpin" } else { "Pin" })
                                             .p(px(3.))
@@ -912,6 +916,7 @@ impl Render for Sidebar {
                                     .child(
                                         div()
                                             .id(("chat-more", id))
+                                            .map(|d| super::button::reachable(d, &t))
                                             .role(gpui::accesskit::Role::Button)
                                             .aria_label("More for this chat")
                                             .p(px(3.))
@@ -1390,6 +1395,7 @@ pub fn rail(
         .child(
             div()
                 .id("rail-new-chat")
+                .map(|d| super::button::reachable(d, t))
                 .role(gpui::accesskit::Role::Button)
                 .aria_label("New chat")
                 .size(t.size.hit)

@@ -303,6 +303,7 @@ fn context_menu(
             menu = menu.child(
                 div()
                     .id(SharedString::from(format!("explorer-act-{label}")))
+                    .map(|d| super::button::reachable(d, t))
                     .h(t.size.menu_row)
                     .px(t.space.sm)
                     .flex()

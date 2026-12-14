@@ -494,6 +494,7 @@ fn memory_line(
         .child(
             div()
                 .id(SharedString::from(format!("memory-undo-{chat}")))
+                .map(|d| super::button::reachable(d, t))
                 .cursor_pointer()
                 .text_color(t.colors.text)
                 .hover(|st| st.underline())
@@ -802,6 +803,7 @@ fn notice(text: &SharedString, error: bool, cx: &ItemContext, t: &Theme) -> AnyE
                     let full = text.clone();
                     div()
                         .id(SharedString::from(format!("notice-raw-{key}")))
+                        .map(|d| super::button::reachable(d, t))
                         .mt(t.space.xs)
                         .line_clamp(2)
                         .text_size(t.text.caption)
@@ -907,6 +909,7 @@ fn user(
         };
         div()
             .id(SharedString::from(id.clone()))
+            .map(|d| super::button::reachable(d, t))
             .size(t.size.control - px(4.))
             .flex()
             .items_center()
@@ -1716,6 +1719,7 @@ fn diff_review(
         rows = rows.child(
             div()
                 .id(group.clone())
+                .map(|d| super::button::reachable(d, t))
                 .group(group.clone())
                 .relative()
                 .flex()
@@ -3102,6 +3106,7 @@ fn review_controls(call: &ToolCall, b: usize, cx: &ItemContext, t: &Theme) -> Op
     let key = format!("{}-{}-{b}", cx.chat, cx.index);
     let preview = div()
         .id(SharedString::from(format!("preview-{key}")))
+        .map(|d| super::button::reachable(d, t))
         .flex()
         .items_center()
         .gap(px(3.))
@@ -3141,6 +3146,7 @@ fn file_review(call: &ToolCall, b: usize, cx: &ItemContext, t: &Theme) -> Option
     let small = |id: String, label: &'static str, path: &'static str, color: gpui::Hsla| {
         div()
             .id(SharedString::from(id))
+            .map(|d| super::button::reachable(d, t))
             .flex()
             .items_center()
             .gap(px(3.))
@@ -4318,6 +4324,7 @@ fn permission_card(
                 let st = cx.state.clone();
                 fact("icons/folder.svg", format!("In {}", short_path(r)))
                     .id("perm-root")
+                    .map(|d| super::button::reachable(d, t))
                     .cursor_pointer()
                     .hover(|d| d.text_color(t.colors.text_strong))
                     .tooltip(move |w, cx| {
@@ -4336,6 +4343,7 @@ fn permission_card(
         .map(|n| {
             div()
                 .id(id("more"))
+                .map(|d| super::button::reachable(d, t))
                 .w_full()
                 .px(t.space.lg)
                 .pt(t.space.sm)
