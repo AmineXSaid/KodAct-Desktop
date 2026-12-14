@@ -116,6 +116,8 @@ icons!(
     "database",
     "folder-open",
     "git-branch",
+    "git-commit-horizontal",
+    "git-merge",
     "globe",
     "hand",
     "image",

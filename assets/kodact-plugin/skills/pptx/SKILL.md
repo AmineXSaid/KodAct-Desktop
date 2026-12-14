@@ -15,6 +15,11 @@ The scripts are in `${KODACT_SKILL_DIR}/scripts`. Call them with `python` and th
 
 ## Make a new deck: plan, build, check, look
 
+**Quality first, then no wasted turns.** Every step below stays: plan, build, check, fix every
+error and every `note:`, look, and fix what the look shows. What saves time is fewer turns, not
+fewer checks: build the opening (the first two or three slides) in one call so the file shows at once, then the rest a
+part of the story per call; check and look together in one call (`finish.py`).
+
 1. **Plan before any file.** Who is it for, and what should they think or do after the last
    slide? Write the story as 6-12 slide titles that read as sentences ("Cells are the body's
    building blocks", not "Cells"). One idea per slide. Pick a layout per slide from what the idea
@@ -36,7 +41,7 @@ The scripts are in `${KODACT_SKILL_DIR}/scripts`. Call them with `python` and th
    even when the request names colours ("dark title bar", "one accent") or an earlier build
    script in the project has its own: reshape those to the design system's colours. `validate.py`
    fails a deck that doesn't use the design system's accent.
-3. **Add the slides**, a few per call, as JSON (a list, or `@slides.json`):
+3. **Add the slides**, a part of the story per call after the opening, as JSON (a list, or `@slides.json`):
    `python "$T/pptx_tool.py" add deck.pptx --json @slides.json`.
    Every layout and its keys: `python "$T/pptx_tool.py" --help`. A slide:
    `{"layout": "steps", "title": "How doctors help", "items": ["Find: tests show where", "Treat: medicine or surgery", "Check: visits after"], "notes": "What to say"}`.
@@ -64,18 +69,17 @@ The scripts are in `${KODACT_SKILL_DIR}/scripts`. Call them with `python` and th
    `notes`, with the theme's colours (`ink`, `soft`, `accent`, `accent0`-`accent5`) and sizes
    (`title`, `h1`-`h3`, `lead`, `body`, `small`, `caption`, `stat`). Use layouts for most slides
    and the kit where the content asks for its own shape; both pass through the same check.
-4. **Check it**: `python "$T/validate.py" deck.pptx`. It fails on what looks broken: content cut
-   off by the slide edge, text overflowing its box (measured in the slide's own fonts), words
-   printed over words, and any XML PowerPoint would refuse or repair (checked against the Office
-   Open XML schemas). Fix
-   every error and run it again. Warnings (an empty placeholder, an off-centre title, tiny type,
-   a wall of text) are worth fixing too.
-5. **Look at it once**: `python "$T/render_preview.py" deck.pptx --out-dir preview --grid`, then
-   open `preview/grid-1.png` (12 slides per image) and look for what a person would notice:
-   uneven spacing, a crowded slide, low contrast, a slide that says nothing. Open a single
-   `slide-N.png` only to inspect a detail. Don't read every slide image: the grid is enough and
-   much cheaper.
-6. **Reply** with the file's name, one line on its story, and what the check and the look
+4. **Check it and look at it, in one call**:
+   `python "${KODACT_SKILL_DIR}/../../scripts/finish.py" deck.pptx`. It runs `validate.py` while
+   the preview is drawn and prints the verdict and the grid to open. The check fails on what looks
+   broken: content cut off by the slide edge, text overflowing its box (measured in the slide's
+   own fonts), words printed over words, and any XML PowerPoint would refuse or repair (the
+   Office Open XML schemas). Fix every error and run it again. Warnings (an empty placeholder, an
+   off-centre title, tiny type, a wall of text) are worth fixing too. Open the grid once (12
+   slides per image) for what a person would notice: uneven spacing, a crowded slide, low
+   contrast, a slide that says nothing. For a detail, open that slide's
+   `preview/slide-N.png`; don't read every slide image.
+5. **Reply** with the file's name, one line on its story, and what the check and the look
    changed. Don't paste the slide text back.
 
 On Windows the preview is drawn by PowerPoint itself when it is installed (through

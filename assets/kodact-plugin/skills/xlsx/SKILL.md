@@ -16,6 +16,11 @@ The scripts are in `${KODACT_SKILL_DIR}/scripts`. Call them with `python` and th
 
 ## Make a new workbook: plan, build, compute, audit, look
 
+**Quality first, then no wasted turns.** Every step below stays: plan, build, check, fix every
+error and every `note:`, look, and fix what the look shows. What saves time is fewer turns, not
+fewer checks: build the opening (the first sheet) in one call so the file shows at once, then the rest a
+part of the story per call; check and look together in one call (`finish.py`).
+
 1. **Plan before any file.** What question does the sheet answer, and what will the person
    change? Inputs (numbers people type) go in one place, calculations refer to them, results are
    formulas: never type a number a formula could compute, never type a total.
@@ -32,22 +37,23 @@ The scripts are in `${KODACT_SKILL_DIR}/scripts`. Call them with `python` and th
    `sys.path.insert(0, r"${KODACT_SKILL_DIR}/../../scripts")`), never hex values of your own,
    even when the request names colours or an earlier build script in the project has its own:
    change those. The audit (step 4) fails a workbook that doesn't use the design system's accent.
-3. **Add blocks** as JSON (a list, or `@blocks.json`):
+3. **Add blocks** as JSON (a list, or `@blocks.json`), a sheet or a part per call after the first:
    `python "$T/xlsx_tool.py" add book.xlsx --json @blocks.json`. Every block and its keys:
    `python "$T/xlsx_tool.py" --help`. A `table` is a real Excel Table: `formats` per column (usd,
    eur, money, int, dec, pct, date, text or an Excel format), `formulas` per column in Table
    syntax (`"=[@Q3]-[@Q2]"`), `totals` (`sum`, `average`…), `bars` and `scale` for data bars and
    colour scales. `add` prints each table's range: `kpis` formulas and `chart` ranges refer to it.
    A new sheet: `{"block": "sheet", "sheet": "Data"}`; `"sheet"` on any block targets one.
-4. **Compute and audit**: `python "$T/recalc_and_verify.py" book.xlsx --in-place`. It has Excel
+4. **Compute, audit and look, in one call**:
+   `python "${KODACT_SKILL_DIR}/../../scripts/finish.py" book.xlsx`. It runs
+   `recalc_and_verify.py --in-place`, then draws the preview and prints the grid to open. It has Excel
    (on Windows, when installed) or LibreOffice compute every formula, saves the values in the
    file, and fails on any formula error (#DIV/0!, #REF!, #NAME?…), when the formulas could not be
    computed at all, or on XML Excel would refuse or repair (the Office Open XML schemas). Fix each error at its cause and run it again. Its warnings flag a total typed
    as a number and functions that need the `_xlfn.` prefix.
-5. **Look at it once**: `python "$T/render_preview.py" book.xlsx --out-dir preview --grid`, then
-   open `preview/grid-1.png`: columns too narrow (####), a chart over a table, a sheet that prints
-   on ten pages. Don't open every page image.
-6. **Reply** with the file's name, what it calculates, and the key results (from the audit or
+   Open the grid once: columns too narrow (####), a chart over a table, a sheet that prints on
+   ten pages. Don't open every page image.
+5. **Reply** with the file's name, what it calculates, and the key results (from the audit or
    `read`). Don't paste whole sheets back.
 
 From a CSV in one step: `python "$T/xlsx_tool.py" create book.xlsx --csv data.csv` (sheet

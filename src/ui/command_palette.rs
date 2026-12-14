@@ -991,6 +991,32 @@ impl CommandPalette {
         if let Some(c) = s.chat().filter(|c| !c.messages.is_empty()) {
             let mut chat = Vec::new();
             if c.worktree.is_some() {
+                chat.extend([
+                    act(
+                        "Worktree: commit this chat's changes…",
+                        "icons/git-commit-horizontal.svg",
+                        None,
+                        Box::new(CommitWorktree),
+                    ),
+                    act(
+                        "Worktree: push its branch",
+                        "icons/arrow-up.svg",
+                        None,
+                        Box::new(PushWorktree),
+                    ),
+                    act(
+                        "Worktree: open a pull request",
+                        "icons/git-pull-request.svg",
+                        None,
+                        Box::new(OpenWorktreePr),
+                    ),
+                    act(
+                        "Worktree: merge into its base branch…",
+                        "icons/git-merge.svg",
+                        None,
+                        Box::new(MergeWorktree),
+                    ),
+                ]);
                 chat.push(act(
                     "Remove this chat's worktree",
                     "icons/git-branch.svg",

@@ -1643,22 +1643,12 @@ impl Chat {
             .iter()
             .rposition(|m| matches!(m, Message::User { .. }))
             .map_or(0, |i| i + 1);
-        let mut seen: Vec<&str> = vec![];
-        for m in &self.messages[since..] {
-            if let Message::Assistant { blocks } = m {
-                for b in blocks {
-                    if let Block::Tool(t) = b {
-                        if matches!(t.kind, ToolKind::Edit | ToolKind::Write)
-                            && t.status != ToolStatus::Declined
-                            && !seen.contains(&t.target.as_ref())
-                        {
-                            seen.push(t.target.as_ref());
-                        }
-                    }
-                }
-            }
-        }
-        seen.len()
+        files_changed_in(&self.messages[since..]).len()
+    }
+
+    /// Every file the chat changed (and you didn't decline), first change first.
+    pub fn changed_files(&self) -> Vec<String> {
+        files_changed_in(&self.messages)
     }
 
     /// What the chat has used: output tokens written over its turns
@@ -2295,6 +2285,11 @@ pub enum Confirm {
         force: bool,
         body: String,
     },
+    /// Merge this chat's worktree branch into its base? `body` says what goes in.
+    MergeWorktree {
+        chat: usize,
+        body: String,
+    },
 }
 
 /// A command `/` offers, and the group it is listed under.
@@ -2867,6 +2862,13 @@ pub struct AppState {
     /// The running cost each chat's KodAct process last reported: a new
     /// report adds only what came since.
     cost_seen: std::collections::HashMap<usize, f64>,
+    /// What each worktree chat's worktree holds, as last read off the UI
+    /// thread (`worktree::pending`): the Worktree card and the branch chip.
+    pub wt_status: std::collections::HashMap<usize, crate::worktree::Pending>,
+    /// A worktree action under way for a chat, in words ("Committing…").
+    pub wt_busy: std::collections::HashMap<usize, &'static str>,
+    /// The commit sheet: the chat, and the message drafted for it.
+    pub commit_sheet: Option<(usize, String)>,
     /// Chats whose next text starts a new block rather than running on.
     fresh_block: std::collections::HashSet<usize>,
     /// The Settings window is open, on this section.
@@ -3349,6 +3351,9 @@ impl AppState {
             goal_waiting: Default::default(),
             turn_started: Default::default(),
             cost_seen: Default::default(),
+            wt_status: Default::default(),
+            wt_busy: Default::default(),
+            commit_sheet: None,
             fresh_block: Default::default(),
             settings_open: false,
             settings_tab: SettingsTab::General,
@@ -5321,6 +5326,7 @@ impl AppState {
         if self.current != Some(id) {
             self.doc = None;
             self.find = None;
+            self.refresh_worktree(id, cx);
         }
         self.current = Some(id);
         self.sync_mode();
@@ -14190,7 +14196,8 @@ fix everything under 8, render it again to check, then tell me the scores before
             None => {
                 let id = self.next_id;
                 self.next_id += 1;
-                let first = text.lines().next().unwrap_or_default();
+                // Its words, without the Markdown around them.
+                let first = crate::preview_text::first_line(&text, 200).unwrap_or_default();
                 let first = if first.is_empty() {
                     attachments
                         .first()
@@ -14278,6 +14285,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                 branch,
                 base: "main".into(),
             });
+            self.refresh_worktree(id, cx);
         }
         self.snapshot_memory(id);
         // "goal: <condition>" sets a goal KodAct is working toward, so the
@@ -14398,6 +14406,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                 }
                 let _ = this.update(cx, |s, cx| {
                     s.replies.remove(&id);
+                    s.refresh_worktree(id, cx);
                     // Finished while you were elsewhere: it waits as unread.
                     if s.current != Some(id) {
                         if let Some(c) = s.chat_mut(id) {
@@ -15442,6 +15451,8 @@ fix everything under 8, render it again to check, then tell me the scores before
                 }
                 // The turn changed what fills the context: ask again.
                 self.ask_context_usage(chat);
+                // And what its worktree holds.
+                self.refresh_worktree(chat, cx);
                 let seconds = if ms > 0 {
                     ms as f32 / 1000.
                 } else {
@@ -16049,6 +16060,7 @@ impl AppState {
                     ),
                 }
                 s.mark_dirty(id, cx);
+                s.refresh_worktree(id, cx);
                 s.send_to_forge(id, text, attachments, cx);
                 cx.notify();
             });
@@ -17231,6 +17243,219 @@ impl AppState {
         }
         self.mark_dirty(id, cx);
         cx.notify();
+    }
+
+    /// Read again what chat `id`'s worktree holds, off this thread. The
+    /// demo has no repository: its worktree holds the files the chat changed.
+    pub fn refresh_worktree(&mut self, id: usize, cx: &mut Context<Self>) {
+        let Some(wt) = self.chat_worktree(id).cloned() else {
+            self.wt_status.remove(&id);
+            return;
+        };
+        if demo_mode() {
+            let changed = self.chats.iter().find(|c| c.id == id).map_or(0, |c| c.changed_files().len());
+            let p = self.wt_status.entry(id).or_default();
+            if p.ahead == 0 && p.unpushed.is_none() {
+                p.dirty = changed;
+            }
+            return cx.notify();
+        }
+        let Some(place) = self.worktree_place(id) else { return };
+        let task = cx.background_spawn(async move { crate::worktree::pending(&place, &wt) });
+        cx.spawn(async move |this, cx| {
+            if let Ok(p) = task.await {
+                let _ = this.update(cx, |s, cx| {
+                    s.wt_status.insert(id, p);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Run a worktree action off this thread, saying `doing` meanwhile;
+    /// `done` gets its result back here, then what the worktree holds is
+    /// read again.
+    fn worktree_job<T: Send + 'static>(
+        &mut self,
+        id: usize,
+        doing: &'static str,
+        job: impl FnOnce(&crate::worktree::Place, &crate::worktree::Worktree) -> Result<T, String> + Send + 'static,
+        done: impl FnOnce(&mut Self, Result<T, String>, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        if self.wt_busy.contains_key(&id) {
+            return;
+        }
+        let (Some(wt), Some(place)) = (self.chat_worktree(id).cloned(), self.worktree_place(id))
+        else {
+            return self.show_toast("This chat has no worktree of its own.", cx);
+        };
+        self.wt_busy.insert(id, doing);
+        cx.notify();
+        let task = cx.background_spawn(async move { job(&place, &wt) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |s, cx| {
+                s.wt_busy.remove(&id);
+                done(s, result, cx);
+                s.refresh_worktree(id, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Open the commit sheet for chat `id`, its message drafted from the chat.
+    pub fn ask_commit_worktree(&mut self, id: usize, cx: &mut Context<Self>) {
+        self.chat_menu = None;
+        let Some(c) = self.chats.iter().find(|c| c.id == id && c.worktree.is_some()) else {
+            return self.show_toast("This chat has no worktree of its own.", cx);
+        };
+        if self.wt_status.get(&id).is_some_and(|p| p.dirty == 0) {
+            return self.show_toast("Nothing to commit: every change is already committed.", cx);
+        }
+        self.commit_sheet = Some((id, commit_draft(&c.title, &c.changed_files())));
+        cx.notify();
+    }
+
+    /// Commit everything chat `id`'s worktree changed, with `message`.
+    pub fn commit_worktree(&mut self, id: usize, message: String, cx: &mut Context<Self>) {
+        self.commit_sheet = None;
+        let message = message.trim().to_string();
+        if demo_mode() {
+            let p = self.wt_status.entry(id).or_default();
+            p.dirty = 0;
+            p.ahead += 1;
+            p.unpushed = p.unpushed.map(|n| n + 1);
+            let subject = message.lines().next().unwrap_or_default().to_string();
+            return self.show_toast(format!("Committed: {subject}"), cx);
+        }
+        self.worktree_job(
+            id,
+            "Committing…",
+            move |place, wt| crate::worktree::commit(place, wt, &message),
+            |s, r, cx| match r {
+                Ok(sha) => s.show_toast(format!("Committed {sha}."), cx),
+                Err(e) => s.show_toast(format!("Couldn't commit: {e}"), cx),
+            },
+            cx,
+        );
+    }
+
+    /// Push chat `id`'s worktree branch to origin.
+    pub fn push_worktree(&mut self, id: usize, cx: &mut Context<Self>) {
+        let Some(branch) = self.chat_worktree(id).map(|w| w.branch.clone()) else {
+            return self.show_toast("This chat has no worktree of its own.", cx);
+        };
+        if self.wt_status.get(&id).is_some_and(|p| p.ahead == 0) {
+            return self.show_toast("Nothing to push yet: commit the chat's changes first.", cx);
+        }
+        if demo_mode() {
+            self.wt_status.entry(id).or_default().unpushed = Some(0);
+            return self.show_toast(format!("Pushed {branch} to origin."), cx);
+        }
+        self.worktree_job(
+            id,
+            "Pushing…",
+            crate::worktree::push,
+            move |s, r, cx| match r {
+                Ok(()) => s.show_toast(format!("Pushed {branch} to origin."), cx),
+                Err(e) => s.show_toast(format!("Couldn't push: {e}"), cx),
+            },
+            cx,
+        );
+    }
+
+    /// Open a pull request from chat `id`'s worktree branch: pushed first
+    /// when origin lacks its commits.
+    pub fn open_worktree_pr(&mut self, id: usize, cx: &mut Context<Self>) {
+        let Some(wt) = self.chat_worktree(id).cloned() else {
+            return self.show_toast("This chat has no worktree of its own.", cx);
+        };
+        let status = self.wt_status.get(&id).cloned().unwrap_or_default();
+        if status.ahead == 0 {
+            return self.show_toast("Nothing for a pull request yet: commit the chat's changes first.", cx);
+        }
+        if demo_mode() {
+            self.wt_status.entry(id).or_default().unpushed = Some(0);
+            return self.show_toast(format!("Opened a pull request from {} into {}.", wt.branch, wt.base), cx);
+        }
+        let push_first = status.unpushed != Some(0);
+        self.worktree_job(
+            id,
+            "Opening a pull request…",
+            move |place, wt| {
+                if push_first {
+                    crate::worktree::push(place, wt)?;
+                }
+                crate::worktree::open_pr(place, wt)
+            },
+            |s, r, cx| match r {
+                Ok(crate::worktree::PrOpened::Made(url)) => {
+                    s.show_toast("Opened the pull request.", cx);
+                    cx.open_url(&url);
+                }
+                Ok(crate::worktree::PrOpened::Compare(url)) => {
+                    s.show_toast("Pushed. Finish the pull request on GitHub.", cx);
+                    cx.open_url(&url);
+                }
+                Err(e) => s.show_toast(format!("Couldn't open a pull request: {e}"), cx),
+            },
+            cx,
+        );
+    }
+
+    /// Ask, then merge chat `id`'s worktree branch into its base.
+    pub fn ask_merge_worktree(&mut self, id: usize, cx: &mut Context<Self>) {
+        self.chat_menu = None;
+        let Some(wt) = self.chat_worktree(id).cloned() else {
+            return self.show_toast("This chat has no worktree of its own.", cx);
+        };
+        let status = self.wt_status.get(&id).cloned().unwrap_or_default();
+        if status.dirty > 0 {
+            return self.show_toast("Commit the chat's changes before merging them.", cx);
+        }
+        if status.ahead == 0 {
+            return self.show_toast(format!("Nothing to merge: {} has every commit.", wt.base), cx);
+        }
+        let commits = if status.ahead == 1 { "1 commit".to_string() } else { format!("{} commits", status.ahead) };
+        self.confirm = Some(Confirm::MergeWorktree {
+            chat: id,
+            body: format!(
+                "{commits} {} into {base} in the project's own checkout, with a merge commit. \
+                 The checkout must be on {base} with nothing uncommitted. If the branches conflict, \
+                 nothing changes.",
+                if status.ahead == 1 { "goes" } else { "go" },
+                base = wt.base
+            ),
+        });
+        cx.notify();
+    }
+
+    /// Merge chat `id`'s worktree branch into its base now (after you agreed).
+    pub fn merge_worktree(&mut self, id: usize, cx: &mut Context<Self>) {
+        let Some(wt) = self.chat_worktree(id).cloned() else { return };
+        if demo_mode() {
+            let p = self.wt_status.entry(id).or_default();
+            p.ahead = 0;
+            return self.show_toast(format!("Merged {} into {}.", wt.branch, wt.base), cx);
+        }
+        self.worktree_job(
+            id,
+            "Merging…",
+            crate::worktree::merge_back,
+            move |s, r, cx| match r {
+                Ok(()) => {
+                    s.show_toast(format!("Merged {} into {}.", wt.branch, wt.base), cx);
+                    // The project's own checkout moved: read it again.
+                    if let Some(project) = s.chats.iter().find(|c| c.id == id).map(|c| c.project) {
+                        s.load_repo(project, cx);
+                    }
+                }
+                Err(e) => s.show_toast(format!("Couldn't merge: {e}"), cx),
+            },
+            cx,
+        );
     }
 
     /// KodAct keeps a memory for project `id`, or doesn't.
@@ -21338,5 +21563,63 @@ mod sharp_tests {
         assert_eq!(super::sharp_scale(1191., 892), 2.5); // 100% on 1.5x
         assert_eq!(super::sharp_scale(1588., 892), 3.); // 100% on 2x
         assert_eq!(super::sharp_scale(6000., 892), 4.); // capped
+    }
+}
+
+/// The distinct files that Edit and Write calls in `messages` changed.
+fn files_changed_in(messages: &[Message]) -> Vec<String> {
+    let mut seen: Vec<String> = vec![];
+    for m in messages {
+        if let Message::Assistant { blocks } = m {
+            for b in blocks {
+                if let Block::Tool(t) = b {
+                    if matches!(t.kind, ToolKind::Edit | ToolKind::Write)
+                        && t.status != ToolStatus::Declined
+                        && !seen.iter().any(|f| f == t.target.as_ref())
+                    {
+                        seen.push(t.target.to_string());
+                    }
+                }
+            }
+        }
+    }
+    seen
+}
+
+/// A commit message drafted from the chat: its title as the subject, and
+/// the files it changed (their names) as the body. You edit it before it goes.
+pub fn commit_draft(title: &str, files: &[String]) -> String {
+    let subject: String = title.trim().trim_end_matches('.').chars().take(72).collect();
+    let subject = if subject.is_empty() { "Changes from KodAct".to_string() } else { subject };
+    if files.is_empty() {
+        return subject;
+    }
+    let names: Vec<String> = files
+        .iter()
+        .map(|f| {
+            let f = f.replace('\\', "/");
+            let parts: Vec<&str> = f.rsplit('/').take(2).collect();
+            parts.into_iter().rev().collect::<Vec<_>>().join("/")
+        })
+        .collect();
+    format!("{subject}\n\nChanged {}.", names.join(", "))
+}
+
+#[cfg(test)]
+mod commit_tests {
+    use super::*;
+
+    #[test]
+    fn a_commit_message_is_drafted_from_the_chat() {
+        assert_eq!(commit_draft("Fix the scroll jank.", &[]), "Fix the scroll jank");
+        assert_eq!(commit_draft("  ", &[]), "Changes from KodAct");
+        assert_eq!(
+            commit_draft(
+                "Fix the scroll jank",
+                &["/home/me/app/src/ui/markdown.rs".into(), "C:\\app\\tests\\scroll.rs".into()]
+            ),
+            "Fix the scroll jank\n\nChanged ui/markdown.rs, tests/scroll.rs."
+        );
+        assert!(commit_draft(&"word ".repeat(30), &[]).chars().count() <= 72);
     }
 }

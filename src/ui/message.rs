@@ -1023,9 +1023,10 @@ fn user(
         .into_any_element()
 }
 
-/// Your message as you typed it, as Claude shows it: plain text, line
-/// breaks kept, only the mentions coloured. Nothing in it is read as
-/// Markdown, so a pasted transcript is never taken for code.
+/// Your message as Claude shows it: its Markdown rendered (bold, lists,
+/// code), as the composer styled it while you typed. A message that names
+/// a `/skill` or an `@path` keeps its text as typed, so the mentions keep
+/// their colour.
 fn user_parts(text: &SharedString, key: &str, cx: &ItemContext, t: &Theme) -> Vec<AnyElement> {
     let body = text.trim_matches('\n');
     if body.trim().is_empty() {
@@ -1038,6 +1039,21 @@ fn user_parts(text: &SharedString, key: &str, cx: &ItemContext, t: &Theme) -> Ve
         .filter(|(m, _)| m.start >= from && m.end <= from + body.len())
         .map(|(m, k)| (m.start - from..m.end - from, *k))
         .collect();
+    if marks.is_empty() {
+        return vec![markdown::render(
+            body,
+            t,
+            &CopyContext {
+                state: cx.state.clone(),
+                key: format!("user-{key}"),
+                copied: cx.copied.clone(),
+                scale: cx.scale,
+                sources: cx.sources.clone(),
+                zooms: cx.zooms.clone(),
+                streaming: false,
+            },
+        )];
+    }
     vec![markdown::selectable_plain(
         SharedString::from(format!("user-text-{key}")),
         &SharedString::from(body.to_string()),
