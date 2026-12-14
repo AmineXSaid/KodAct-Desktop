@@ -398,15 +398,6 @@ impl Render for Sidebar {
                         ))
                         .child(
                             div()
-                                .size(px(18.))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(icon("icons/folder.svg", t.size.icon_xs, t.colors.text_subtle)),
-                        )
-                        .child(
-                            div()
                                 .flex_1()
                                 .min_w_0()
                                 .overflow_hidden()
@@ -464,14 +455,16 @@ impl Render for Sidebar {
                     Some(r) => format!("{} · {}", r.target.label(), r.path).into(),
                     None => super::paths::home_short(&p.path).into(),
                 };
-                (remote.map(|r| r.target.icon()), tip)
+                (remote.map(|r| (r.target.icon(), r.target.kind())), tip)
             });
             let lead = group_lead(
                 &t,
                 project.map(|_| name.as_ref()),
-                where_.as_ref().and_then(|(glyph, _)| *glyph),
-                in_pinned,
+                where_.as_ref().and_then(|(at, _)| at.map(|(glyph, _)| glyph)),
             );
+            // A remote project's machine, in a word beside its name, so two
+            // projects of one name tell apart at a glance.
+            let machine = where_.as_ref().and_then(|(at, _)| at.map(|(_, kind)| kind));
             let place_tip = where_.map(|(_, tip)| tip);
             let gk = gkey.clone();
             let state_proj = self.state.clone();
@@ -521,26 +514,40 @@ impl Render for Sidebar {
                             t.colors.text_subtle,
                         ))
                     })
-                    .child(lead)
+                    .children(lead)
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_size(t.text.body_sm)
-                            .font_weight(if project.is_some() && !active_project {
-                                FontWeight::MEDIUM
-                            } else {
-                                FontWeight::SEMIBOLD
-                            })
-                            .text_color(if project.is_some() && !active_project {
-                                t.colors.text_muted
-                            } else {
-                                t.colors.text
-                            })
-                            .child(name),
+                            .flex()
+                            .items_center()
+                            .gap(t.space.xs)
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .text_size(t.text.body_sm)
+                                    .font_weight(if project.is_some() && !active_project {
+                                        FontWeight::MEDIUM
+                                    } else {
+                                        FontWeight::SEMIBOLD
+                                    })
+                                    .text_color(if project.is_some() && !active_project {
+                                        t.colors.text_muted
+                                    } else {
+                                        t.colors.text
+                                    })
+                                    .child(name),
+                            )
+                            .children(machine.map(|kind| {
+                                div()
+                                    .flex_none()
+                                    .text_size(t.text.caption)
+                                    .text_color(t.colors.text_subtle)
+                                    .child(kind)
+                            })),
                     )
                     .when(first, |d| {
                         d.children(filter.take().map(|f| {
@@ -553,12 +560,14 @@ impl Render for Sidebar {
                                 .child(f)
                         }))
                     })
-                    // Its live state: the hand when something in it waits
-                    // on you, the arc and how many while work runs.
-                    .when(waiting > 0, |d| {
+                    // Its live state, where its rows don't show it (a
+                    // project, whose chats open on its page, or a folded
+                    // part): the hand when something in it waits on you,
+                    // the arc and how many while work runs.
+                    .when(waiting > 0 && (project.is_some() || folded), |d| {
                         d.child(icon("icons/hand.svg", t.size.icon_xs, t.extra.waits))
                     })
-                    .when(working > 0, |d| {
+                    .when(working > 0 && (project.is_some() || folded), |d| {
                         d.child(
                             div()
                                 .flex()
@@ -768,11 +777,11 @@ impl Render for Sidebar {
                                                 d.font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(t.colors.text_strong)
                                             })
-                                            // At rest for more than a day: a step back.
+                                            // At rest for a week: a step back.
                                             .when(
                                                 !selected
                                                     && status == ChatStatus::Idle
-                                                    && minutes_since(c.updated) >= 1440,
+                                                    && steps_back(minutes_since(c.updated)),
                                                 |d| d.text_color(t.colors.text_muted),
                                             )
                                             .child(c.title.clone()),
@@ -1365,9 +1374,8 @@ pub fn rail(
         .on_click(move |_, _, cx| {
             open.update(cx, |s, cx| {
                 // Open in a full window and in a compact one alike.
-                s.sidebar_open = true;
                 s.compact_sidebar = true;
-                cx.notify();
+                s.set_sidebar_open(true, cx);
             })
         })
         .w(t.size.rail)
@@ -1410,42 +1418,16 @@ pub fn rail(
                 })
                 .on_click(dispatch(Box::new(NewChat))),
         )
-        .child(
-            nav(
-                "rail-search",
-                "icons/search.svg",
-                format!("Search files, chats and commands ({})", shortcut("K")),
-                false,
-            )
-            .on_click(dispatch(Box::new(ToggleCommandPalette))),
-        )
-        .child(
-            nav(
-                "rail-projects",
-                "icons/folder-open.svg",
-                format!("Projects ({})", shortcut("Shift P")),
-                matches!(screen, Screen::Projects | Screen::Project(_)),
-            )
-            .on_click(dispatch(Box::new(OpenProjects))),
-        )
-        .child(
-            nav(
-                "rail-design",
-                "icons/pencil-ruler.svg",
-                format!("Design ({})", shortcut("Shift D")),
-                screen == Screen::Design,
-            )
-            .on_click(dispatch(Box::new(OpenDesign))),
-        )
-        .child(
-            nav(
-                "rail-rules",
-                "icons/list-todo.svg",
-                format!("Rules and memory ({})", shortcut("Shift R")),
-                screen == Screen::Rules,
-            )
-            .on_click(dispatch(Box::new(OpenRules))),
-        )
+        // The same rows as the open sidebar, in its order, with its words
+        // and keys: closing it hides the labels, nothing else.
+        .children(TopNav::ALL.map(|row| {
+            let tip = match row.keys() {
+                Some(k) => format!("{} ({})", row.label(), shortcut(k)),
+                None => row.label().to_string(),
+            };
+            nav(row.rail_key(), row.icon(), tip, row.open(&screen))
+                .on_click(move |_, window, cx| window.dispatch_action(row.action(), cx))
+        }))
         .child(div().flex_1())
         .child(
             nav(
@@ -1573,24 +1555,22 @@ fn part_captions(is_project: impl Iterator<Item = bool>) -> Vec<Option<&'static 
         .collect()
 }
 
-/// A part's lead in the list: a project's initials on a small tile, the
-/// pin for what you pinned, a speech mark for plain chats.
-/// A group's lead mark: a project's initials, or its machine's glyph when it
-/// lives on another machine (so two projects of the same name, one here and
-/// one over SSH, read apart); Pinned and Recents their own icons.
+/// A project's lead mark in the list: its initials on a small tile, or its
+/// machine's glyph when it lives on another machine (so two projects of the
+/// same name, one here and one over SSH, read apart). Pinned and Recents
+/// have none: their chevron and name sit where a row's title does.
 fn group_lead(
     t: &crate::theme::Theme,
     project: Option<&str>,
     remote: Option<&'static str>,
-    pinned: bool,
-) -> gpui::AnyElement {
+) -> Option<gpui::AnyElement> {
     let slot = div()
         .size(px(18.))
         .flex_none()
         .flex()
         .items_center()
         .justify_center();
-    match project {
+    Some(match project {
         Some(_) if remote.is_some() => slot
             .rounded(t.radius.small)
             .bg(t.extra.selected)
@@ -1616,14 +1596,8 @@ fn group_lead(
                 .child(letters)
                 .into_any_element()
         }
-        None => slot
-            .child(icon(
-                if pinned { "icons/pin.svg" } else { "icons/message-square.svg" },
-                t.size.icon_xs,
-                t.colors.text_subtle,
-            ))
-            .into_any_element(),
-    }
+        None => return None,
+    })
 }
 
 /// Under a live chat, the agents its reply started: each with the arc while
@@ -1736,6 +1710,12 @@ pub fn ago(minutes: u32) -> String {
 }
 
 /// Whole minutes since `t` (0 for a time to come).
+/// Whether a chat at rest this many minutes steps back in the list. A week,
+/// not a day: yesterday's chats are still the ones you go back to.
+fn steps_back(minutes: u32) -> bool {
+    minutes >= 7 * 1440
+}
+
 fn minutes_since(t: std::time::SystemTime) -> u32 {
     std::time::SystemTime::now()
         .duration_since(t)
@@ -1755,6 +1735,16 @@ enum TopNav {
 
 impl TopNav {
     const ALL: [TopNav; 4] = [TopNav::Search, TopNav::Documents, TopNav::Projects, TopNav::Design];
+
+    /// The row's id in the icon rail.
+    fn rail_key(self) -> &'static str {
+        match self {
+            TopNav::Search => "rail-search",
+            TopNav::Documents => "rail-documents",
+            TopNav::Projects => "rail-projects",
+            TopNav::Design => "rail-design",
+        }
+    }
 
     fn key(self) -> &'static str {
         match self {
@@ -1787,8 +1777,9 @@ impl TopNav {
     fn keys(self) -> Option<&'static str> {
         match self {
             TopNav::Search => Some("Shift F"),
+            TopNav::Projects => Some("Shift P"),
             TopNav::Design => Some("Shift D"),
-            TopNav::Documents | TopNav::Projects => None,
+            TopNav::Documents => None,
         }
     }
 
@@ -1815,6 +1806,13 @@ impl TopNav {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn only_a_chat_at_rest_a_week_steps_back() {
+        assert!(!super::steps_back(1440));
+        assert!(!super::steps_back(6 * 1440));
+        assert!(super::steps_back(7 * 1440));
+    }
+
+    #[test]
     fn the_projects_have_a_header_like_chats() {
         // Pinned, two projects, then plain chats.
         let got = super::part_captions([false, true, true, false].into_iter());
@@ -1835,5 +1833,16 @@ mod tests {
         assert!(design.open(&Screen::Design));
         assert!(!design.open(&Screen::Documents));
         assert!(!TopNav::Projects.open(&Screen::Design));
+    }
+
+    #[test]
+    fn the_icon_rail_has_the_open_sidebars_rows() {
+        use super::TopNav;
+        // One list draws both, so they can't drift apart; each row's key is
+        // a real binding.
+        let keys: Vec<_> = TopNav::ALL.iter().map(|r| r.keys()).collect();
+        assert_eq!(keys, [Some("Shift F"), None, Some("Shift P"), Some("Shift D")]);
+        let ids: Vec<_> = TopNav::ALL.iter().map(|r| r.rail_key()).collect();
+        assert_eq!(ids, ["rail-search", "rail-documents", "rail-projects", "rail-design"]);
     }
 }

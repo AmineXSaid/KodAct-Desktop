@@ -1380,6 +1380,12 @@ impl CommandPalette {
         }
     }
 
+    /// Open on the Chats tab ("Search chats" in the sidebar, Ctrl+Shift+F).
+    pub fn open_on_chats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open(window, cx);
+        self.set_scope(Scope::Chats, window, cx);
+    }
+
     /// Switch tab: the query keeps its words under the new scope's prefix.
     fn set_scope(&mut self, to: Scope, window: &mut Window, cx: &mut Context<Self>) {
         let raw = self.query.read(cx).value().to_string();

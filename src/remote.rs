@@ -87,6 +87,15 @@ impl Target {
         self.label().replacen(": ", " · ", 1)
     }
 
+    /// The kind of machine in a word, for a quiet tag beside a name: "WSL".
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Target::Wsl(_) => "WSL",
+            Target::Ssh(_) => "SSH",
+            Target::Container { .. } => "Container",
+        }
+    }
+
     /// The same without the version, for a header: "WSL · Ubuntu".
     pub fn short(&self) -> String {
         let d = self.dotted();
@@ -1851,6 +1860,15 @@ pub fn browser_mcp_config(port: u16, token: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_machine_is_named_in_a_word() {
+        use super::Target;
+        assert_eq!(Target::Wsl("Ubuntu-24.04".into()).kind(), "WSL");
+        assert_eq!(Target::Ssh("devbox".into()).kind(), "SSH");
+        let box_ = Target::Container { name: "web".into(), user: None, wsl: None };
+        assert_eq!(box_.kind(), "Container");
+    }
+
     #[test]
     fn a_folder_goes_up_whole_and_stays_unless_replaced() {
         use std::io::Write;
