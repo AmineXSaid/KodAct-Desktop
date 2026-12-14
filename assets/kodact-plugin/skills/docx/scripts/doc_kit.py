@@ -133,7 +133,10 @@ class Doc:
         self.path = str(path)
         if not os.path.exists(self.path):
             name = theme or (deck_design.for_audience(audience) if audience else "clean")
-            docx_tool.init(self.path, name, title=title or "Untitled", subtitle=subtitle, page=page)
+            # The design system the person chose, unless a theme is named.
+            design = None if theme else (os.environ.get("KODACT_DESIGN_SYSTEM", "").strip() or None)
+            docx_tool.init(self.path, name, title=title or "Untitled", subtitle=subtitle, page=page,
+                           design=design)
         self.d = docx.Document(self.path)
         t = docx_tool._doc_theme(self.d)
         self.t = dd.paper(t if t is not None else deck_design.theme(theme or "clean"))
@@ -244,9 +247,9 @@ class Doc:
             if sum(widths) > room + 0.01:
                 raise SystemExit(f"the widths add up to {sum(widths):.2f}in; the text here is {room:.2f}in wide")
         else:
-            # Equal columns across the text width here: python-docx sizes a table to the page, which
-            # overflows a column of a multi-column section.
-            widths = [room / len(cols)] * len(cols)
+            # Across the text width here (python-docx sizes a table to the page, which overflows a
+            # column of a multi-column section), each column as wide as its content asks.
+            widths = dd.fit_widths(cols, rows, room)
         dd.col_widths(tbl, widths)
         for m in merge or []:
             r0, c0, r1, c1 = m

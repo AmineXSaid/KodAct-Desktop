@@ -1137,7 +1137,8 @@ impl FileRef {
         crate::office::Kind::of(&self.name)
     }
 
-    /// What a card calls it: Document, Diagram, Spreadsheet, Presentation.
+    /// What a card calls it: Document, Diagram, Spreadsheet, Presentation,
+    /// Text.
     pub fn label(&self) -> &'static str {
         if let Some(k) = self.office() {
             k.label()
@@ -1145,6 +1146,8 @@ impl FileRef {
             "Diagram"
         } else if self.is_markdown() {
             "Document"
+        } else if self.name.to_ascii_lowercase().ends_with(".txt") {
+            "Text"
         } else {
             "File"
         }
@@ -15178,7 +15181,7 @@ fix everything under 8, render it again to check, then tell me the scores before
         let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
         if !matches!(
             ext.as_str(),
-            "md" | "markdown" | "svg" | "html" | "htm" | "docx" | "xlsx" | "pptx" | "pdf"
+            "md" | "markdown" | "txt" | "svg" | "html" | "htm" | "docx" | "xlsx" | "pptx" | "pdf"
         ) {
             return None;
         }
@@ -15262,7 +15265,7 @@ fix everything under 8, render it again to check, then tell me the scores before
         };
         if !matches!(
             ext.as_str(),
-            "md" | "markdown" | "svg" | "html" | "htm" | "docx" | "xlsx" | "pptx" | "pdf"
+            "md" | "markdown" | "txt" | "svg" | "html" | "htm" | "docx" | "xlsx" | "pptx" | "pdf"
         ) {
             return;
         }

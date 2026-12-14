@@ -1,7 +1,7 @@
 """Word documents: read, create from Markdown, replace text, append,
 comment, track changes, accept them.
 
-    python docx_tool.py init OUT.docx [--audience WORDS | --theme NAME] --title T [--subtitle S] [--tag T] [--page a4|letter]
+    python docx_tool.py init OUT.docx [--audience WORDS | --theme NAME | --design FOLDER] --title T [--subtitle S] [--tag T] [--page a4|letter]
     python docx_tool.py add FILE --json BLOCK      (BLOCK: JSON object or list, or @file.json; saves in place)
     python docx_tool.py read FILE [--section WORDS | --all | -o OUT.md]   (a long one: its opening and an outline)
     python docx_tool.py create OUT.docx --markdown FILE.md [--page a4|letter] [--title TEXT]
@@ -138,18 +138,47 @@ def _changes_and_comments(d):
 
 
 THEME_MARK = "kodact-theme:"
+# A document in a design system keeps the system's folder, so `add` lays
+# later blocks out in the same look.
+DESIGN_MARK = THEME_MARK + "design:"
 
 
-def init(out, theme="clean", title="", subtitle=None, tag=None, page="letter"):
+def design_theme(folder):
+    """The look of the design system in `folder` (its tokens.css), or exit saying why not."""
+    import deck_design
+    t = deck_design.from_tokens(folder)
+    if t is None:
+        sys.exit(f"no usable tokens.css in {folder}: it needs --bg, --fg and --accent as colours")
+    return t
+
+
+def _theme_of_mark(cat):
+    """The look a document's category names: a design system's (its folder, else the chat's
+    KODACT_DESIGN_SYSTEM when the folder moved), a named theme, or None."""
+    import deck_design
+    if cat.startswith(DESIGN_MARK):
+        for folder in (cat[len(DESIGN_MARK):], os.environ.get("KODACT_DESIGN_SYSTEM", "").strip()):
+            t = folder and deck_design.from_tokens(folder)
+            if t:
+                return t
+        return deck_design.theme("clean")
+    if cat.startswith(THEME_MARK):
+        return deck_design.theme(cat[len(THEME_MARK):])
+    return None
+
+
+def init(out, theme="clean", title="", subtitle=None, tag=None, page="letter", design=None):
+    """A new document: cover, styles, header and page numbers, in a named theme or, given
+    `design` (a design system's folder), in that system's colours and fonts."""
     import deck_design
     import doc_design
-    t = deck_design.theme(theme)
+    t = design_theme(design) if design else deck_design.theme(theme)
     d = docx.Document()
     _page(d, page)
     doc_design.apply_theme(d, t, title)
     doc_design.cover(d, t, title or "Untitled", subtitle, tag)
     _finish(d, title, new=True)
-    d.core_properties.category = THEME_MARK + theme
+    d.core_properties.category = (DESIGN_MARK + design) if design else (THEME_MARK + theme)
     _save(d, out)
 
 
@@ -158,9 +187,8 @@ def add(path, specs, theme=None):
     import deck_design
     import doc_design
     d = docx.Document(path)
-    cat = d.core_properties.category or ""
-    name = theme or (cat[len(THEME_MARK):] if cat.startswith(THEME_MARK) else "clean")
-    t = deck_design.theme(name)
+    t = deck_design.theme(theme) if theme else (_theme_of_mark(d.core_properties.category or "")
+                                                 or deck_design.theme("clean"))
     specs = specs if isinstance(specs, list) else [specs]
     for spec in specs:
         if not isinstance(spec, dict):
@@ -297,12 +325,7 @@ def _runs(paragraph, text):
 
 def _doc_theme(d):
     """The theme `init` gave this document (kept in its category), or None for a plain one."""
-    cat = d.core_properties.category or ""
-    if not cat.startswith(THEME_MARK):
-        return None
-    import deck_design
-
-    return deck_design.theme(cat[len(THEME_MARK):])
+    return _theme_of_mark(d.core_properties.category or "")
 
 
 def _theme_table(t, tbl):
@@ -603,6 +626,8 @@ def main(argv=None):
     i = sub.add_parser("init"); i.add_argument("out"); i.add_argument("--theme"); i.add_argument("--audience")
     i.add_argument("--title", required=True); i.add_argument("--subtitle"); i.add_argument("--tag")
     i.add_argument("--page", choices=sorted(PAGES), default="letter")
+    i.add_argument("--design", help="a design system's folder (its tokens.css): the document takes its colours "
+                   "and fonts. Defaults to KODACT_DESIGN_SYSTEM, which KodAct sets in a design chat with a design system")
     b = sub.add_parser("add"); b.add_argument("file"); b.add_argument("--json", required=True); b.add_argument("--theme")
     r = sub.add_parser("read"); r.add_argument("file")
     r.add_argument("--section", help="print only the section under the heading containing these words")
@@ -623,10 +648,14 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.cmd == "init":
         import deck_design
+        # A named theme wins; else the design system the user chose; else
+        # the audience's theme.
+        folder = None if args.theme else (args.design or os.environ.get("KODACT_DESIGN_SYSTEM", "").strip() or None)
         theme = args.theme or deck_design.for_audience(args.audience)
         deck_design.theme(theme)
-        init(args.out, theme, args.title, args.subtitle, args.tag, args.page)
-        print(f"wrote {args.out}: its {theme} cover; add blocks with `add`")
+        init(args.out, theme, args.title, args.subtitle, args.tag, args.page, design=folder)
+        look = f"the {os.path.basename(os.path.normpath(folder))} design system's" if folder else f"its {theme}"
+        print(f"wrote {args.out}: {look} cover; add blocks with `add`")
     elif args.cmd == "add":
         n = add(args.file, _json(args.json), args.theme)
         print(f"added {n} block(s); saved {args.file}")

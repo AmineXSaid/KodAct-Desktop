@@ -33,6 +33,7 @@ pub fn is_watched(path: &str) -> bool {
         ".pdf",
         ".md",
         ".markdown",
+        ".txt",
         ".html",
         ".htm",
         ".svg",
@@ -171,8 +172,8 @@ const SKIPPED_DIRS: [&str; 10] = [
 
 /// The documents in `root` changed since `since` that a command made without
 /// naming them (`python build_deck.py` writes `deck.pptx`): Word, Excel and
-/// PowerPoint files up to two folders down, and PDFs in `root` itself (deeper
-/// ones are mostly a check's render of a deck). Bounded, so a big project costs
+/// PowerPoint files up to two folders down, Markdown and text up to one, and
+/// PDFs in `root` itself (deeper ones are mostly a check's render of a deck). Bounded, so a big project costs
 /// a quick look: at most `MAX_SEEN` entries, hidden and tool folders skipped.
 /// Newest first.
 pub fn recent_documents(root: &Path, since: SystemTime) -> Vec<PathBuf> {
@@ -203,7 +204,12 @@ pub fn recent_documents(root: &Path, since: SystemTime) -> Vec<PathBuf> {
                 .iter()
                 .any(|x| lower.ends_with(x));
             let pdf = depth == 0 && lower.ends_with(".pdf");
-            if !(office || pdf) || !is_watched(&name) {
+            // Markdown and plain text a script wrote (`report.md`, `report.txt`
+            // beside `report.docx`): in the folder or one down, where a
+            // deliverable goes; deeper ones are mostly caches and logs.
+            let text = depth <= 1
+                && [".md", ".markdown", ".txt"].iter().any(|x| lower.ends_with(x));
+            if !(office || pdf || text) || !is_watched(&name) {
                 continue;
             }
             if let Some(at) = e.metadata().ok().and_then(|m| m.modified().ok()) {
@@ -242,6 +248,8 @@ mod tests {
             "a/b/c/deep.xlsx",
             "~$deck.pptx",
             "notes.md",
+            "out/report.txt",
+            "a/b/log.txt",
             "deck.pptx.part",
         ] {
             std::fs::write(root.join(f), b"x").unwrap();
@@ -256,7 +264,12 @@ mod tests {
             })
             .collect();
         got.sort();
-        assert_eq!(got, ["deck.pptx", "out/report.docx", "summary.pdf"]);
+        // Markdown and text count in the folder and one down (a report
+        // beside its .docx), not deeper.
+        assert_eq!(
+            got,
+            ["deck.pptx", "notes.md", "out/report.docx", "out/report.txt", "summary.pdf"]
+        );
         // Nothing changed since now.
         assert!(recent_documents(&root, SystemTime::now() + Duration::from_secs(60)).is_empty());
         let _ = std::fs::remove_dir_all(&root);

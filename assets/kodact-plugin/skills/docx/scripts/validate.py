@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 import posixpath
+import re
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
@@ -245,7 +246,55 @@ def validate_package(
         found, notes = _schema_problems(files)
         errors.extend(f"Schema: {p}" for p in found)
         warnings.extend(notes)
+    if baseline is None:  # a redline keeps the person's own look
+        design = _design_problem(files)
+        if design:
+            errors.append(design)
     return errors, warnings
+
+
+def _made_here(files: dict[str, bytes]) -> bool:
+    """A document KodAct made (docx_tool writes author KodAct; a python-docx script of its own
+    leaves python-docx's), not one the person brought to be commented or redlined."""
+    core = files.get("docProps/core.xml", b"").decode("utf-8", "replace")
+    m = re.search(r"<dc:creator>(.*?)</dc:creator>", core)
+    return bool(m) and m.group(1).strip() in ("KodAct", "python-docx")
+
+
+def _design_problem(files: dict[str, bytes]) -> str | None:
+    """The design system the person chose for this chat (KodAct sets KODACT_DESIGN_SYSTEM in a
+    design chat with one) must show in a document made here: without its accent colour it is
+    in another look."""
+    import os
+    folder = os.environ.get("KODACT_DESIGN_SYSTEM", "").strip()
+    if not folder or not _made_here(files):
+        return None
+    shared = Path(__file__).resolve().parents[3] / "scripts"
+    if str(shared) not in sys.path:
+        sys.path.insert(0, str(shared))
+    try:
+        import deck_design
+        theme = deck_design.from_tokens(folder)
+    except Exception:
+        return None
+    if not theme:
+        return None
+    accent = theme["accents"][0].upper()
+    used = set()
+    for name, data in files.items():
+        if name.startswith(("word/document", "word/styles", "word/header", "word/footer", "word/charts/")) \
+                and name.endswith(".xml"):
+            text = data.decode("utf-8", "replace")
+            used.update(m.upper() for m in re.findall(r'(?:val|fill|color)="([0-9A-Fa-f]{6})"', text))
+    near = lambda c: all(abs(int(c[i:i + 2], 16) - int(accent[i:i + 2], 16)) <= 24 for i in (0, 2, 4))
+    if any(near(c) for c in used):
+        return None
+    return (f"Design system '{theme.get('design', folder)}' is chosen for this chat, but its accent #{accent} "
+            "is used nowhere in the document: it is in another look. Start it with `docx_tool.py init` "
+            "(no --theme: it takes the design system on its own), or, in a script of your own, take every "
+            "colour and font from `deck_design.from_tokens(os.environ['KODACT_DESIGN_SYSTEM'])` "
+            "(bg, ink, soft, card, accents, head, body) in place of colours of your own; an earlier build "
+            "script's colours must change too.")
 
 
 def main() -> int:

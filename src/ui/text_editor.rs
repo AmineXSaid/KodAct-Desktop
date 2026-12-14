@@ -102,7 +102,10 @@ impl TextEditor {
 
     /// A new editor for `file`.
     fn open(&mut self, file: &crate::state::FileRef, window: &mut Window, cx: &mut Context<Self>) {
-        let wrap = super::source_view::wraps(super::source_view::lang_for(&file.name))
+        // Prose wraps; a text laid out in columns (a report's aligned
+        // table) keeps its lines whole, or its columns break apart.
+        let wrap = (super::source_view::wraps(super::source_view::lang_for(&file.name))
+            && !super::source_view::laid_out(&file.content))
             || file.is_markdown();
         let lang = language_of(&file.name);
         let content = file.content.clone();

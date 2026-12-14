@@ -190,6 +190,24 @@ def col_widths(table, inches):
             cell.width = Inches(w)
 
 
+def fit_widths(cols, rows, room, size=10.5, pad=0.2):
+    """Column widths (inches) that add up to `room` and follow the content: no column narrower
+    than its longest word, so names and IDs never break mid-word ("Gatewa|y"), and the room left
+    shared by how much text each column holds. Equal columns, the old way, broke short columns'
+    words while long ones had space to spare."""
+    em = size / 72 * 0.56  # an average character, in inches, at this size
+    grid = [[str(c)] + [str(r[i]) for r in rows] for i, c in enumerate(cols)]
+    need = [max(len(w) for cell in col for w in (cell.split() or [""])) * em * 1.08 + pad for col in grid]
+    want = [max(len(cell) for cell in col) * em * 1.08 + pad for col in grid]
+    if sum(need) >= room:
+        return [w * room / sum(need) for w in need]
+    if sum(want) <= room:
+        return [w * room / sum(want) for w in want]
+    extra = room - sum(need)
+    gap = [w - n for w, n in zip(want, need)]
+    return [n + extra * g / sum(gap) for n, g in zip(need, gap)]
+
+
 def row_height(row, inches):
     from docx.enum.table import WD_ROW_HEIGHT_RULE
     row.height = Inches(inches)
@@ -416,6 +434,7 @@ def _table(doc, t, spec):
             if num:
                 p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
         keep_row_together(tbl.rows[ri])
+    col_widths(tbl, fit_widths(cols, rows, width(doc) / 914400))
     _caption(doc, t, spec)
 
 

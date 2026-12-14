@@ -23,6 +23,18 @@ The scripts are in `${KODACT_SKILL_DIR}/scripts`. Call them with `python` and th
    `python "$T/docx_tool.py" init report.docx --audience "WHO READS IT" --title "…" --subtitle "…"`
    (`--theme` clean, kids, corporate, bold, editorial or warm; `--page a4` outside the US). It
    writes the cover, the theme on Word's own styles, a header and page numbers.
+   When the person chose a design system (a design chat sets `KODACT_DESIGN_SYSTEM`, which `init`
+   and `doc_kit.Doc` use on their own) or names one's folder, `--design FOLDER` takes its colours
+   and fonts from its `tokens.css`, and every `add` after keeps that look; don't pass `--theme`
+   then, since a named theme wins over the design system.
+   **The design system wins over every other look.** A document styled by a python-docx script
+   of your own takes every colour and font from
+   `deck_design.from_tokens(os.environ["KODACT_DESIGN_SYSTEM"])` (`bg`, `ink`, `soft`, `card`,
+   `accents`, `head`, `body`; import it after
+   `sys.path.insert(0, r"${KODACT_SKILL_DIR}/../../scripts")`), never hex values of your own,
+   even when the request names colours or an earlier build script in the project has its own:
+   change those. `validate.py` fails a document made here that doesn't use the design system's
+   accent (a person's own document, commented or redlined, keeps its look).
 3. **Add blocks**, a few per call, as JSON (a list, or `@blocks.json`):
    `python "$T/docx_tool.py" add report.docx --json @blocks.json`.
    Every block and its keys: `python "$T/docx_tool.py" --help` (heading, text with `**bold**`,

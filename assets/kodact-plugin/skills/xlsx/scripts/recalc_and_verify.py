@@ -181,6 +181,10 @@ def audit_workbook(xlsx_path: Path) -> dict:
     for problem in ooxml_schema.check(xlsx_path):
         errors.append({"type": "schema", "sheet": "", "cell": "", "detail": problem})
 
+    design = design_problem(xlsx_path)
+    if design:
+        errors.append({"type": "design", "sheet": "", "cell": "", "detail": design})
+
     if formula_count and len(uncomputed) == formula_count:
         errors.append({"type": "not_recalculated", "sheet": "", "cell": "",
                        "detail": f"None of the {formula_count} formula(s) has a computed value: "
@@ -197,6 +201,45 @@ def audit_workbook(xlsx_path: Path) -> dict:
         "errors": errors,
         "warnings": warnings,
     }
+
+
+def workbook_colours(xlsx_path: Path) -> set[str]:
+    """Every RGB colour the workbook's styles, sheets (data bars, colour scales, tab colours) and
+    charts paint with, as RRGGBB."""
+    found: set[str] = set()
+    with zipfile.ZipFile(xlsx_path) as z:
+        for name in z.namelist():
+            if name.startswith(("xl/styles", "xl/worksheets/", "xl/charts/")) and name.endswith(".xml"):
+                text = z.read(name).decode("utf-8", "replace")
+                found.update(m.upper() for m in re.findall(r'\brgb="(?:[0-9A-Fa-f]{2})?([0-9A-Fa-f]{6})"', text))
+                found.update(m.upper() for m in re.findall(r'srgbClr val="([0-9A-Fa-f]{6})"', text))
+    return found
+
+
+def design_problem(xlsx_path: Path) -> str | None:
+    """The design system the person chose for this chat (KodAct sets KODACT_DESIGN_SYSTEM in a
+    design chat with one) must show: a workbook without its accent colour is in another look."""
+    import os
+    folder = os.environ.get("KODACT_DESIGN_SYSTEM", "").strip()
+    if not folder:
+        return None
+    try:
+        import deck_design
+        theme = deck_design.from_tokens(folder)
+    except Exception:
+        return None
+    if not theme:
+        return None
+    accent = theme["accents"][0].upper()
+    near = lambda c: all(abs(int(c[i:i + 2], 16) - int(accent[i:i + 2], 16)) <= 24 for i in (0, 2, 4))
+    if any(near(c) for c in workbook_colours(xlsx_path)):
+        return None
+    return (f"Design system '{theme.get('design', folder)}' is chosen for this chat, but its accent #{accent} "
+            "is used nowhere in the workbook: it is in another look. Start it with `xlsx_tool.py init` "
+            "(no --theme: it takes the design system on its own), or, in a script of your own, take every "
+            "colour and font from `deck_design.from_tokens(os.environ['KODACT_DESIGN_SYSTEM'])` "
+            "(bg, ink, soft, card, accents, head, body) in place of colours of your own; an earlier build "
+            "script's colours must change too.")
 
 
 def main() -> int:
@@ -250,7 +293,7 @@ def main() -> int:
         print(f"WARNING [{w['sheet']}!{w['cell']}]: {w['detail']}", file=sys.stderr)
     for err in report["errors"]:
         print(
-            (f"ERROR: {err['detail']}" if err.get("type") in ("not_recalculated", "schema")
+            (f"ERROR: {err['detail']}" if err.get("type") in ("not_recalculated", "schema", "design")
              else f"ERROR [{err['sheet']}!{err['cell']}]: {err['value']} (formula={err['formula']!r})"),
             file=sys.stderr,
         )
