@@ -194,9 +194,12 @@ def from_tokens(folder):
     card = colour("surface", "surface-2", "surface-warm")
     if card in (None, bg):
         card = colour("surface-warm", "border-soft") or str(tint(ink, 0.94, bg))
+    # The colours KPI tiles, chart series and cards cycle through: the
+    # brand's own first, the status colours last, and never its danger red,
+    # which would make a plain number ("114 tests run") read as an alarm.
     accents = []
-    for c in (accent, colour("accent-2", "secondary"), colour("success"), colour("warn", "warning"),
-              colour("danger", "error"), colour("fg-2", "muted"), colour("accent-active", "accent-hover")):
+    for c in (accent, colour("accent-2", "secondary"), colour("accent-active", "accent-hover"),
+              colour("fg-2", "muted"), colour("success"), colour("warn", "warning")):
         if c and c not in accents:
             accents.append(c)
     while len(accents) < 6:
