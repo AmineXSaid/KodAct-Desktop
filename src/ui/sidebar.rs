@@ -929,7 +929,7 @@ fn card_state(
                 .into_any_element(),
         ),
         ChatStatus::Working => {
-            let words = super::chat_view::step_of(c, s.mode)
+            let words = super::chat_view::step_of(s, c)
                 .map(|(_, w)| w)
                 .unwrap_or_else(|| "Working".into());
             Some(
@@ -1785,7 +1785,7 @@ pub(super) fn second_line(
     };
     match status {
         // The step, and how long the reply has run, counting.
-        ChatStatus::Working => super::chat_view::step_of(c, s.mode).map(|(_, words)| {
+        ChatStatus::Working => super::chat_view::step_of(s, c).map(|(_, words)| {
             div()
                 .flex()
                 .items_center()

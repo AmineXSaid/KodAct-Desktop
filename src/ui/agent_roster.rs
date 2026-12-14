@@ -1,6 +1,6 @@
 //! The sub-agents of a chat as both the transcript and the Agents panel
-//! count and describe them, so the two always agree: the run line ("3
-//! agents working", "Ran 10 agents · 1 failed"), the panel's jumper filters
+//! count and describe them, so the two always agree: the run line
+//! ("Running 3 agents", "Ran 10 agents · 1 failed"), the panel's jumper filters
 //! (All, Running, Failed), which agent is current, and the step and status
 //! wording ("Failed · 1 step · 10s", just "Failed" with no steps). Pure: no
 //! UI here, so every rule is tested.
@@ -114,12 +114,12 @@ impl Counts {
         }
     }
 
-    /// The run line's words: "3 agents working" while any run, "Ran 10
+    /// The run line's words: "Running 3 agents" while any run, "Ran 10
     /// agents" once all have ended (failures are added beside it, in their
     /// colour, as "· 1 failed").
     pub fn run_line(&self) -> String {
         if self.running > 0 {
-            format!("{} working", agents(self.running))
+            format!("Running {}", agents(self.running))
         } else {
             format!("Ran {}", agents(self.total))
         }
@@ -312,7 +312,7 @@ mod tests {
             .collect();
         let refs: Vec<&ToolCall> = calls.iter().collect();
         assert_eq!(Counts::of_calls(&refs), Counts::of(&runs));
-        assert_eq!(Counts::of_calls(&refs).run_line(), "3 agents working");
+        assert_eq!(Counts::of_calls(&refs).run_line(), "Running 3 agents");
 
         // Once all have ended, one of them failed: "Ran 10 agents", not 9.
         let mut done = calls.clone();
@@ -358,6 +358,6 @@ mod tests {
             "Agent 1 of 10 · 1 step · 9s"
         );
         assert_eq!(agent_line(0, 10, 0, Duration::from_secs(0)), "Agent 1 of 10 · 0s");
-        assert_eq!(Counts::of(&[run("a", false, false)]).run_line(), "1 agent working");
+        assert_eq!(Counts::of(&[run("a", false, false)]).run_line(), "Running 1 agent");
     }
 }
