@@ -1947,7 +1947,7 @@ mod signal_spec {
             assert_eq!(e.code_inline_fg, t.colors.text_body, "inline code takes the body's ink");
             assert_eq!(e.code_inline_bg.s, 0., "inline code's pill is neutral");
             assert_eq!(solid(e.perm_bar), if dark { 0x000000 } else { 0xfcfcfc });
-            assert_eq!(rgba8(t.waiting_edge()), if dark { (92, 208, 192, 450) } else { (11, 117, 105, 450) });
+            assert_eq!(rgba8(t.waiting_edge()), if dark { (207, 155, 208, 450) } else { (122, 61, 120, 450) });
             assert_eq!(rgba8(e.composer_running), if dark { (237, 179, 120, 421) } else { (137, 74, 15, 428) });
             assert_eq!(
                 (solid(e.ctx_tools), solid(e.ctx_mcp)),
