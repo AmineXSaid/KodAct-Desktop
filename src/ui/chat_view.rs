@@ -1268,7 +1268,7 @@ fn working_line(
         .min_h(px(24.))
         .mt(px(4.))
         .text_size(t.text.body_sm)
-        // The strike mark in ember, as everywhere work is going on; the
+        // The mark in blue, as everywhere work is going on; the
         // words say what kind of step it is. In the lead gutter, so it
         // stands in the column of the calls above it.
         .child(
