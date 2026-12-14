@@ -1267,7 +1267,7 @@ pub fn live_line(t: &Theme, s: &AppState, chat: usize) -> Option<AnyElement> {
     ) {
         return None;
     }
-    let (activity, words) = super::chat_view::step_of(c, s.mode)
+    let (activity, words) = super::chat_view::step_of(s, c)
         .unwrap_or((Activity::Waiting, "Working".into()));
     let waits = status == crate::state::ChatStatus::NeedsYou || activity == Activity::AwaitingYou;
     // Waiting on you is said by the card itself, the line under it and the
