@@ -443,8 +443,10 @@ impl Sidebar {
             )
             .child(project_folder(t.project_hue(pid), open, t.size.icon))
             .child(
+                // Its name at its own width, taking any room left; the
+                // branch after it gives way first.
                 div()
-                    .flex_1()
+                    .flex_auto()
                     .min_w_0()
                     .flex()
                     .items_center()
@@ -484,7 +486,8 @@ impl Sidebar {
                 // ellipsis before the project's name does.
                 d.child(
                     div()
-                        .flex_shrink(1.)
+                        // Shrinks many times faster than the name.
+                        .flex_shrink(8.)
                         .min_w_0()
                         .max_w(t.size.side_branch)
                         .flex()
@@ -834,34 +837,36 @@ impl Sidebar {
     }
 }
 
-/// How many endpoints answer: three small bars, lit in proportion, and
-/// "N live" beside them.
-fn live_meter(t: &crate::theme::Theme, live: usize, total: usize) -> gpui::Div {
-    let lit = if total == 0 { 0 } else { (live * 3).div_ceil(total) };
+/// How many endpoints answer, at any count: a dot in the status bar's
+/// health colours (all answer, some don't, none do) and the count in words,
+/// "7 live" or "5 of 7 live".
+fn live_count(t: &crate::theme::Theme, live: usize, total: usize) -> gpui::Div {
+    let dot = if total == 0 {
+        t.colors.text_subtle
+    } else if live == total {
+        t.extra.success
+    } else if live == 0 {
+        t.extra.danger
+    } else {
+        t.extra.warning
+    };
+    let words = match (live, total) {
+        (_, 0) => "no endpoints".to_string(),
+        (0, _) => "none live".to_string(),
+        (l, n) if l == n => format!("{l} live"),
+        (l, n) => format!("{l} of {n} live"),
+    };
     div()
         .flex_none()
         .flex()
         .items_center()
         .gap(t.space.tight)
-        .child(
-            div()
-                .flex()
-                .items_end()
-                .gap(px(2.))
-                .h(px(12.))
-                .children([6., 9., 12.].into_iter().enumerate().map(|(i, h)| {
-                    div()
-                        .w(px(3.))
-                        .h(px(h))
-                        .rounded(px(1.))
-                        .bg(if i < lit { t.extra.side_soft } else { t.colors.border })
-                })),
-        )
+        .child(div().size(px(6.)).rounded_full().bg(dot))
         .child(
             div()
                 .text_size(t.size.text_tiny)
                 .text_color(t.extra.side_meta)
-                .child(format!("{live} live")),
+                .child(words),
         )
 }
 
@@ -1038,7 +1043,7 @@ impl Render for Sidebar {
         let hover = t.colors.hover;
         let loading = s.loading;
         // At the foot, beside your name: how many endpoints answer, as a
-        // small signal meter and "N live". Which one is in use is the status
+        // health dot and "N live". Which one is in use is the status
         // bar's to say: one place for each fact.
         let (live, total) = s.endpoints.as_ref().map_or((0, 0), |e| {
             let live = e
@@ -1626,7 +1631,7 @@ impl Render for Sidebar {
                                 })
                             }),
                     )
-                    .child(live_meter(&t, live, total))
+                    .child(live_count(&t, live, total))
                     .child(
                         div()
                             .id("sidebar-settings")

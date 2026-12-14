@@ -273,16 +273,21 @@ fn environment(
     let folder = s.project(project).filter(|p| !p.scratch);
     // A chat in its own worktree works there, on its own branch.
     let worktree = s.chat_worktree(chat).cloned();
+    // A label and its value; a long value (a deep folder, a long branch)
+    // runs onto more lines rather than hiding its middle, and the label
+    // stays level with its first line.
     let line = |label: &'static str, value: gpui::AnyElement| {
         div()
             .flex()
-            .items_center()
+            .items_start()
             .gap(t.space.snug)
-            .min_h(t.size.control)
             .child(
                 div()
                     .w(t.size.kv_label)
                     .flex_none()
+                    .min_h(t.size.control)
+                    .flex()
+                    .items_center()
                     .text_color(t.colors.text_subtle)
                     .child(label),
             )
@@ -290,6 +295,7 @@ fn environment(
                 div()
                     .flex_1()
                     .min_w_0()
+                    .min_h(t.size.control)
                     .flex()
                     .items_center()
                     .gap(t.space.tight)
@@ -306,14 +312,12 @@ fn environment(
             .child(words)
             .into_any_element()
     };
-    // A branch in mono like the folder, cut in the middle: worktree
-    // branches differ at their end.
+    // A branch in mono like the folder, whole: a long one runs onto a
+    // second line.
     let branch_text = |words: SharedString| {
         div()
             .min_w_0()
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .text_ellipsis_middle()
+            .py(px(3.))
             .font_family(t.font_mono.clone())
             .text_size(t.text.caption)
             .child(words)
@@ -410,15 +414,8 @@ fn environment(
                         .tooltip(move |w, cx| {
                             gpui::component::tooltip::Tooltip::new(folder_tip.clone()).build(w, cx)
                         })
-                        // Cut from the start: a folder's end names it.
-                        .child(
-                            div()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis_start()
-                                .child(SharedString::from(shown)),
-                        )
+                        // Whole: a deep folder runs onto a second line.
+                        .child(div().min_w_0().py(px(3.)).child(SharedString::from(shown)))
                         .on_click({
                             let st = st.clone();
                             move |ev, _, cx| move_chat(&st, chat, ev.position(), cx)
