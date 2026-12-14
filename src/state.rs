@@ -2725,6 +2725,9 @@ pub struct AppState {
     pub explorer_menu: Option<(ExplorerItem, gpui::Point<gpui::Pixels>)>,
     /// The slide the deck editor shows after a change to the deck.
     pub deck_focus: Option<usize>,
+    /// A shape double-clicked on a slide: its slide and first line, so the
+    /// Edit text view puts the cursor in that paragraph.
+    pub deck_focus_words: Option<(usize, String)>,
     /// The deck's shapes, slide by slide, for its version, and its size.
     pub deck_shapes: Option<(
         SharedString,
@@ -2790,6 +2793,17 @@ pub struct AppState {
     pub doc_page_pick: Option<usize>,
     /// How each file in the panel is scaled, by file (`doc_versions::file_id`).
     pub doc_zoom: std::collections::HashMap<String, crate::doc_zoom::Zoom>,
+    /// Where the reader was when the zoom changed: the page at the top and
+    /// how far into it (0 to 1). The next frame, laid out at the new scale,
+    /// puts that spot back at the top (`keep_doc_place`).
+    pub doc_zoom_anchor: Option<(usize, f32)>,
+    /// Ctrl + a touchpad's scroll, in pixels, not yet a zoom step: a step is
+    /// a notch's worth, not each of the many small events one swipe sends.
+    pub doc_wheel: f32,
+    /// Pages in view drawn again sharper than their first drawing, for a
+    /// zoom (or a screen) that needs more pixels: the scale they are drawn
+    /// at, which PDF, and each page by number (`sharpen_doc`).
+    pub doc_sharp: DocSharp,
     /// Which files show their thumbnail rail (a deck or PDF does by default).
     pub doc_thumbs: std::collections::HashMap<String, bool>,
     /// The file view's open menu: the zoom list, or the tools that did not fit.
@@ -2901,6 +2915,12 @@ pub struct AppState {
     pub sheet_extra_cols: std::collections::HashMap<usize, usize>,
     /// Incremented when double-clicking a cell or pressing Enter so SheetBar grabs focus.
     pub sheet_focus_seq: u64,
+    /// What the cell's box starts with when typing on a picked cell
+    /// begins an edit (`type_in_cell`); `None` when it opens on the cell.
+    pub sheet_seed: Option<String>,
+    /// Incremented when Esc drops a cell's edit: its box shows the cell
+    /// again and the keys go back to the grid.
+    pub sheet_cancel_seq: u64,
     /// Each remote chat's model route in the proxy (`model_proxy.rs`), by
     /// chat: replaced when its session restarts.
     model_routes: std::collections::HashMap<usize, String>,
@@ -3267,6 +3287,7 @@ impl AppState {
             md_jump: None,
             explorer_menu: None,
             deck_focus: None,
+            deck_focus_words: None,
             deck_shapes: None,
             deck_sel: None,
             deck_drag: None,
@@ -3298,6 +3319,9 @@ impl AppState {
             next_comment: 1,
             doc_page_pick: None,
             doc_zoom: Default::default(),
+            doc_zoom_anchor: None,
+            doc_wheel: 0.,
+            doc_sharp: DocSharp::default(),
             doc_thumbs: Default::default(),
             doc_menu: None,
             doc_drag: Default::default(),
@@ -3349,6 +3373,8 @@ impl AppState {
             sheet_extra_rows: Default::default(),
             sheet_extra_cols: Default::default(),
             sheet_focus_seq: 0,
+            sheet_seed: None,
+            sheet_cancel_seq: 0,
             agent_feed: None,
             askpass: Default::default(),
             model_routes: Default::default(),
@@ -6337,6 +6363,13 @@ impl AppState {
 
     /// Open `file` in the panel, as it is (a version, or a file anew).
     fn show_doc(&mut self, file: FileRef, cx: &mut Context<Self>) {
+        // Another file opens at its top, not where the last one was read
+        // to (a new version of the same file keeps the place).
+        let same = self.doc.as_ref().map(crate::doc_versions::file_id)
+            == Some(crate::doc_versions::file_id(&file));
+        if !same {
+            self.doc_scroll.set_offset(gpui::point(gpui::px(0.), gpui::px(0.)));
+        }
         self.doc_sheet = 0;
         self.doc_pick = None;
         self.doc_words.clear();
@@ -6402,8 +6435,8 @@ impl AppState {
                             }
                             if let crate::office::Preview::Doc(d) = std::sync::Arc::make_mut(p) {
                                 d.drawing = false;
-                                if let Ok((pages, total)) = drawn {
-                                    (d.pages, d.total) = (pages, total);
+                                if let Ok((pages, total, pdf)) = drawn {
+                                    (d.pages, d.total, d.pdf) = (pages, total, pdf);
                                 }
                             }
                             s.apply_doc_jump(cx);
@@ -6479,6 +6512,69 @@ impl AppState {
         cx.notify();
     }
 
+    /// The pages on show: a document's, or a workbook's as it prints.
+    fn shown_pages(&self) -> Option<&crate::office::Doc> {
+        match self.doc_preview.as_ref().map(|(_, r)| r) {
+            Some(Ok(p)) => match p.as_ref() {
+                crate::office::Preview::Doc(d) => Some(d),
+                crate::office::Preview::Sheets(_) if self.sheet_print => match &self.sheet_pages {
+                    Some((_, Ok(d))) => Some(d),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Draw the pages in view again, in the background, when they show at
+    /// more pixels than their first drawing holds (zoomed in, or a 2x
+    /// screen), so text stays crisp. `scale` is the window's device pixels
+    /// per logical pixel. Pages far from view are let go.
+    pub fn sharpen_doc(&mut self, scale: f32, cx: &mut Context<Self>) {
+        let Some(d) = self.shown_pages().filter(|_| !self.doc_text) else {
+            return;
+        };
+        let (Some(pdf), Some(first_w)) = (d.pdf.clone(), d.pages.first().map(|p| p.width)) else {
+            return;
+        };
+        let (slides, count) = (d.slides, d.pages.len());
+        let natural = if slides { 1280. } else { 794. };
+        let shown = natural * f32::from(self.doc_fitted.load(std::sync::atomic::Ordering::Relaxed)) / 100.;
+        let want = sharp_scale(shown * scale, first_w);
+        let of = std::sync::Arc::as_ptr(&pdf) as usize;
+        if self.doc_sharp.of != of || self.doc_sharp.scale != want {
+            self.doc_sharp = DocSharp { of, scale: want, ..Default::default() };
+        }
+        if want <= crate::office::PAGE_SCALE {
+            return;
+        }
+        let top = self.doc_scroll.top_item();
+        let near = top.saturating_sub(1)..(top + 3).min(count);
+        self.doc_sharp.pages.retain(|i, _| near.contains(i));
+        for i in near {
+            if self.doc_sharp.pages.contains_key(&i) || !self.doc_sharp.busy.insert(i) {
+                continue;
+            }
+            let pdf = pdf.clone();
+            cx.spawn(async move |this, cx| {
+                let page = cx
+                    .background_spawn(async move { crate::office::page_sharp(&pdf, i, want) })
+                    .await;
+                let _ = this.update(cx, |s, cx| {
+                    if s.doc_sharp.of == of && s.doc_sharp.scale == want {
+                        s.doc_sharp.busy.remove(&i);
+                        if let Ok(p) = page {
+                            s.doc_sharp.pages.insert(i, p);
+                            cx.notify();
+                        }
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
     /// The panel's document's pages (or slides) as drawn; 0 while they are
     /// not, or for a workbook.
     pub fn doc_page_count(&self) -> usize {
@@ -6520,10 +6616,58 @@ impl AppState {
 
     pub fn set_doc_zoom(&mut self, z: crate::doc_zoom::Zoom, cx: &mut Context<Self>) {
         if let Some(f) = &self.doc {
-            self.doc_zoom.insert(crate::doc_versions::file_id(f), z);
+            let id = crate::doc_versions::file_id(f);
+            let before = self.doc_zoom.get(&id).copied().unwrap_or_default();
+            self.doc_zoom.insert(id, z);
+            // Keep the reader's place: the page at the top stays there at
+            // once, and the spot within it comes back the next frame.
+            if before != z && !self.doc_text && self.doc_page_count() > 0 {
+                if let Some(anchor) = doc_place(&self.doc_scroll) {
+                    self.doc_scroll.scroll_to_top_of_item(anchor.0);
+                    self.doc_zoom_anchor = Some(anchor);
+                }
+            }
         }
         self.doc_menu = None;
         cx.notify();
+    }
+
+    /// After a zoom, once the pages are laid out at the new scale: the spot
+    /// the reader was at back at the top of the view.
+    pub fn keep_doc_place(&mut self, cx: &mut Context<Self>) {
+        let Some((ix, frac)) = self.doc_zoom_anchor.take() else { return };
+        let s = &self.doc_scroll;
+        let Some(item) = s.bounds_for_item(ix) else { return };
+        let top = item.top() - s.bounds().top() + item.size.height * frac;
+        let y = (-top).max(-s.max_offset().y).min(gpui::px(0.));
+        s.set_offset(gpui::point(s.offset().x, y));
+        cx.notify();
+    }
+
+    /// Ctrl + the wheel: a mouse's notch is a step; a touchpad's pixels add
+    /// up to one (`WHEEL_STEP`), so one swipe doesn't race to 400%.
+    pub fn zoom_doc_wheel(&mut self, delta: gpui::ScrollDelta, cx: &mut Context<Self>) {
+        const WHEEL_STEP: f32 = 60.;
+        match delta {
+            gpui::ScrollDelta::Lines(l) => {
+                if l.y != 0. {
+                    self.zoom_doc(l.y > 0., cx);
+                }
+            }
+            gpui::ScrollDelta::Pixels(p) => {
+                // A swipe the other way starts afresh.
+                let y = f32::from(p.y);
+                if self.doc_wheel * y < 0. {
+                    self.doc_wheel = 0.;
+                }
+                self.doc_wheel += y;
+                if self.doc_wheel.abs() >= WHEEL_STEP {
+                    let up = self.doc_wheel > 0.;
+                    self.doc_wheel = 0.;
+                    self.zoom_doc(up, cx);
+                }
+            }
+        }
     }
 
     /// One step in or out, from the scale the pages are drawn at now.
@@ -6719,6 +6863,35 @@ impl AppState {
 
     pub fn edit_sheet_cell(&mut self, at: (usize, usize), cx: &mut Context<Self>) {
         self.doc_pick = Some((at, at));
+        self.sheet_seed = None;
+        self.sheet_focus_seq = self.sheet_focus_seq.wrapping_add(1);
+        cx.notify();
+    }
+
+    /// Edit the picked cell (F2), as a double-click does.
+    pub fn edit_picked_cell(&mut self, cx: &mut Context<Self>) {
+        if let Some((_, at)) = self.doc_pick {
+            self.edit_sheet_cell(at, cx);
+        }
+    }
+
+    /// Esc: drop the edit in the cell's box (the cell is as it was) and
+    /// narrow a range to its cell.
+    pub fn cancel_cell_edit(&mut self, cx: &mut Context<Self>) {
+        if let Some((_, at)) = self.doc_pick {
+            self.doc_pick = Some((at, at));
+        }
+        self.sheet_seed = None;
+        self.sheet_cancel_seq = self.sheet_cancel_seq.wrapping_add(1);
+        cx.notify();
+    }
+
+    /// Typing on a picked cell replaces what it holds, as in Excel: the
+    /// cell's box opens with the key typed.
+    pub fn type_in_cell(&mut self, text: &str, cx: &mut Context<Self>) {
+        let Some((_, at)) = self.doc_pick else { return };
+        self.doc_pick = Some((at, at));
+        self.sheet_seed = Some(text.to_string());
         self.sheet_focus_seq = self.sheet_focus_seq.wrapping_add(1);
         cx.notify();
     }
@@ -21117,5 +21290,53 @@ mod denial_tests {
         assert_eq!(declined_output(ToolKind::Bash), "You declined this command.");
         assert!(denied_reply(ToolKind::Bash).contains("won't run it"));
         assert!(denied_reply(ToolKind::Edit).contains("won't change the file"));
+    }
+}
+
+/// Where a scrolled view of pages is: the page at its top and how far into
+/// that page the top edge is (0 at its top, 1 at its bottom). None before
+/// it is laid out.
+fn doc_place(s: &gpui::ScrollHandle) -> Option<(usize, f32)> {
+    let ix = s.top_item();
+    let item = s.bounds_for_item(ix)?;
+    let into = s.bounds().top() - s.offset().y - item.top();
+    let h = f32::from(item.size.height).max(1.);
+    Some((ix, (f32::from(into) / h).clamp(0., 1.)))
+}
+
+/// Pages drawn again sharper for the zoom they show at (`sharpen_doc`).
+#[derive(Default)]
+pub struct DocSharp {
+    /// Which PDF (its bytes' address) and at what pixels per point.
+    pub of: usize,
+    pub scale: f32,
+    pub pages: std::collections::HashMap<usize, crate::office::Page>,
+    /// Pages being drawn now.
+    busy: std::collections::HashSet<usize>,
+}
+
+/// The pixels per point to draw a page at that shows `device_w` device
+/// pixels wide, first drawn `drawn_w` pixels wide at `PAGE_SCALE`: in
+/// half steps (so a zoom step or two reuses the drawing), never below the
+/// first drawing, and at most 4 (a page then holds about 2400 × 3400).
+fn sharp_scale(device_w: f32, drawn_w: u32) -> f32 {
+    let base = crate::office::PAGE_SCALE;
+    let need = base * device_w / drawn_w.max(1) as f32;
+    if need <= base * 1.1 {
+        return base;
+    }
+    ((need * 2.).ceil() / 2.).clamp(base, 4.)
+}
+
+#[cfg(test)]
+mod sharp_tests {
+    #[test]
+    fn a_page_is_drawn_again_only_when_it_shows_past_its_pixels() {
+        // An A4 page drawn 892 px wide at 1.5 px/pt.
+        assert_eq!(super::sharp_scale(794., 892), 1.5); // 100% on 1x
+        assert_eq!(super::sharp_scale(950., 892), 1.5); // within 10%
+        assert_eq!(super::sharp_scale(1191., 892), 2.5); // 100% on 1.5x
+        assert_eq!(super::sharp_scale(1588., 892), 3.); // 100% on 2x
+        assert_eq!(super::sharp_scale(6000., 892), 4.); // capped
     }
 }

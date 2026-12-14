@@ -1059,6 +1059,20 @@ impl Render for Workspace {
         // frame is drawn, check that the keyboard is still somewhere on it.
         self.frames += 1;
         cx.on_next_frame(window, |this, window, cx| this.keep_keys_in_view(window, cx));
+        // A zoom just changed the pages' scale: once laid out, the reader's
+        // place goes back to the top of the view.
+        if self.state.read(cx).doc_zoom_anchor.is_some() {
+            let st = self.state.clone();
+            cx.on_next_frame(window, move |_, _, cx| st.update(cx, |s, cx| s.keep_doc_place(cx)));
+        }
+        // Pages in view, zoomed past their first drawing, drawn sharper.
+        if self.state.read(cx).doc.is_some() {
+            let st = self.state.clone();
+            cx.on_next_frame(window, move |_, window, cx| {
+                let scale = window.scale_factor();
+                st.update(cx, |s, cx| s.sharpen_doc(scale, cx))
+            });
+        }
         if std::mem::take(&mut self.intro_armed) {
             self.intro = Some(std::time::Instant::now());
             self.opened = true;
@@ -1381,6 +1395,8 @@ impl Render for Workspace {
                 },
                 zoom: s.doc_zoom_here(),
                 fitted: s.doc_fitted.clone(),
+                sharp: s.doc_sharp.pages.clone(),
+                sheet_nav: self.sheet_editor.read(cx).nav.clone(),
                 thumbs: s.doc_thumbs_here(),
                 menu: s.doc_menu,
                 drag: s.doc_drag.clone(),
@@ -2699,6 +2715,12 @@ impl Render for Workspace {
                     s.shortcuts_open = !s.shortcuts_open;
                     cx.notify();
                 })
+            }))
+            .on_action(cx.listener(|this, _: &super::CancelCellEdit, _, cx| {
+                this.state.update(cx, |s, cx| s.cancel_cell_edit(cx))
+            }))
+            .on_action(cx.listener(|this, _: &super::EditCell, _, cx| {
+                this.state.update(cx, |s, cx| s.edit_picked_cell(cx))
             }))
             .on_action(cx.listener(|this, _: &RenameChat, _, cx| {
                 if let Some(id) = this.current_chat(cx) {

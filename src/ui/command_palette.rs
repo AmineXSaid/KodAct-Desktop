@@ -1018,6 +1018,18 @@ impl CommandPalette {
                     Box::new(RenameChat),
                 ),
                 act(
+                    "Edit the picked cell",
+                    "icons/pencil.svg",
+                    Some("F2".into()),
+                    Box::new(EditCell),
+                ),
+                act(
+                    "Cancel the cell's edit",
+                    "icons/x.svg",
+                    Some("Esc".into()),
+                    Box::new(CancelCellEdit),
+                ),
+                act(
                     "Duplicate this chat",
                     "icons/copy-plus.svg",
                     None,
