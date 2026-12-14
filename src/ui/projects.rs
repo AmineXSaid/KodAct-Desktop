@@ -752,7 +752,16 @@ impl ProjectsView {
                                     ),
                             )
                             .when(none_shown, |d| {
-                                d.child(div().py(t.space.xl).text_color(t.colors.text_subtle).child(
+                                d.child(
+                                    div()
+                                        .py(t.space.xl)
+                                        .flex()
+                                        .flex_col()
+                                        .items_center()
+                                        .gap(t.space.md)
+                                        .text_color(t.colors.text_subtle)
+                                        .child(crate::ui::art::empty_picture(t, crate::ui::art::Art::Projects))
+                                        .child(
                                     if !query.trim().is_empty() {
                                         format!("No project matches “{}”.", query.trim())
                                     } else {
@@ -763,7 +772,8 @@ impl ProjectsView {
                                             Tab::Archived => "Nothing archived.".into(),
                                         }
                                     },
-                                ))
+                                ),
+                                )
                             })
                             .child(grid)
                             .when(has_connected && tab == Tab::All, |d| {

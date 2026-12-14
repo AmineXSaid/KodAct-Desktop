@@ -161,6 +161,11 @@ fn render() -> String {
             "that thumbnail's height, the picture cropped to fill it",
         ),
         (
+            "empty_art",
+            z.empty_art,
+            "an empty page's 3D picture (Documents, Projects, Design), 10:7",
+        ),
+        (
             "tool_image",
             z.tool_image,
             "that picture's widest, in the call's opened body",

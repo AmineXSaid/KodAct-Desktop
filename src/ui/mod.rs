@@ -13,6 +13,7 @@ pub mod approvals;
 pub mod ask_card;
 pub mod ask_panel;
 pub mod board;
+pub mod art;
 pub mod askpass;
 pub mod commit_sheet;
 pub mod rich_draft;

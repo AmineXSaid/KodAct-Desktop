@@ -191,6 +191,18 @@ icons!(
     "window-restore",
 );
 
+/// KodAct's 3D pictures, rendered ahead of time (`ui/art.rs`).
+const ART: &[(&str, &[u8])] = &[
+    ("images/art/docs-dark.png", include_bytes!("../assets/images/art/docs-dark.png")),
+    ("images/art/docs-light.png", include_bytes!("../assets/images/art/docs-light.png")),
+    ("images/art/projects-dark.png", include_bytes!("../assets/images/art/projects-dark.png")),
+    ("images/art/projects-light.png", include_bytes!("../assets/images/art/projects-light.png")),
+    ("images/art/design-dark.png", include_bytes!("../assets/images/art/design-dark.png")),
+    ("images/art/design-light.png", include_bytes!("../assets/images/art/design-light.png")),
+    ("images/art/sphere-dark.png", include_bytes!("../assets/images/art/sphere-dark.png")),
+    ("images/art/sphere-light.png", include_bytes!("../assets/images/art/sphere-light.png")),
+];
+
 pub struct Assets;
 
 impl AssetSource for Assets {
@@ -210,6 +222,10 @@ impl AssetSource for Assets {
         if path.starts_with("avatars/") {
             // Sized to the pixels they're drawn at (`avatars.rs`).
             return Ok(crate::avatars::load(path).map(Cow::Owned));
+        }
+        if path.starts_with("images/") {
+            // KodAct's 3D pictures (`ui/art.rs`).
+            return Ok(ART.iter().find(|(p, _)| *p == path).map(|(_, bytes)| Cow::Borrowed(*bytes)));
         }
         if path.starts_with("file-icons/") {
             // The @ list's full-colour file icons (`ui/file_icon.rs`).

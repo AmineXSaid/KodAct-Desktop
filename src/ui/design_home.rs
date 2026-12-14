@@ -746,10 +746,13 @@ impl Render for DesignHome {
         let empty = (total == 0).then(|| {
             let st = state.clone();
             div()
+                .py(t.space.xl)
                 .flex()
+                .flex_col()
                 .items_center()
                 .gap(t.space.md)
                 .text_color(t.colors.text_muted)
+                .child(crate::ui::art::empty_picture(&t, crate::ui::art::Art::Design))
                 .child(format!(
                     "Nothing in {} matches \u{201c}{query}\u{201d}.",
                     tab.label()

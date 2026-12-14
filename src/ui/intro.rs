@@ -1,4 +1,5 @@
-//! The opening: about 0.9 s each time the app starts. One burgundy dot,
+//! The opening: about 0.9 s each time the app starts. One burgundy dot (a
+//! small lit sphere, `art.rs`),
 //! the welcome's own, grows in on the dark ground where KodAct's mark
 //! waits (the centre, when no mark does), holds a beat, then glides out to
 //! the right and down onto its place after your name as
@@ -261,7 +262,8 @@ fn scene(t: &Theme, f: Frame) -> impl IntoElement {
                 .top(px(cy - s / 2.))
                 .size(px(s))
                 .rounded_full()
-                .bg(accent)
+                // The dot as a lit, glossy ball (`art.rs`): the welcome's own dot is the same picture.
+                .child(super::art::Art::Sphere.image(t).size_full())
                 .opacity(f.alpha)
                 .shadow(vec![gpui::BoxShadow {
                     color: accent.opacity(0.22 * f.glow),
