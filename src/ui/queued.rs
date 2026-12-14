@@ -31,7 +31,7 @@ pub fn render(
     div()
         .flex_none()
         .w_full()
-        .bg(t.colors.surface)
+        .bg(t.extra.composer_bg)
         .border_1()
         .border_b_0()
         .border_color(t.extra.composer_edge)
