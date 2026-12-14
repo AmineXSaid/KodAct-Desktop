@@ -18156,6 +18156,18 @@ fn demo_scroll_jank() -> Vec<Step> {
         ),
         Step::Hold(9_000),
         Step::ToolDone("Run 4812 passed.".into(), vec![]),
+        // The last task is done too: every mark in the plan turns to a check.
+        Step::Use(
+            "TodoWrite",
+            json!({"todos": [
+                {"content": "Reproduce in a test", "status": "completed"},
+                {"content": "Trace where frame time goes", "status": "completed"},
+                {"content": "Cache shaped code lines", "status": "completed"},
+                {"content": "Benchmark against the baseline", "status": "completed"},
+                {"content": "Run the Windows CI job", "status": "completed"}
+            ]}),
+            String::new(),
+        ),
         Step::GoalCheck(demo_criteria(3)),
         Step::End { seconds: 108. },
     ]);
