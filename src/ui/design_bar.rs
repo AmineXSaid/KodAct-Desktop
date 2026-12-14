@@ -155,6 +155,7 @@ fn tool(
     // while its menu is open. An icon alone: the panel's icon button.
     let base = if menu || label.is_some() {
         super::button::selector(t, id, on)
+            .aria_label(tip)
             .min_w(t.size.control)
             .h(t.size.control)
             .child(icon(path, t.size.icon_sm, t.colors.text_muted))
@@ -169,8 +170,9 @@ fn tool(
             }))
             .when(menu, |d| d.child(super::button::chevron(t, on)))
     } else {
-        div()
-            .id(id)
+        super::button::reachable(div().id(id), t)
+            .role(gpui::accesskit::Role::Button)
+            .aria_label(tip)
             .flex_none()
             .size(t.size.control)
             .flex()
@@ -201,9 +203,11 @@ fn row(
     // A binding from main.rs, as this platform writes its keys.
     let hint = hint.map(|b| super::shortcuts::keys(b).join(" "));
     let hover = t.colors.hover;
+    let label: SharedString = label.into();
     // The app's menu row: its height, inset, corner and type.
-    div()
-        .id(gpui::ElementId::Name(id.into()))
+    super::button::reachable(div().id(gpui::ElementId::Name(id.into())), t)
+        .role(gpui::accesskit::Role::Button)
+        .aria_label(label.clone())
         .flex()
         .items_center()
         .gap(t.space.sm)
@@ -226,7 +230,7 @@ fn row(
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
-                .child(label.into()),
+                .child(label),
         )
         .children(hint.map(|h| {
             div()
@@ -525,9 +529,16 @@ pub fn render(
             crate::state::CommentSent::Sent => "Sent",
         };
         comments_menu = comments_menu.child(
-            div()
-                .id(SharedString::from(format!("comment-row-{n}")))
-                .flex()
+            super::button::reachable(
+                div().id(SharedString::from(format!("comment-row-{n}"))),
+                t,
+            )
+            .role(gpui::accesskit::Role::Button)
+            .aria_label(SharedString::from(format!(
+                "Comment {n}: {} ({status})",
+                c.text
+            )))
+            .flex()
                 .items_start()
                 .gap(t.space.sm)
                 .px(t.space.md)
@@ -561,9 +572,17 @@ pub fn render(
                         ),
                 )
                 .child(
-                    div()
-                        .id(SharedString::from(format!("comment-resolve-{n}")))
-                        .flex_none()
+                    super::button::reachable(
+                        div().id(SharedString::from(format!("comment-resolve-{n}"))),
+                        t,
+                    )
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label(if c.resolved {
+                        SharedString::from(format!("Reopen comment {n}"))
+                    } else {
+                        SharedString::from(format!("Resolve comment {n}"))
+                    })
+                    .flex_none()
                         .size(px(22.))
                         .flex()
                         .items_center()
@@ -699,8 +718,10 @@ pub fn render(
                 .children(shown.into_iter().map(|card| {
                     let id = SharedString::from(format!("system-{}", card.id));
                     let (title, description) = (card.title.clone(), card.description.clone());
-                    div()
-                        .id(id)
+                    let aria = SharedString::from(title.clone());
+                    super::button::reachable(div().id(id), t)
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label(aria)
                         .flex_none()
                         .flex()
                         .flex_col()

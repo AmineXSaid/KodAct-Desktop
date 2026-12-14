@@ -130,8 +130,9 @@ fn icon_button(
     tip: &'static str,
 ) -> gpui::Stateful<gpui::Div> {
     let hover = t.colors.hover;
-    div()
-        .id(id)
+    super::button::reachable(div().id(id), t)
+        .role(gpui::accesskit::Role::Button)
+        .aria_label(tip)
         .flex_none()
         .size(t.size.control)
         .flex()
@@ -223,8 +224,12 @@ fn tasks(
     };
     let st = state.clone();
     let hover = t.colors.hover;
-    let head = div()
-        .id("plan-tasks-toggle")
+    let head = super::button::reachable(div().id("plan-tasks-toggle"), t)
+        .role(gpui::accesskit::Role::Button)
+        .aria_label(SharedString::from(format!(
+            "Tasks, {done} of {n}, {}",
+            if folded { "collapsed" } else { "expanded" }
+        )))
         .flex()
         .items_center()
         .gap(t.space.tight)
@@ -372,7 +377,7 @@ fn plan_bar(
         let state = state.clone();
         let on = to.is_some();
         icon_button(t, id, path, tip)
-            .when(!on, |d| d.opacity(0.35).cursor_default())
+            .when(!on, |d| d.tab_stop(false).opacity(0.35).cursor_default())
             .on_click(move |_, _, cx| {
                 if let Some(to) = to {
                     state.update(cx, |s, cx| s.show_plan_version(to, total, cx));

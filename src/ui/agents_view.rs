@@ -43,8 +43,9 @@ fn stop_button(
     label: &str,
 ) -> gpui::Stateful<gpui::Div> {
     let hover = t.colors.hover;
-    div()
-        .id(id)
+    super::button::reachable(div().id(id), t)
+        .role(gpui::accesskit::Role::Button)
+        .aria_label(label.to_string())
         .flex_none()
         .flex()
         .items_center()
@@ -100,8 +101,9 @@ fn nav_icon_button(
     tip: &'static str,
 ) -> gpui::Stateful<gpui::Div> {
     let hover = t.colors.hover;
-    div()
-        .id(id)
+    super::button::reachable(div().id(id), t)
+        .role(gpui::accesskit::Role::Button)
+        .aria_label(tip)
         .flex_none()
         .size(px(26.))
         .flex()
@@ -581,9 +583,14 @@ pub fn render(
                         let st = state.clone();
                         let target = target.clone();
                         let tip = SharedString::from(format!("{target} · open file"));
-                        div()
-                            .id(SharedString::from(format!("agent-touched-{}-{i}", run.id)))
-                            .px(t.space.xs)
+                        let aria = SharedString::from(format!("Open {target}"));
+                        super::button::reachable(
+                            div().id(SharedString::from(format!("agent-touched-{}-{i}", run.id))),
+                            t,
+                        )
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label(aria)
+                        .px(t.space.xs)
                             .py(px(1.))
                             .rounded(t.radius.small)
                             .cursor_pointer()
@@ -1120,9 +1127,13 @@ pub fn render(
         .gap(t.space.xs)
         .when(has_copyable, |d| {
             d.child(
-                div()
-                    .id(SharedString::from(format!("agent-copy-{}", run.id)))
-                    .flex_none()
+                super::button::reachable(
+                    div().id(SharedString::from(format!("agent-copy-{}", run.id))),
+                    t,
+                )
+                .role(gpui::accesskit::Role::Button)
+                .aria_label(if did_copy { "Copied" } else { "Copy output" })
+                .flex_none()
                     .flex()
                     .items_center()
                     .gap(px(5.))

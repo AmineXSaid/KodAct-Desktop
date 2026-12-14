@@ -18,6 +18,18 @@ use crate::theme::{ActiveTheme, Theme};
 /// The most matches listed; the count still says how many there are.
 const SHOWN: usize = 50;
 
+/// Next match index when stepping forward (`+1`) or backward (`-1`), wrapping cleanly.
+pub(crate) fn step_index(at: Option<usize>, len: usize, delta: isize) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    let cur = match at {
+        Some(i) if i < len => i as isize,
+        _ => return Some(if delta < 0 { len - 1 } else { 0 }),
+    };
+    Some((cur + delta).rem_euclid(len as isize) as usize)
+}
+
 pub struct DocFind {
     state: Entity<AppState>,
     input: Entity<InputState>,
@@ -38,13 +50,8 @@ impl DocFind {
                     this.at = None;
                     cx.notify();
                 }
-                InputEvent::PressEnter { .. } => {
-                    let hits = this.hits(cx).0;
-                    if !hits.is_empty() {
-                        let next = this.at.map_or(0, |i| (i + 1) % hits.len());
-                        this.at = Some(next);
-                        this.go(&hits[next], cx);
-                    }
+                InputEvent::PressEnter { shift, .. } => {
+                    this.step(if *shift { -1 } else { 1 }, cx);
                 }
                 _ => {}
             }),
@@ -55,6 +62,15 @@ impl DocFind {
             at: None,
             was_open: false,
             _subs: subs,
+        }
+    }
+
+    fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let hits = self.hits(cx).0;
+        if let Some(next) = step_index(self.at, hits.len(), delta) {
+            self.at = Some(next);
+            self.go(&hits[next], cx);
+            cx.notify();
         }
     }
 
@@ -84,7 +100,7 @@ impl DocFind {
         }
     }
 
-    /// Show a match: its page at the top, its cell picked, or the text.
+    /// Show a match: its page at the top, its cell picked, or the text scrolled to it.
     fn go(&self, hit: &Hit, cx: &mut gpui::App) {
         let hit = hit.clone();
         self.state.update(cx, |s, cx| {
@@ -93,10 +109,21 @@ impl DocFind {
                 s.pick_cell(cell, false, cx);
             } else if let (Some(page), true) = (hit.page, s.doc_page_count() > 0) {
                 s.show_doc_page(page, cx);
-            } else if s.doc_page_count() > 0 && !s.doc_text {
-                // A Word file's pages don't say where a section falls: its
-                // text does.
-                s.toggle_doc_text(cx);
+            } else {
+                if s.doc_page_count() > 0 && !s.doc_text {
+                    // A Word file's pages don't say where a section falls: its
+                    // text does.
+                    s.toggle_doc_text(cx);
+                }
+                if let Some(frac) = hit.fraction {
+                    let max_y = f32::from(s.doc_scroll.max_offset().y);
+                    if max_y > 0.0 {
+                        let o = s.doc_scroll.offset();
+                        s.doc_scroll
+                            .set_offset(gpui::point(o.x, px(-(max_y * frac.clamp(0.0, 1.0)))));
+                        cx.notify();
+                    }
+                }
             }
         });
     }
@@ -153,6 +180,8 @@ impl Render for DocFind {
             String::new()
         } else if total == 0 {
             "No matches".into()
+        } else if let Some(i) = self.at.filter(|&i| i < hits.len()) {
+            format!("{} of {total}", i + 1)
         } else if total == 1 {
             "1 match".into()
         } else {
@@ -168,9 +197,17 @@ impl Render for DocFind {
         for (i, hit) in hits.iter().enumerate() {
             let on = self.at == Some(i);
             let h = hit.clone();
+            let h_key = hit.clone();
+            let aria = SharedString::from(format!(
+                "{}: {}{}{}",
+                hit.place, hit.before, hit.hit, hit.after
+            ));
             list = list.child(
                 div()
                     .id(SharedString::from(format!("doc-find-{i}")))
+                    .map(|d| super::button::reachable(d, &t))
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label(aria)
                     .flex()
                     .flex_col()
                     .gap(px(2.))
@@ -196,6 +233,14 @@ impl Render for DocFind {
                         this.at = Some(i);
                         this.go(&h, cx);
                         cx.notify();
+                    }))
+                    .on_key_down(cx.listener(move |this, ev: &gpui::KeyDownEvent, _, cx| {
+                        if matches!(ev.keystroke.key.as_str(), "enter" | "space") {
+                            cx.stop_propagation();
+                            this.at = Some(i);
+                            this.go(&h_key, cx);
+                            cx.notify();
+                        }
                     })),
             );
         }
@@ -231,6 +276,26 @@ impl Render for DocFind {
                             .child(count),
                     )
                     .child(
+                        super::button::Button::icon(
+                            "doc-find-prev",
+                            "icons/chevron-up.svg",
+                            "Previous match (Shift+Enter)",
+                        )
+                        .compact()
+                        .disabled(hits.is_empty())
+                        .on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))),
+                    )
+                    .child(
+                        super::button::Button::icon(
+                            "doc-find-next",
+                            "icons/chevron-down.svg",
+                            "Next match (Enter)",
+                        )
+                        .compact()
+                        .disabled(hits.is_empty())
+                        .on_click(cx.listener(|this, _, _, cx| this.step(1, cx))),
+                    )
+                    .child(
                         super::button::Button::icon("doc-find-close", "icons/x.svg", "Close find")
                             .compact()
                             .on_click(move |_, _, cx| {
@@ -250,5 +315,22 @@ impl Render for DocFind {
                 )
             })
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::step_index;
+
+    #[test]
+    fn step_wraps_forward_and_backward() {
+        assert_eq!(step_index(None, 0, 1), None);
+        assert_eq!(step_index(Some(0), 0, -1), None);
+        assert_eq!(step_index(None, 3, 1), Some(0));
+        assert_eq!(step_index(None, 3, -1), Some(2));
+        assert_eq!(step_index(Some(0), 3, 1), Some(1));
+        assert_eq!(step_index(Some(2), 3, 1), Some(0));
+        assert_eq!(step_index(Some(0), 3, -1), Some(2));
+        assert_eq!(step_index(Some(5), 3, 1), Some(0));
     }
 }

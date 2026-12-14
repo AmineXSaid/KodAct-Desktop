@@ -204,6 +204,12 @@ fn card(
         .child(
             div()
                 .id(SharedString::from(format!("session-{name}")))
+                .map(|d| super::button::reachable(d, t))
+                .role(gpui::accesskit::Role::Button)
+                .aria_label(SharedString::from(format!(
+                    "{name} section, {}",
+                    if folded { "collapsed" } else { "expanded" }
+                )))
                 .flex()
                 .items_center()
                 .gap(t.space.sm)
@@ -373,6 +379,11 @@ fn environment(
                 let bg_hover = t.colors.hover;
                 div()
                     .id("session-remote")
+                    .map(|d| super::button::reachable(d, t))
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label(SharedString::from(format!(
+                        "Runs on {runs_on}, open remote connection"
+                    )))
                     .min_w_0()
                     .px(t.space.xs)
                     .mx(-t.space.xs)
@@ -412,6 +423,7 @@ fn environment(
                     // always has; the whole path is in the tooltip.
                     div()
                         .id("session-folder")
+                        .map(|d| super::button::reachable(d, t))
                         .role(gpui::accesskit::Role::Button)
                         .aria_label("Move the chat to another project")
                         .min_w_0()

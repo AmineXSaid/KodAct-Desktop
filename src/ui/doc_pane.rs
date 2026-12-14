@@ -372,8 +372,9 @@ pub fn render(
     let md_tools = md && !fit.live;
     let title_el: AnyElement = if md_tools {
         let st = state.clone();
-        div()
-            .id("doc-title-menu")
+        super::button::reachable(div().id("doc-title-menu"), t)
+            .role(gpui::accesskit::Role::Button)
+            .aria_label(SharedString::from(format!("{} menu", file.name)))
             .min_w(px(48.))
             .flex_shrink(1.)
             .flex()
@@ -414,8 +415,12 @@ pub fn render(
         })
         .when(total > 1, |d| {
             d.child(
-                div()
-                    .id("doc-version-chip")
+                super::button::reachable(div().id("doc-version-chip"), t)
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label(SharedString::from(format!(
+                        "Version {} of {total}, toggle changes",
+                        at + 1
+                    )))
                     .flex_none()
                     .px(t.space.sm)
                     .h(px(20.))
@@ -836,8 +841,9 @@ pub fn render(
     let zoom_menu = (zoomable && fit.menu == Some(crate::state::DocMenu::Zoom)).then(|| {
         let item = |id: SharedString, label: String, on: bool, z: crate::doc_zoom::Zoom| {
             let st = state.clone();
-            div()
-                .id(id)
+            super::button::reachable(div().id(id), t)
+                .role(gpui::accesskit::Role::Button)
+                .aria_label(label.clone())
                 .h(t.size.menu_row)
                 .px(t.space.sm)
                 .flex()
@@ -893,7 +899,7 @@ pub fn render(
     let md_menu = md_tools
         .then_some(fit.menu)
         .flatten()
-        .and_then(|m| md_menu(m, file, md_mode, md_rename, (at, total), &state, t));
+        .and_then(|m| md_menu(m, file, md_mode, md_rename, (at, total), fit.width, &state, t));
     // The find bar sits under the toolbar.
     let header = div()
         .relative()
@@ -1000,7 +1006,7 @@ pub fn render(
         body.overflow_hidden().child(text_editor)
     } else if source || (office.is_none() && !binary && !file.is_markdown() && !diagram) {
         // Too large to edit: the source, read-only.
-        body.child(
+        body.track_scroll(&fit.scroll).child(
             div()
                 .px(t.space.lg)
                 .pt(t.space.lg)
@@ -1265,7 +1271,7 @@ pub fn render(
                 }
             },
         };
-        body.child(
+        body.track_scroll(&fit.scroll).child(
             div()
                 .flex()
                 .justify_center()
@@ -1287,7 +1293,7 @@ pub fn render(
                 .child(file.content.clone())
                 .into_any_element()
         };
-        body.child(
+        body.track_scroll(&fit.scroll).child(
             div()
                 .flex()
                 .justify_center()
@@ -1353,19 +1359,37 @@ fn crumbs_width(crumbs: &[SharedString]) -> f32 {
 }
 
 /// The menu `m` of a Markdown file, under the title row.
+/// Clamp a Markdown header popover's width so it fits inside a narrow panel.
+fn md_menu_width(want: f32, panel_w: f32, margin: f32) -> f32 {
+    want.min((panel_w - 2. * margin).max(160.))
+}
+
+/// Clamp a right-anchored popover offset so its left edge stays inside the panel margin.
+fn md_menu_right(want_right: f32, menu_w: f32, panel_w: f32, margin: f32) -> f32 {
+    want_right.min((panel_w - menu_w - margin).max(margin))
+}
+
+/// A Markdown file's header menus: the title's (rename, versions), the
+/// outline, and Viewing/Editing/Markdown. Clicking outside closes the one open.
+#[allow(clippy::too_many_arguments)]
 fn md_menu(
     m: crate::state::DocMenu,
     file: &FileRef,
     mode: crate::state::MdMode,
     rename: AnyElement,
     (at, total): (usize, usize),
+    panel_w: f32,
     state: &Entity<AppState>,
     t: &Theme,
 ) -> Option<gpui::Deferred> {
     use crate::state::{DocMenu, MdMode};
+    let margin = f32::from(t.space.md);
     let item = |id: String, path: &'static str, label: String, note: &'static str, on: bool| {
         div()
             .id(SharedString::from(id))
+            .map(|d| super::button::reachable(d, t))
+            .role(gpui::accesskit::Role::Button)
+            .aria_label(label.clone())
             .min_h(t.size.menu_row)
             .px(t.space.sm)
             .py(px(4.))
@@ -1396,30 +1420,35 @@ fn md_menu(
             )
             .when(on, |d| d.child(icon("icons/check.svg", t.size.icon_sm, t.colors.text)))
     };
-    let pop = |w: f32| {
-        div()
-            .absolute()
-            .top(t.size.panel_header)
-            .w(px(w))
-            .max_h(px(420.))
-            .flex()
-            .flex_col()
-            .p(t.space.xs)
-            .bg(t.colors.surface)
-            .border_1()
-            .border_color(t.colors.border)
-            .rounded(t.radius.card)
-            .shadow(t.elevation_popover())
+    let pop = |want: f32| {
+        let w = md_menu_width(want, panel_w, margin);
+        (
+            w,
+            div()
+                .absolute()
+                .top(t.size.panel_header)
+                .w(px(w))
+                .max_h(px(420.))
+                .flex()
+                .flex_col()
+                .p(t.space.xs)
+                .bg(t.colors.surface)
+                .border_1()
+                .border_color(t.colors.border)
+                .rounded(t.radius.card)
+                .shadow(t.elevation_popover()),
+        )
     };
     let menu = match m {
         DocMenu::Title => {
-            let (rn, ver) = (state.clone(), state.clone());
+            let (rn, ver, ver_key) = (state.clone(), state.clone(), state.clone());
             let versions = if total > 1 {
                 format!("Versions · v{} of {total}", at + 1)
             } else {
                 "Versions · only this one".to_string()
             };
             pop(300.)
+                .1
                 .id("md-title-menu")
                 .left(t.space.md)
                 .child(
@@ -1474,8 +1503,8 @@ fn md_menu(
                 )
                 .child(div().h(px(1.)).my(t.space.xs).bg(t.colors.border))
                 .child(
-                    item("md-versions".into(), "icons/history.svg", versions, "", false).on_click(
-                        move |_, _, cx| {
+                    item("md-versions".into(), "icons/history.svg", versions, "", false)
+                        .on_click(move |_, _, cx| {
                             ver.update(cx, |s, cx| {
                                 s.doc_menu = None;
                                 if s.doc_versions().1 > 0 {
@@ -1484,8 +1513,20 @@ fn md_menu(
                                     s.show_toast("This file has one version so far.", cx)
                                 }
                             })
-                        },
-                    ),
+                        })
+                        .on_key_down(move |ev, _, cx| {
+                            if matches!(ev.keystroke.key.as_str(), "enter" | "space") {
+                                cx.stop_propagation();
+                                ver_key.update(cx, |s, cx| {
+                                    s.doc_menu = None;
+                                    if s.doc_versions().1 > 0 {
+                                        s.toggle_doc_changes(cx)
+                                    } else {
+                                        s.show_toast("This file has one version so far.", cx)
+                                    }
+                                });
+                            }
+                        }),
                 )
                 .on_mouse_down_out(move |_, _, cx| {
                     rn.update(cx, |s, cx| {
@@ -1498,7 +1539,11 @@ fn md_menu(
         }
         DocMenu::Outline => {
             let heads = crate::md_blocks::outline(&crate::md_blocks::parse(&file.content));
-            let mut p = pop(260.).id("md-outline").overflow_y_scroll().right(t.space.md + px(140.));
+            let (w, p) = pop(260.);
+            let mut p = p
+                .id("md-outline")
+                .overflow_y_scroll()
+                .right(px(md_menu_right(margin + 140., w, panel_w, margin)));
             if heads.is_empty() {
                 p = p.child(
                     div()
@@ -1509,10 +1554,13 @@ fn md_menu(
                 );
             }
             for (k, (block, level, words)) in heads.into_iter().enumerate() {
-                let st = state.clone();
+                let (st, st_key) = (state.clone(), state.clone());
                 p = p.child(
                     div()
                         .id(SharedString::from(format!("md-head-{k}")))
+                        .map(|d| super::button::reachable(d, t))
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label(words.clone())
                         .h(t.size.menu_row)
                         .pl(t.space.sm + px(12. * (level.saturating_sub(1)) as f32))
                         .pr(t.space.sm)
@@ -1533,6 +1581,15 @@ fn md_menu(
                                 s.md_jump = Some(block);
                                 s.set_md_mode(MdMode::Editing, cx);
                             })
+                        })
+                        .on_key_down(move |ev, _, cx| {
+                            if matches!(ev.keystroke.key.as_str(), "enter" | "space") {
+                                cx.stop_propagation();
+                                st_key.update(cx, |s, cx| {
+                                    s.md_jump = Some(block);
+                                    s.set_md_mode(MdMode::Editing, cx);
+                                });
+                            }
                         }),
                 );
             }
@@ -1547,7 +1604,10 @@ fn md_menu(
             })
         }
         DocMenu::MdMode => {
-            let mut p = pop(240.).id("md-mode-menu").right(t.space.md + px(104.));
+            let (w, p) = pop(240.);
+            let mut p = p
+                .id("md-mode-menu")
+                .right(px(md_menu_right(margin + 104., w, panel_w, margin)));
             for (k, (m, path, label, note)) in [
                 (MdMode::Editing, "icons/pencil.svg", "Editing", "Type on the page"),
                 (MdMode::Viewing, "icons/eye.svg", "Viewing", "Read, select and comment"),
@@ -1556,10 +1616,16 @@ fn md_menu(
             .into_iter()
             .enumerate()
             {
-                let st = state.clone();
+                let (st, st_key) = (state.clone(), state.clone());
                 p = p.child(
                     item(format!("md-mode-{k}"), path, label.into(), note, mode == m)
-                        .on_click(move |_, _, cx| st.update(cx, |s, cx| s.set_md_mode(m, cx))),
+                        .on_click(move |_, _, cx| st.update(cx, |s, cx| s.set_md_mode(m, cx)))
+                        .on_key_down(move |ev, _, cx| {
+                            if matches!(ev.keystroke.key.as_str(), "enter" | "space") {
+                                cx.stop_propagation();
+                                st_key.update(cx, |s, cx| s.set_md_mode(m, cx));
+                            }
+                        }),
                 );
             }
             let st = state.clone();
@@ -1656,6 +1722,7 @@ fn thumb_rail(
 ) -> AnyElement {
     let now = fit.scroll.top_item().min(d.pages.len().saturating_sub(1));
     let w = f32::from(t.size.thumb_rail) - 2. * f32::from(t.space.md) - 2.;
+    let noun = if d.slides { "Slide" } else { "Page" };
     div()
         .id("doc-thumbs")
         .flex_none()
@@ -1673,8 +1740,9 @@ fn thumb_rail(
         .children(d.pages.iter().enumerate().map(|(i, page)| {
             let st = state.clone();
             let on = i == now;
-            div()
-                .id(("doc-thumb", i))
+            super::button::reachable(div().id(("doc-thumb", i)), t)
+                .role(gpui::accesskit::Role::Button)
+                .aria_label(SharedString::from(format!("Go to {noun} {}", i + 1)))
                 .flex()
                 .flex_col()
                 .items_center()
@@ -1792,9 +1860,16 @@ fn pages_view(
                         .text_color(t.colors.text_muted)
                         .child(format!("{noun} {}", i + 1))
                         .child(
-                            div()
-                                .id(SharedString::from(format!("page-comment-{i}")))
-                                .flex()
+                            super::button::reachable(
+                                div().id(SharedString::from(format!("page-comment-{i}"))),
+                                t,
+                            )
+                            .role(gpui::accesskit::Role::Button)
+                            .aria_label(SharedString::from(format!(
+                                "Comment on {noun} {}",
+                                i + 1
+                            )))
+                            .flex()
                                 .items_center()
                                 .gap(px(4.))
                                 .px(t.space.xs)
@@ -2001,8 +2076,9 @@ fn shape_bar(deck: &DeckView, state: &Entity<AppState>, t: &Theme) -> AnyElement
         bar = bar
             .child(sep())
             .child(
-                div()
-                    .id("shape-fill")
+                super::button::reachable(div().id("shape-fill"), t)
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label("Shape fill color")
                     .h(px(28.))
                     .px(t.space.sm)
                     .flex()
@@ -2053,8 +2129,9 @@ fn shape_bar(deck: &DeckView, state: &Entity<AppState>, t: &Theme) -> AnyElement
             let v = u32::from_str_radix(hex, 16).unwrap_or(0);
             let on = fill_now.as_deref().is_some_and(|f| f.eq_ignore_ascii_case(hex));
             grid = grid.child(
-                div()
-                    .id(SharedString::from(format!("fill-{hex}")))
+                super::button::reachable(div().id(SharedString::from(format!("fill-{hex}"))), t)
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label(SharedString::from(format!("Fill {name}")))
                     .size(px(22.))
                     .rounded(t.radius.pill)
                     .cursor_pointer()
@@ -2191,7 +2268,7 @@ fn updating_chip(t: &Theme) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{back_label, view_group_width};
+    use super::{back_label, md_menu_right, md_menu_width, view_group_width};
     use crate::state::PanelTab;
 
     #[test]
@@ -2208,5 +2285,20 @@ mod tests {
         assert_eq!(back_label(PanelTab::Agents), "Back to Agents");
         assert_eq!(back_label(PanelTab::Files), "Back to Files");
         assert_eq!(back_label(PanelTab::Browser), "Back to Browser");
+    }
+
+    #[test]
+    fn md_menus_fit_narrow_320px_panel() {
+        let (panel_w, margin) = (320., 12.);
+        let title_w = md_menu_width(300., panel_w, margin);
+        assert!(margin + title_w <= panel_w - margin);
+
+        let outline_w = md_menu_width(260., panel_w, margin);
+        let outline_r = md_menu_right(margin + 140., outline_w, panel_w, margin);
+        assert!(panel_w - outline_r - outline_w >= margin);
+
+        let mode_w = md_menu_width(240., panel_w, margin);
+        let mode_r = md_menu_right(margin + 104., mode_w, panel_w, margin);
+        assert!(panel_w - mode_r - mode_w >= margin);
     }
 }
