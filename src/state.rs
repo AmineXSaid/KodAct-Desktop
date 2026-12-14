@@ -3001,7 +3001,7 @@ impl AppState {
             nav_at: None,
             nav_stepping: false,
             chats,
-            sidebar_open: false,
+            sidebar_open: crate::app_settings::load_window().sidebar_open,
             compact_sidebar: false,
             office_installing: false,
             libreoffice: false,
@@ -15314,10 +15314,20 @@ impl AppState {
         cx.notify();
     }
 
+    /// Open or close the sidebar (wide windows), kept for the next launch.
+    pub fn set_sidebar_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        if self.sidebar_open != open {
+            self.sidebar_open = open;
+            self.save_window();
+        }
+        cx.notify();
+    }
+
     /// Keep the dock as it is now for the next launch.
     pub fn save_window(&self) {
         crate::app_settings::save_window(crate::app_settings::WindowState {
             terminal_open: self.terminal_open,
+            sidebar_open: self.sidebar_open,
             terminal_share: self.terminal_share,
             panel_share: self.panel_share,
             dark: self.dark,

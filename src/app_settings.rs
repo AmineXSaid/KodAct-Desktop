@@ -184,6 +184,9 @@ pub fn ensure_file() -> Option<PathBuf> {
 #[serde(default)]
 pub struct WindowState {
     pub terminal_open: bool,
+    /// The sidebar left open (wide windows): it opens so again. A first
+    /// launch starts with the icon rail.
+    pub sidebar_open: bool,
     pub terminal_share: f32,
     /// User-resized side panel width fraction (`None` uses default width formula).
     pub panel_share: Option<f32>,
@@ -210,6 +213,7 @@ impl Default for WindowState {
     fn default() -> Self {
         Self {
             terminal_open: false,
+            sidebar_open: false,
             terminal_share: 0.35,
             panel_share: None,
             dark: true,
@@ -253,6 +257,18 @@ pub fn save_window(w: WindowState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sidebar_left_open_opens_again() {
+        // A first launch (no window.json, or one from before) starts closed.
+        assert!(!WindowState::default().sidebar_open);
+        let old: WindowState = serde_json::from_str(r#"{"dark": true}"#).unwrap();
+        assert!(!old.sidebar_open);
+        let kept = WindowState { sidebar_open: true, ..WindowState::default() };
+        let back: WindowState =
+            serde_json::from_str(&serde_json::to_string(&kept).unwrap()).unwrap();
+        assert!(back.sidebar_open);
+    }
 
     #[test]
     fn settings_read_with_defaults_and_ranges() {

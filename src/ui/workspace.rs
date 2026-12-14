@@ -2214,10 +2214,11 @@ impl Render for Workspace {
                 this.state.update(cx, |s, cx| {
                     if compact {
                         s.compact_sidebar = !s.compact_sidebar;
+                        cx.notify();
                     } else {
-                        s.sidebar_open = !s.sidebar_open;
+                        let open = !s.sidebar_open;
+                        s.set_sidebar_open(open, cx);
                     }
-                    cx.notify();
                 })
             }))
             .on_action(cx.listener(|this, _: &ToggleCommandPalette, window, cx| {
