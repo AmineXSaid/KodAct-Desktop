@@ -22,6 +22,7 @@ const ROWS_MAX: usize = 80;
 pub fn trigger(
     t: &Theme,
     state: &Entity<AppState>,
+    narrow: bool,
     cx: &App,
     skip: impl Fn(&gpui::ClickEvent, &mut App) -> bool + 'static,
 ) -> Option<impl IntoElement> {
@@ -32,9 +33,11 @@ pub fn trigger(
     let look = setup
         .and_then(|d| d.system.as_deref())
         .map(|id| title_of(s.design_index.as_deref(), Kind::DesignSystem, id));
-    // An ordinary chat: the icon alone (its tooltip says what it does).
+    // An ordinary chat: "Design" where the row has room, else the icon
+    // alone (its tooltip says what it does).
     let label: Option<SharedString> = match (setup, look) {
-        (None, _) => None,
+        (None, _) if narrow => None,
+        (None, _) => Some("Design".into()),
         (Some(d), None) => Some(d.surface.name().into()),
         (Some(d), Some(look)) => Some(format!("{} · {look}", d.surface.name()).into()),
     };

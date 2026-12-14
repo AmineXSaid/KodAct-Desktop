@@ -63,7 +63,6 @@ pub struct Composer {
     /// The model, mode and + menus, kept while each leaves.
     model_presence: super::motion::Presence<()>,
     modes_presence: super::motion::Presence<()>,
-    reasoning_presence: super::motion::Presence<()>,
     add_presence: super::motion::Presence<()>,
     design_presence: super::motion::Presence<crate::state::DesignTab>,
     /// Where the design chip's top sits in the window (measured each frame),
@@ -247,7 +246,6 @@ impl Composer {
             model_presence: Default::default(),
             ac_presence: Default::default(),
             modes_presence: Default::default(),
-            reasoning_presence: Default::default(),
             add_presence: Default::default(),
             design_presence: Default::default(),
             design_chip_top: Default::default(),
@@ -699,7 +697,6 @@ impl Render for Composer {
                     match menu {
                         Menu::Models => s.picker_open,
                         Menu::Modes => s.modes_open,
-                        Menu::Reasoning => s.reasoning_open,
                         Menu::Design => s.design_menu.is_some(),
                         Menu::Project => s.project_menu,
                         Menu::Context => s.context_open,
@@ -720,7 +717,6 @@ impl Render for Composer {
                             s.modes_open = false;
                             s.bypass_warning = false;
                         }
-                        Menu::Reasoning => s.reasoning_open = false,
                         Menu::Design => s.design_menu = None,
                         Menu::Project => s.project_menu = false,
                         Menu::Context => s.context_open = false,
@@ -730,7 +726,6 @@ impl Render for Composer {
                 });
             });
         };
-        let dismiss_reasoning = dismiss.clone();
         let (dismiss_models, dismiss_modes, dismiss_design, dismiss_project, dismiss_context) = (
             dismiss.clone(),
             dismiss.clone(),
@@ -752,13 +747,12 @@ impl Render for Composer {
             }
         };
         let skip_modes = skip_for(Menu::Modes);
-        let skip_reasoning = skip_for(Menu::Reasoning);
         let skip_design = skip_for(Menu::Design);
         let skip_project = skip_for(Menu::Project);
         let skip_context = skip_for(Menu::Context);
 
         // The pieces that read the state are built first.
-        let design_trigger = super::design_chips::trigger(&t, &state, cx, skip_design);
+        let design_trigger = super::design_chips::trigger(&t, &state, self.narrow, cx, skip_design);
         let design_now = self.state.read(cx).design_menu;
         let design_out = t.size.menu_out_ms;
         let design_menu = self
@@ -791,36 +785,28 @@ impl Render for Composer {
                     leaving,
                 )
             });
-        let mode_trigger = super::mode_menu::trigger(&t, &state, cx, skip_modes);
+        // How the next turn runs (mode, reasoning, worktree): one chip, one
+        // menu above it (`setup_chip`).
+        let setup_started = self
+            .state
+            .read(cx)
+            .chat()
+            .is_some_and(|c| !c.messages.is_empty());
+        let mode_trigger =
+            super::setup_chip::trigger(&t, &state, self.narrow, setup_started, cx, skip_modes);
         let out = t.size.menu_out_ms;
         let modes_now = self.state.read(cx).modes_open.then_some(());
         let modes_menu = self
             .modes_presence
             .frame(modes_now, out, window)
             .map(|(_, leaving)| {
-                super::mode_menu::menu(
+                super::setup_chip::menu(
                     &t,
                     &state,
+                    setup_started,
                     window,
                     cx,
                     move |pos, cx| dismiss_modes(pos, Menu::Modes, cx),
-                    leaving,
-                )
-            });
-        // How much the model thinks: its chip beside the model's, its menu
-        // above it (`reasoning_menu`).
-        let reasoning_trigger = super::reasoning_menu::trigger(&t, &state, self.narrow, cx, skip_reasoning);
-        let reasoning_now = self.state.read(cx).reasoning_open.then_some(());
-        let reasoning_menu = self
-            .reasoning_presence
-            .frame(reasoning_now, out, window)
-            .map(|(_, leaving)| {
-                super::reasoning_menu::menu(
-                    &t,
-                    &state,
-                    window,
-                    cx,
-                    move |pos, cx| dismiss_reasoning(pos, Menu::Reasoning, cx),
                     leaving,
                 )
             });
@@ -1539,13 +1525,6 @@ impl Render for Composer {
                                                     )
                                                     .children(design_menu)
                                             }))
-                                            .child(
-                                                div()
-                                                    .flex_none()
-                                                    .relative()
-                                                    .child(reasoning_trigger)
-                                                    .children(reasoning_menu),
-                                            )
                                             .child(model_button)
                                             .child(div().flex_1().min_w(t.space.xs))
                                             .children(meter)
@@ -1565,7 +1544,6 @@ impl Render for Composer {
 enum Menu {
     Models,
     Modes,
-    Reasoning,
     Design,
     Project,
     Add,
