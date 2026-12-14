@@ -1166,7 +1166,8 @@ impl Render for ChatView {
                     let drawn = message::render(m, &ctx, &t);
                     // Text still writing itself in draws the next frame too;
                     // once settled, the chat draws none.
-                    if super::reveal::live_where(|k| !super::reveal::panel_key(k)) {
+                    let caret = super::markdown::take_caret();
+                    if caret || super::reveal::live_where(|k| !super::reveal::panel_key(k)) {
                         window.request_animation_frame();
                     }
                     let id = SharedString::from(format!("msg-in-{}-{ix}", chat.id));
@@ -1193,7 +1194,38 @@ impl Render for ChatView {
                         ),
                         None => div().into_any_element(),
                     };
-                    div().flex().flex_col().child(line).into_any_element()
+                    // What the steps just finished came to, as small chips
+                    // at the line's right end (`pop.rs`).
+                    let chips = chat
+                        .messages
+                        .iter()
+                        .rposition(|m| matches!(m, Message::User { .. }))
+                        .map_or(0, |u| u + 1);
+                    let chips = chat.messages[chips..]
+                        .iter()
+                        .enumerate()
+                        .rev()
+                        .find_map(|(i, m)| match m {
+                            Message::Assistant { blocks } => Some((chips + i, blocks)),
+                            _ => None,
+                        })
+                        .and_then(|(i, blocks)| super::pop::chips(blocks, chat.id, i, &t));
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_col()
+                        .child(line)
+                        .children(chips.map(|c| {
+                            div()
+                                .absolute()
+                                .right_0()
+                                .top(px(4.))
+                                .h(px(24.))
+                                .flex()
+                                .items_center()
+                                .child(c)
+                        }))
+                        .into_any_element()
                 }
             };
             // Turn hierarchy: strong separation between turns, tighter rhythm inside a turn.
@@ -1441,15 +1473,42 @@ fn working_line(
             )
             .mr(px(2.)),
         )
-        .child(
-            div()
+        .child({
+            // New words rise into place as the old give way.
+            let hash = {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                text.hash(&mut h);
+                h.finish()
+            };
+            let words = div()
+                .relative()
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.colors.text_strong)
-                .child(text),
-        )
+                .child(text);
+            match super::motion::changed_at("working-words", hash, t.motion.swap_ms) {
+                Some(at) => {
+                    let ms = super::motion::played(t.motion.swap_ms).max(1);
+                    let gone = (at.elapsed().as_millis() as u64).min(ms);
+                    let (from, left) = (gone as f32 / ms as f32, (ms - gone).max(1));
+                    let rise = t.motion.pop_rise_px;
+                    words
+                        .with_animation(
+                            SharedString::from(format!("working-words-{hash}")),
+                            Animation::new(Duration::from_millis(left)),
+                            move |d, k| {
+                                let e = crate::theme::easing::ease_out(from + (1. - from) * k);
+                                d.opacity(e).top(px(rise * (1. - e)))
+                            },
+                        )
+                        .into_any_element()
+                }
+                None => words.into_any_element(),
+            }
+        })
         .child(
             div()
                 .flex_none()

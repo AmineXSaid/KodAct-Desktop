@@ -79,6 +79,7 @@ pub mod setup_chip;
 pub mod reasoning_menu;
 pub mod model_menu;
 pub mod motion;
+pub mod pop;
 pub mod reveal;
 pub mod new_project;
 pub mod office_editor;
