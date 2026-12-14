@@ -6375,6 +6375,8 @@ impl AppState {
             == Some(crate::doc_versions::file_id(&file));
         if !same {
             self.doc_scroll.set_offset(gpui::point(gpui::px(0.), gpui::px(0.)));
+            // The last file's pages drawn sharper are not this one's.
+            self.doc_sharp = DocSharp::default();
         }
         self.doc_sheet = 0;
         self.doc_pick = None;
@@ -6581,9 +6583,36 @@ impl AppState {
         }
     }
 
+    /// The file card's strip for the panel's document while its pages are
+    /// first drawn: its small pages show in their place meanwhile.
+    fn early_strip(&self) -> Option<std::sync::Arc<crate::strip::Strip>> {
+        let drawing = matches!(self.doc_preview.as_ref().map(|(_, r)| r),
+            Some(Ok(p)) if matches!(p.as_ref(),
+                crate::office::Preview::Doc(d) if d.drawing && d.pages.is_empty()));
+        let file = self.doc.as_ref().filter(|_| drawing)?;
+        self.card_strips.get(&crate::strip::key(file)).cloned().flatten()
+    }
+
+    /// How many pages the panel's document has in all, for "of 10": while
+    /// its pages are first drawn, as its file card counted them.
+    pub fn doc_pages_total(&self) -> usize {
+        match self.early_strip() {
+            Some(strip) => strip.total,
+            None => self.doc_page_count(),
+        }
+    }
+
     /// The panel's document's pages (or slides) as drawn; 0 while they are
-    /// not, or for a workbook.
+    /// not, or for a workbook. While they are first drawn, the file card's
+    /// small pages shown meanwhile.
     pub fn doc_page_count(&self) -> usize {
+        if let Some(strip) = self.early_strip() {
+            return strip
+                .frames
+                .iter()
+                .filter(|f| matches!(f.art, crate::strip::Art::Page { .. }))
+                .count();
+        }
         match self.doc_preview.as_ref().map(|(_, r)| r) {
             Some(Ok(p)) => match p.as_ref() {
                 crate::office::Preview::Doc(d) => d.pages.len(),

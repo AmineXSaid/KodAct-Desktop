@@ -65,6 +65,9 @@ pub struct Fit {
     pub fitted: std::sync::Arc<std::sync::atomic::AtomicU16>,
     /// The workbook grid's keyboard focus and scrolls.
     pub sheet_nav: super::sheet_view::SheetNav,
+    /// The file card's first pages, small and already drawn: shown in
+    /// place while the full drawing is under way, not an empty panel.
+    pub early: Vec<crate::office::Page>,
     /// Pages in view drawn again sharper for the zoom, by number.
     pub sharp: std::collections::HashMap<usize, crate::office::Page>,
     /// The thumbnail rail is shown.
@@ -194,6 +197,11 @@ pub fn render(
         Some(Ok(p)) => match p.as_ref() {
             crate::office::Preview::Doc(d) if !d.pages.is_empty() => {
                 Some((d.pages.len(), d.slides))
+            }
+            // Drawing, with the card's first pages shown meanwhile: the same
+            // toolbar, so nothing moves when the full drawing comes.
+            crate::office::Preview::Doc(d) if d.drawing && !fit.early.is_empty() => {
+                Some((fit.early.len(), d.slides || office == Some(crate::office::Kind::Pptx)))
             }
             _ => None,
         },
@@ -1147,6 +1155,64 @@ pub fn render(
                         } else {
                             "Laying out the pages as they print…"
                         };
+                        // The card's small drawings, in place at full size,
+                        // under a quiet note, until the sharp pages come.
+                        if d.drawing && !fit.early.is_empty() {
+                            let early = crate::office::Doc {
+                                pages: fit.early.clone(),
+                                total: fit.early.len(),
+                                slides: d.slides || office == Some(crate::office::Kind::Pptx),
+                                notes: d.notes.clone(),
+                                ..Default::default()
+                            };
+                            let note = div()
+                                .absolute()
+                                .top(t.space.md)
+                                .left_0()
+                                .right_0()
+                                .flex()
+                                .justify_center()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(t.space.xs)
+                                        .px(t.space.md)
+                                        .py(t.space.xs)
+                                        .rounded(t.radius.card)
+                                        .bg(t.colors.surface)
+                                        .border_1()
+                                        .border_color(t.colors.border)
+                                        .shadow(t.elevation_popover())
+                                        .text_size(t.text.caption)
+                                        .text_color(t.colors.text_muted)
+                                        .child(what),
+                                );
+                            return finish_at(
+                                &fit,
+                                full_t,
+                                file,
+                                header,
+                                div()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .flex()
+                                    .relative()
+                                    .children(fit.thumbs.then(|| thumb_rail(&early, &fit, state.clone(), t)))
+                                    .child(pages_view(
+                                    body.bg(t.extra.inset),
+                                    &early,
+                                    &fit,
+                                    None,
+                                    state.clone(),
+                                    t,
+                                ))
+                                .child(note),
+                                footer(),
+                                fit.width,
+                                t,
+                            );
+                        }
                         return finish_at(
                             &fit,
                             full_t,
@@ -1685,7 +1751,7 @@ fn thumb_rail(
                         .border_1()
                         .border_color(if on { t.colors.primary } else { t.colors.border })
                         .child(
-                            gpui::img(fit.sharp.get(&i).unwrap_or(page).image.clone())
+                            gpui::img(page.source())
                                 .size_full()
                                 .object_fit(gpui::ObjectFit::Contain),
                         ),
@@ -1767,7 +1833,8 @@ fn pages_view(
                         .when(d.slides, |d| d.rounded(t.radius.small).overflow_hidden())
                         .relative()
                         .child(
-                            gpui::img(page.image.clone())
+                            // Drawn sharper for the zoom when it is ready.
+                            gpui::img(fit.sharp.get(&i).unwrap_or(page).source())
                                 .size_full()
                                 .object_fit(gpui::ObjectFit::Contain),
                         )
