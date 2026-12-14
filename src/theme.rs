@@ -1286,6 +1286,7 @@ pub struct Sizes {
     pub project_rail: Pixels,       // 340: a project page's right rail (its brief, instructions…)
     pub editor: Pixels,             // 420: a file editor's height
     pub composer_clearance: Pixels, // 150: toasts sit above the composer, its chips included
+    pub notice_w: Pixels,           // 520: a saved-file notice's widest; its path truncates
     pub attach_thumb: Pixels,       // 28: an attachment chip's picture or icon
     pub attach_chip: Pixels,        // 220: an attachment chip's widest
     pub design_menu: Pixels,      // 340: the composer's design menu's width
@@ -1436,6 +1437,7 @@ impl Default for Sizes {
             project_rail: px(340.),
             editor: px(420.),
             composer_clearance: px(150.),
+            notice_w: px(520.),
             attach_thumb: px(28.),
             attach_chip: px(220.),
             design_menu: px(340.),

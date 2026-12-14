@@ -419,8 +419,9 @@ fn turn_footer(
                         "Failed after {}",
                         took(seconds, None).trim_start_matches("Took ")
                     )
+                    .into_any_element()
                 } else {
-                    took(seconds, usage)
+                    readout(&telemetry(seconds, usage), t)
                 })
                 .when_some(usage.map(read_and_wrote), |d, tip| {
                     d.tooltip(move |w, cx| {
@@ -516,6 +517,71 @@ fn took(seconds: f32, usage: Option<&crate::context::Usage>) -> String {
         ),
         None => time,
     }
+}
+
+/// The turn's readings, each an icon and a value: the time, the reply's
+/// length in tokens ("~" when estimated), and its speed when both are known.
+fn telemetry(
+    seconds: f32,
+    usage: Option<&crate::context::Usage>,
+) -> Vec<(&'static str, String, &'static str)> {
+    let time = if seconds >= 60. {
+        format!("{}m {:.0}s", (seconds / 60.).floor(), seconds % 60.)
+    } else {
+        format!("{seconds:.1}s")
+    };
+    let mut out = vec![("icons/clock.svg", time, "")];
+    if let Some(u) = usage.filter(|u| u.output > 0) {
+        let tilde = if u.estimated { "~" } else { "" };
+        out.push((
+            "icons/hash.svg",
+            format!("{tilde}{}", crate::context::short(u.output)),
+            "tokens",
+        ));
+        if !u.estimated && seconds >= 0.5 {
+            out.push((
+                "icons/zap.svg",
+                format!("{:.0}", u.output as f32 / seconds),
+                "tok/s",
+            ));
+        }
+    }
+    out
+}
+
+/// The readings as one quiet strip: mono values on the inset well, a
+/// hairline between them, each unit a step quieter than its value.
+fn readout(parts: &[(&'static str, String, &'static str)], t: &Theme) -> AnyElement {
+    let mut strip = div()
+        .flex()
+        .items_center()
+        .gap(t.space.sm)
+        .px(t.space.sm)
+        .h(t.size.control)
+        .rounded(t.radius.button)
+        .border_1()
+        .border_color(t.colors.border)
+        .bg(t.extra.inset)
+        .font_family(t.font_mono.clone())
+        .text_size(t.text.caption)
+        .whitespace_nowrap();
+    for (i, (glyph, value, unit)) in parts.iter().enumerate() {
+        if i > 0 {
+            strip = strip.child(theme::vrule(t).h(t.size.icon_xs));
+        }
+        strip = strip.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(t.space.xs)
+                .child(icon(glyph, t.size.icon_xs, t.colors.text_subtle))
+                .child(div().text_color(t.colors.text_muted).child(value.clone()))
+                .when(!unit.is_empty(), |d| {
+                    d.child(div().text_color(t.colors.text_subtle).child(*unit))
+                }),
+        );
+    }
+    strip.into_any_element()
 }
 
 /// The tooltip: what the model read to write it.
@@ -4706,6 +4772,20 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(super::took(2., Some(&u)), "Took 2.0s · ~40-token reply");
+    }
+
+    #[test]
+    fn the_readout_shows_time_tokens_and_speed() {
+        use crate::context::Usage;
+        let vals = |p: Vec<(&str, String, &str)>| -> Vec<String> {
+            p.into_iter().map(|(_, v, u)| format!("{v} {u}").trim().to_string()).collect()
+        };
+        assert_eq!(vals(super::telemetry(4.83, None)), ["4.8s"]);
+        let u = Usage { output: 140, ..Default::default() };
+        assert_eq!(vals(super::telemetry(9.4, Some(&u))), ["9.4s", "140 tokens", "15 tok/s"]);
+        // An estimate gives no speed: it would only be a guess of a guess.
+        let u = Usage { output: 40, estimated: true, ..Default::default() };
+        assert_eq!(vals(super::telemetry(75., Some(&u))), ["1m 15s", "~40 tokens"]);
     }
 
     #[test]

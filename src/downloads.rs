@@ -5,9 +5,67 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-/// Your Downloads folder.
+/// Your Downloads folder: where the system says it is, as a browser asks.
+/// On Windows it may have been moved (another drive, OneDrive), so
+/// `%USERPROFILE%\\Downloads` can be a folder Explorer doesn't show as
+/// Downloads; on Linux its name follows the language (`~/Téléchargements`).
 pub fn dir() -> Option<PathBuf> {
-    crate::rules::home_dir().map(|h| h.join("Downloads"))
+    system_dir().or_else(|| crate::rules::home_dir().map(|h| h.join("Downloads")))
+}
+
+/// The Downloads folder Windows' shell knows (FOLDERID_Downloads).
+#[cfg(windows)]
+fn system_dir() -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt as _;
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{FOLDERID_Downloads, SHGetKnownFolderPath};
+    let mut raw: windows_sys::core::PWSTR = std::ptr::null_mut();
+    // SAFETY: the shell writes a NUL-terminated wide string it allocated,
+    // read here up to its NUL and then freed with CoTaskMemFree, as the API
+    // requires (also on failure, when it may still have set the pointer).
+    unsafe {
+        let ok = SHGetKnownFolderPath(&FOLDERID_Downloads, 0, std::ptr::null_mut(), &mut raw) == 0;
+        let path = (ok && !raw.is_null()).then(|| {
+            let len = (0..).take_while(|&i| *raw.add(i) != 0).count();
+            PathBuf::from(std::ffi::OsString::from_wide(std::slice::from_raw_parts(raw, len)))
+        });
+        CoTaskMemFree(raw as *const _);
+        path.filter(|p| p.is_absolute())
+    }
+}
+
+/// The Downloads folder the desktop names in `user-dirs.dirs`
+/// (`XDG_DOWNLOAD_DIR="$HOME/Téléchargements"`).
+#[cfg(all(unix, not(target_os = "macos")))]
+fn system_dir() -> Option<PathBuf> {
+    let home = crate::rules::home_dir()?;
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home.join(".config"));
+    let text = std::fs::read_to_string(config.join("user-dirs.dirs")).ok()?;
+    xdg_download(&text, &home)
+}
+
+#[cfg(target_os = "macos")]
+fn system_dir() -> Option<PathBuf> {
+    None
+}
+
+/// `XDG_DOWNLOAD_DIR` from a `user-dirs.dirs` file, `$HOME` filled in. A
+/// value of `$HOME/` alone means the desktop has no Downloads folder.
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+fn xdg_download(text: &str, home: &Path) -> Option<PathBuf> {
+    let value = text.lines().find_map(|l| {
+        let l = l.trim();
+        l.strip_prefix("XDG_DOWNLOAD_DIR=")
+    })?;
+    let value = value.trim().trim_matches('"');
+    let path = match value.strip_prefix("$HOME") {
+        Some(rest) => home.join(rest.trim_start_matches('/')),
+        None => PathBuf::from(value),
+    };
+    (path.is_absolute() && path != home).then_some(path)
 }
 
 /// A bare file name: no folders, no `..`, nothing Windows refuses.
@@ -82,6 +140,17 @@ mod tests {
         assert_eq!(clean_name("a:b?.md"), "a_b_.md");
         assert_eq!(clean_name(".."), "document.md");
         assert_eq!(clean_name(""), "document.md");
+    }
+
+    #[test]
+    fn the_desktop_names_its_downloads_folder() {
+        let home = Path::new("/home/amine");
+        let dirs = "# written by xdg-user-dirs-update\nXDG_DESKTOP_DIR=\"$HOME/Bureau\"\nXDG_DOWNLOAD_DIR=\"$HOME/Téléchargements\"\n";
+        assert_eq!(xdg_download(dirs, home), Some(home.join("Téléchargements")));
+        assert_eq!(xdg_download("XDG_DOWNLOAD_DIR=\"/data/dl\"", home), Some(PathBuf::from("/data/dl")));
+        // `$HOME/` alone: no Downloads folder; nothing named: the default.
+        assert_eq!(xdg_download("XDG_DOWNLOAD_DIR=\"$HOME/\"", home), None);
+        assert_eq!(xdg_download("XDG_DESKTOP_DIR=\"$HOME/Desktop\"", home), None);
     }
 
     #[test]

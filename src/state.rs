@@ -9740,16 +9740,10 @@ fix everything under 8, render it again to check, then tell me the scores before
             let saved = cx
                 .background_spawn(async move { crate::downloads::save(&dir, &name, &bytes) })
                 .await;
+            // Where it went, whole, with Open and Show in folder: a folder
+            // name alone left people looking in the wrong place.
             let _ = this.update(cx, |s, cx| match saved {
-                Ok(path) => s.show_toast(
-                    format!(
-                        "Saved to Downloads as {}",
-                        path.file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_default()
-                    ),
-                    cx,
-                ),
+                Ok(path) => s.show_file_toast(format!("Saved to {}", path.display()), path, cx),
                 Err(e) => s.show_toast(format!("Could not save it: {e}"), cx),
             });
         })
@@ -12093,7 +12087,25 @@ fix everything under 8, render it again to check, then tell me the scores before
         cx: &mut Context<Self>,
     ) {
         self.toast_file = Some(path);
-        self.toast_for(text.into(), Duration::from_millis(7000), cx);
+        self.toast_for(text.into(), Duration::from_millis(9000), cx);
+    }
+
+    /// Put the toast away now (its ×).
+    pub fn toast_dismiss(&mut self, cx: &mut Context<Self>) {
+        self.toast_reset = None;
+        self.toast = None;
+        cx.notify();
+    }
+
+    /// The pointer is on the saved-file notice: keep it up while it stays,
+    /// and give it a few more seconds once it leaves.
+    pub fn toast_hold(&mut self, held: bool, cx: &mut Context<Self>) {
+        let Some(text) = self.toast.clone() else { return };
+        if held {
+            self.toast_reset = None;
+        } else {
+            self.toast_for(text, Duration::from_millis(3000), cx);
+        }
     }
 
     /// Open the file the toast is about, in its own app (PowerPoint, Word…).
@@ -12146,8 +12158,8 @@ fix everything under 8, render it again to check, then tell me the scores before
         self.toast_reset = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(how_long).await;
             let _ = this.update(cx, |s, cx| {
+                // `toast_file` stays, so the card leaves as itself.
                 s.toast = None;
-                s.toast_file = None;
                 cx.notify();
             });
         }));

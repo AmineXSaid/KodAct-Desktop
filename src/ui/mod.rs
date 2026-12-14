@@ -38,6 +38,7 @@ pub mod doc_changes;
 pub mod doc_comments;
 pub mod doc_find;
 pub mod doc_pane;
+pub mod download_toast;
 pub mod documents;
 pub mod editor_kit;
 pub mod env_editor;

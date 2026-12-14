@@ -1016,6 +1016,20 @@ impl Workspace {
         let t = cx.theme().clone();
         let (text, leaving) = frame?;
         let id = format!("toast-{}", text);
+        let file = self.state.read(cx).toast_file.clone();
+        let body = match file {
+            // A saved file: a card to open it, or find it.
+            Some(path) => super::download_toast::card(&t, &self.state, &path).into_any_element(),
+            None => theme::popover(&t)
+                .px(t.space.lg)
+                .py(t.space.sm)
+                .flex()
+                .items_center()
+                .gap(t.space.sm)
+                .child(icon("icons/info.svg", t.size.icon_sm, t.colors.text_muted))
+                .child(text)
+                .into_any_element(),
+        };
         Some(
             div()
                 .absolute()
@@ -1024,47 +1038,7 @@ impl Workspace {
                 .right_0()
                 .flex()
                 .justify_center()
-                .child(super::motion::notice(
-                    theme::popover(&t)
-                        .px(t.space.lg)
-                        .py(t.space.sm)
-                        .flex()
-                        .items_center()
-                        .gap(t.space.sm)
-                        .child(icon("icons/info.svg", t.size.icon_sm, t.colors.text_muted))
-                        .child(text)
-                        // A saved file: open it, or find it.
-                        .children(self.state.read(cx).toast_file.is_some().then(|| {
-                            let (opener, revealer) = (self.state.clone(), self.state.clone());
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(t.space.xs)
-                                .child(
-                                    theme::text_button(&t, "Open")
-                                        .id("toast-open")
-                                        .role(gpui::accesskit::Role::Button)
-                                        .aria_label("Open")
-                                        .map(|d| crate::ui::button::reachable(d, &t))
-                                        .on_click(move |_, _, cx| {
-                                            opener.update(cx, |s, cx| s.toast_open(cx))
-                                        }),
-                                )
-                                .child(
-                                    theme::text_button(&t, "Show in folder")
-                                        .id("toast-reveal")
-                                        .role(gpui::accesskit::Role::Button)
-                                        .aria_label("Show in folder")
-                                        .map(|d| crate::ui::button::reachable(d, &t))
-                                        .on_click(move |_, _, cx| {
-                                            revealer.update(cx, |s, cx| s.toast_reveal(cx))
-                                        }),
-                                )
-                        })),
-                    &id,
-                    leaving,
-                    &t,
-                )),
+                .child(super::motion::notice(div().child(body), &id, leaving, &t)),
         )
     }
 }

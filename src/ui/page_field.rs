@@ -1,5 +1,5 @@
 //! The file view's page field: the page or slide at the top ("3") with the
-//! total beside it ("/ 12"). Type a number and press Enter to go there;
+//! total beside it ("of 12"). Type a number and press Enter to go there;
 //! Ctrl+G focuses it. While it is not being typed in, it follows the scroll.
 
 use gpui::component::input::{Input, InputEvent, InputState};
@@ -69,20 +69,42 @@ impl Render for PageField {
             self.input
                 .update(cx, |i, cx| i.set_value(page.to_string(), window, cx));
         }
+        // A small field you can see is one (a well, a hairline edge, the
+        // number centred), then "of 12": no lone slash floating in the bar.
+        let edge = if focused {
+            t.colors.text_muted
+        } else {
+            t.extra.border_strong
+        };
         div()
             .flex_none()
             .flex()
             .items_center()
             .gap(t.space.xs)
+            .font_family(t.font_mono.clone())
             .text_size(t.text.caption)
             .text_color(t.colors.text_muted)
             .child(
                 div()
-                    .w(px(34.))
-                    .h(t.size.tool_btn)
-                    .child(Input::new(&self.input).appearance(false)),
+                    .id("doc-page-field")
+                    .w(px(40.))
+                    .h(t.size.control)
+                    .flex()
+                    .items_center()
+                    .rounded(t.radius.button)
+                    .border_1()
+                    .border_color(edge)
+                    .bg(t.extra.inset)
+                    .text_color(t.colors.text)
+                    .cursor_text()
+                    .child(
+                        Input::new(&self.input)
+                            .appearance(false)
+                            .text_align(gpui::TextAlign::Center)
+                            .text_size(t.text.caption),
+                    ),
             )
-            .child(format!("/ {total}"))
+            .child(div().whitespace_nowrap().child(format!("of {total}")))
     }
 }
 
