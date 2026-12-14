@@ -1193,7 +1193,7 @@ fn tokens(n: usize) -> String {
 }
 
 /// The working line while a permission or question waits on you: the hand
-/// and "Waiting for you" in teal (`waits`). A permission's card above names
+/// and "Waiting for you" in plum (`waits`). A permission's card above names
 /// its keys on its buttons, so the line adds only "answer above"; anything
 /// else says what it waits for in the quiet mono. Nothing here is heat; no
 /// work runs.
@@ -1209,7 +1209,7 @@ fn waiting_line(t: &crate::theme::Theme, detail: Option<String>) -> gpui::AnyEle
         .min_h(px(24.))
         .mt(px(4.))
         .text_size(t.text.body_sm)
-        // The hand in teal, as everywhere a chat waits on you.
+        // The hand in plum, as everywhere a chat waits on you.
         .child(super::lead_icon("icons/hand.svg", t.extra.waits, t).mr(px(2.)))
         .child(
             div()
