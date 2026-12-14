@@ -811,6 +811,14 @@ pub struct ExtraColors {
     // and indigo), so a folder's colour never reads as running, done or
     // waiting. UI parts: 3:1 on the sidebar.
     pub projects: [Hsla; 3],
+    // The sidebar's three greys, as its mock: `side_soft` for its heads and
+    // the chats under a project; `side_meta` for times, counts, a branch and
+    // a card's project (text: AA on the sidebar, its hover and a card);
+    // `side_mark` for its small marks (a row's chat icon, a pin, a chevron:
+    // 3:1, a UI part's floor), a step quieter than the words.
+    pub side_soft: Hsla,
+    pub side_meta: Hsla,
+    pub side_mark: Hsla,
     // Permission modes, as KodAct for VS Code tints them (forge-tokens.css).
     pub mode_edit: Hsla,   // Edit automatically
     pub mode_auto: Hsla,   // Auto
@@ -946,6 +954,9 @@ impl ExtraColors {
                     rgb(0x62bfd9).into(),
                     rgb(0x758ef2).into(),
                 ],
+                side_soft: rgb(0xa1a1a8).into(),
+                side_meta: rgb(0x8b8b92).into(),
+                side_mark: rgb(0x6b6b72).into(),
                 mode_edit: rgb(0x2da160).into(),
                 mode_auto: rgb(0xa08cf2).into(),
                 mode_plan: rgb(0x428fdc).into(),
@@ -1068,6 +1079,9 @@ impl ExtraColors {
                     rgb(0x0a7590).into(),
                     rgb(0x4562cc).into(),
                 ],
+                side_soft: rgb(0x52525b).into(),
+                side_meta: rgb(0x6a6a73).into(),
+                side_mark: rgb(0x86868e).into(),
                 mode_edit: rgb(0x108548).into(),
                 mode_auto: rgb(0x6247c7).into(),
                 mode_plan: rgb(0x1f75cb).into(),
@@ -1249,11 +1263,10 @@ impl CodeColors {
 #[derive(Clone, Copy)]
 pub struct Sizes {
     pub titlebar: Pixels,      // 40
-    pub sidebar: Pixels,       // 248
+    pub sidebar: Pixels,       // 267, and the hairline after it makes 268
     pub column: Pixels,        // 680: the reading column, and the composer under it
     pub thinking_max: Pixels,  // 240: an opened thought's tallest; longer ones scroll
     pub row: Pixels,           // 30: sidebar rows, menu items
-    pub chat_row: Pixels,      // 32: a chat in the sidebar
     pub menu_row: Pixels,      // 26: a row in a session menu, as Claude Code's
     pub menu_width: Pixels,    // 200: a session menu's width
     pub session_panel: Pixels, // 372: the side panel's width on its Session tab
@@ -1406,17 +1419,28 @@ pub struct Sizes {
     pub code_chip_inset: f32,       // 0.0: extra vertical inset fraction on top of rows()
     pub code_chip_icon_shift: Pixels, // 0.5: left shift for file icon inside chip reach
     pub jump_clearance: Pixels,     // 64: bottom clearance above composer for Jump-to-latest
+    // The sidebar, as its mock: New chat's row, a nav row, a chat under its
+    // project, the air over a part's head, a row's lead mark, a head's
+    // chevron, and the leading of its small text (Inter's normal, ~1.2).
+    pub side_new_row: Pixels,    // 34
+    pub side_nav_row: Pixels,    // 32
+    pub side_nested_row: Pixels, // 28
+    pub side_head_above: Pixels, // 14
+    pub side_mark: Pixels,       // 13
+    pub side_chevron: Pixels,    // 12
+    pub side_gear: Pixels,       // 14: Settings at the sidebar's foot
+    pub side_branch: Pixels,     // 96: the most a project row's branch takes
+    pub side_leading: f32,       // 1.2
 }
 
 impl Default for Sizes {
     fn default() -> Self {
         Self {
             titlebar: px(40.),
-            sidebar: px(248.),
+            sidebar: px(267.),
             column: px(680.),
             thinking_max: px(240.),
             row: px(30.),
-            chat_row: px(32.),
             menu_row: px(26.),
             menu_width: px(200.),
             session_panel: px(372.),
@@ -1536,6 +1560,15 @@ impl Default for Sizes {
             code_chip_inset: 0.0,
             code_chip_icon_shift: px(0.5),
             jump_clearance: px(64.),
+            side_new_row: px(34.),
+            side_nav_row: px(32.),
+            side_nested_row: px(28.),
+            side_head_above: px(14.),
+            side_mark: px(13.),
+            side_chevron: px(12.),
+            side_gear: px(14.),
+            side_branch: px(96.),
+            side_leading: 1.2,
         }
     }
 }

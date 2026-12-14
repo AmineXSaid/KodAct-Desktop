@@ -167,7 +167,6 @@ fn render() -> String {
         ),
         ("composer_width", z.composer_width, "the composer's widest"),
         ("row", z.row, "sidebar rows, menu items"),
-        ("chat_row", z.chat_row, "a chat in the sidebar"),
         (
             "control",
             z.control,

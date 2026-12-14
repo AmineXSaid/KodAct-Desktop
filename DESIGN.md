@@ -95,7 +95,7 @@ One sans for interface and prose (Inter), in regular and semibold; replies at 15
 
 ## Layout
 
-The transcript and the composer share one 680px column and one edge. Paragraphs 12px apart; tight groups, generous separation. The sidebar is 248px.
+The transcript and the composer share one 680px column and one edge. Paragraphs 12px apart; tight groups, generous separation. The sidebar is 267px.
 
 ## Elevation & Depth
 

@@ -573,6 +573,35 @@ fn a_project_folder_reads_on_the_sidebar() {
     }
 }
 
+/// The sidebar's greys: its words (heads, times, counts, a card's project)
+/// read as text at AA, and its small marks (chevrons, a row's chat icon) as
+/// a UI part at 3:1, on the sidebar at rest, hovered and selected, and on a
+/// card; and they step down in order, soft over meta over mark.
+#[test]
+fn the_sidebar_greys_read_and_step_down() {
+    for (mode, t) in both() {
+        let x = &t.extra;
+        let grounds = [
+            ("the sidebar", x.pane),
+            ("a hovered row", Hsla::from(over(t.colors.hover, x.pane))),
+            ("a selected row", x.selected),
+            ("a card", t.colors.surface),
+        ];
+        for (ground, g) in grounds {
+            for (name, c, floor) in [
+                ("side_soft", x.side_soft, AA_TEXT),
+                ("side_meta", x.side_meta, AA_TEXT),
+                ("side_mark", x.side_mark, AA_UI),
+            ] {
+                let r = contrast(c, g);
+                assert!(r >= floor, "{mode}: {name} is {r:.2}:1 on {ground}");
+            }
+        }
+        let (soft, meta, mark) = (contrast(x.side_soft, x.pane), contrast(x.side_meta, x.pane), contrast(x.side_mark, x.pane));
+        assert!(soft > meta && meta > mark, "{mode}: soft {soft:.2}, meta {meta:.2}, mark {mark:.2}");
+    }
+}
+
 #[test]
 fn the_mark_reads_on_every_surface() {
     for (mode, t) in both() {

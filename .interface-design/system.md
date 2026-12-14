@@ -39,7 +39,7 @@ Lucide, 2px stroke as drawn. Sizes: 12 / 14 / 16 / 20 only.
 
 ### Sizes
 - `titlebar`: 40px, the title bar's height
-- `sidebar`: 248px, the sidebar's width
+- `sidebar`: 267px, the sidebar's width
 - `column`: 680px, the reading column
 - `menu_row`: 26px, a row in a chat's menu
 - `session_panel`: 372px, the side panel's width on its Session tab (a width you dragged wins)
@@ -51,7 +51,6 @@ Lucide, 2px stroke as drawn. Sizes: 12 / 14 / 16 / 20 only.
 - `tool_image`: 360px, that picture's widest, in the call's opened body
 - `composer_width`: 640px, the composer's widest
 - `row`: 30px, sidebar rows, menu items
-- `chat_row`: 32px, a chat in the sidebar
 - `control`: 26px, small buttons, pills, title-bar controls
 - `palette`: 560px, the command palette's width
 - `hairline`: 1px, every border
