@@ -160,7 +160,9 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-`", ToggleTerminal, None),
         KeyBinding::new("ctrl-~", NewTerminal, None),
         KeyBinding::new("secondary-shift-m", ShowProjectMap, Some("Workspace")),
-        KeyBinding::new("shift-tab", CycleMode, Some("Composer")),
+        // In the text field only: on the composer's chips and buttons,
+        // Shift+Tab moves the focus back, as everywhere else.
+        KeyBinding::new("shift-tab", CycleMode, Some("Composer > Input")),
         KeyBinding::new("escape", StopReply, Some("Workspace")),
         // A permission waiting on you, answered with one key while you are
         // not typing (a text field, the terminal or the browser keep theirs;

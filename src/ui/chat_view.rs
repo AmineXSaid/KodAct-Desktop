@@ -602,6 +602,7 @@ impl ChatView {
                     .child(
                         div()
                             .id("jump-latest")
+                            .map(|d| super::button::reachable(d, &t))
                             .flex()
                             .items_center()
                             .gap(px(7.))

@@ -404,6 +404,7 @@ impl Render for SideChat {
             .child(
                 div()
                     .id("side-send")
+                    .map(|d| super::button::reachable(d, &t))
                     .size(px(24.))
                     .flex()
                     .items_center()

@@ -199,6 +199,7 @@ fn chip(a: &Attachment, id: SharedString, t: &Theme, remove: Option<OnRemove>) -
         .children(remove.map(|remove| {
             div()
                 .id(SharedString::from(format!("{id}-x")))
+                .map(|d| super::button::reachable(d, t))
                 .flex_none()
                 .p(px(2.))
                 .rounded(t.radius.small)
@@ -283,6 +284,7 @@ fn tile(
     let pencil = edit.map(|edit| {
         div()
             .id(SharedString::from(format!("{id}-edit")))
+            .map(|d| super::button::reachable(d, t))
             .flex_none()
             .size(px(20.))
             .flex()
@@ -317,6 +319,7 @@ fn tile(
     let x = remove.map(|remove| {
         div()
             .id(SharedString::from(format!("{id}-x")))
+            .map(|d| super::button::reachable(d, t))
             .absolute()
             .top(px(4.))
             .right(px(4.))
@@ -341,6 +344,7 @@ fn tile(
     let summary: SharedString = a.summary().into();
     div()
         .id(id.clone())
+        .map(|d| super::button::reachable(d, t))
         .group(group.clone())
         .relative()
         .flex_none()
@@ -472,6 +476,7 @@ pub fn sent(
         row = row.child(
             div()
                 .id(SharedString::from(format!("sent-open-{key}-{i}")))
+                .map(|d| super::button::reachable(d, t))
                 .rounded(t.radius.button)
                 .border_1()
                 .border_color(gpui::transparent_black())

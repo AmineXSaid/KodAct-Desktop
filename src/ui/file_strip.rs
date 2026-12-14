@@ -271,6 +271,7 @@ fn frame_cell(
     let (f, at) = (file.clone(), frame.at);
     div()
         .id(SharedString::from(format!("strip-{key}-{at}")))
+        .map(|d| super::button::reachable(d, t))
         .flex_1()
         .min_w_0()
         .max_w(px(frame_max_w(ratio)))
@@ -347,6 +348,7 @@ fn strip_view(
         };
         return div()
             .id(SharedString::from(format!("strip-{key}-hero")))
+            .map(|d| super::button::reachable(d, t))
             .w_full()
             .cursor_pointer()
             .child(body)
@@ -378,6 +380,7 @@ fn strip_view(
             d.child(
                 div()
                     .id(SharedString::from(format!("strip-{key}-more")))
+                    .map(|d| super::button::reachable(d, t))
                     .flex_1()
                     .min_w_0()
                     .max_w(px(frame_max_w(first_ratio)))
@@ -633,6 +636,7 @@ pub fn render(
     let to_open = file.clone();
     div()
         .id(SharedString::from(format!("file-{key}")))
+        .map(|d| super::button::reachable(d, t))
         .w_full()
         .max_w(px(if previewed { CARD_W } else { FOLIO_W }))
         .flex()

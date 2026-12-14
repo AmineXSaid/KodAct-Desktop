@@ -250,6 +250,7 @@ pub fn render(
             rows = rows.child(
                 div()
                     .id(("task", i))
+                    .map(|d| super::button::reachable(d, t))
                     .flex()
                     .items_center()
                     .gap(t.space.sm)
