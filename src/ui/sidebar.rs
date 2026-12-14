@@ -777,11 +777,11 @@ impl Render for Sidebar {
                                                 d.font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(t.colors.text_strong)
                                             })
-                                            // At rest for more than a day: a step back.
+                                            // At rest for a week: a step back.
                                             .when(
                                                 !selected
                                                     && status == ChatStatus::Idle
-                                                    && minutes_since(c.updated) >= 1440,
+                                                    && steps_back(minutes_since(c.updated)),
                                                 |d| d.text_color(t.colors.text_muted),
                                             )
                                             .child(c.title.clone()),
@@ -1710,6 +1710,12 @@ pub fn ago(minutes: u32) -> String {
 }
 
 /// Whole minutes since `t` (0 for a time to come).
+/// Whether a chat at rest this many minutes steps back in the list. A week,
+/// not a day: yesterday's chats are still the ones you go back to.
+fn steps_back(minutes: u32) -> bool {
+    minutes >= 7 * 1440
+}
+
 fn minutes_since(t: std::time::SystemTime) -> u32 {
     std::time::SystemTime::now()
         .duration_since(t)
@@ -1799,6 +1805,13 @@ impl TopNav {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_chat_at_rest_a_week_steps_back() {
+        assert!(!super::steps_back(1440));
+        assert!(!super::steps_back(6 * 1440));
+        assert!(super::steps_back(7 * 1440));
+    }
+
     #[test]
     fn the_projects_have_a_header_like_chats() {
         // Pinned, two projects, then plain chats.
