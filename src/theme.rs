@@ -1272,8 +1272,8 @@ pub struct Sizes {
     pub session_panel: Pixels, // 420: the side panel's width on its Session tab
     pub card_head: Pixels,     // 38: a Session card's header row
     pub quiet_line: Pixels,    // 26: a quiet line in a reply: a call, a thought, a run of work
-    pub thumb_w: Pixels,       // 96: a picture a call returned, under its step's line
-    pub thumb_h: Pixels,       // 64: the same, cropped to fill
+    pub thumb_w: Pixels,       // 32: a picture a call returned, at its step row's right end
+    pub thumb_h: Pixels,       // 20: the same, cropped to fill
     pub empty_art: Pixels,     // 160: an empty page's 3D picture, 10:7 (`ui/art.rs`)
     pub tool_image: Pixels,    // 360: that picture's widest, in the call's opened body
     pub control: Pixels,       // 26: pills, small buttons
@@ -1447,8 +1447,8 @@ impl Default for Sizes {
             session_panel: px(420.),
             card_head: px(38.),
             quiet_line: px(26.),
-            thumb_w: px(96.),
-            thumb_h: px(64.),
+            thumb_w: px(32.),
+            thumb_h: px(20.),
             empty_art: px(160.),
             tool_image: px(360.),
             control: px(26.),

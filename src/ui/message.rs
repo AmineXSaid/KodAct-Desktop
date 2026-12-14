@@ -1941,15 +1941,12 @@ pub(super) fn diff_counts(adds: usize, dels: usize, t: &Theme) -> gpui::Div {
 /// Thumbnails shown before "+N more".
 const THUMBS_SHOWN: usize = 4;
 
-/// The pictures calls returned, as thumbnails on their own line under the
-/// step that took them, lined up with its words (a spacer the lead's size
-/// stands where the step's icon does): each one size, cropped to fill,
-/// rounded; a click opens it whole in the side panel, and Enter does too.
-/// Four at most, then how many more; they wrap on a narrow window.
+/// The pictures calls returned, as small thumbnails at the right end of
+/// the step's row, so every step's pictures stand in one column down the
+/// chat: each one size, cropped to fill, rounded; a click opens it whole in
+/// the side panel, and Enter does too. Four at most, then how many more.
 pub(super) fn step_pictures<'a>(
     images: impl Iterator<Item = &'a ToolImage>,
-    lead: gpui::Pixels,
-    gap: gpui::Pixels,
     key: &str,
     cx: &ItemContext,
     t: &Theme,
@@ -1961,19 +1958,13 @@ pub(super) fn step_pictures<'a>(
     let edge = t.extra.border_strong;
     Some(
         div()
-            .flex()
-            .items_start()
-            .gap(gap)
-            .pt(t.space.xs)
-            .pb(px(2.))
-            .child(div().flex_none().w(lead))
+            .flex_none()
+            .pl(t.space.sm)
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
                     .items_center()
                     .gap(t.space.xs)
-                    .min_w_0()
                     .children(all.iter().take(THUMBS_SHOWN).enumerate().map(|(n, i)| {
                         let st = cx.state.clone();
                         let picture = (*i).clone();
@@ -2745,8 +2736,6 @@ pub(super) fn tool_header(
 
     let pictures = step_pictures(
         call.images.iter(),
-        t.size.step_icon + t.size.chevron,
-        t.space.xs + px(2.),
         &key,
         cx,
         t,
@@ -2754,9 +2743,9 @@ pub(super) fn tool_header(
     .filter(|_| !shown_open);
     let inner = div()
         .flex()
-        .flex_col()
+        .items_center()
         .min_w_0()
-        .child(super::work_group::hover_bg_fill(&hover_key, row_content, t))
+        .child(div().flex_1().min_w_0().child(super::work_group::hover_bg_fill(&hover_key, row_content, t)))
         .children(pictures);
     let aria = format!(
         "{verb} {}{}{}",

@@ -153,7 +153,7 @@ fn render() -> String {
         (
             "thumb_w",
             z.thumb_w,
-            "a picture a call returned, as a thumbnail under its step's line",
+            "a picture a call returned, as a thumbnail at its step row's right end",
         ),
         (
             "thumb_h",

@@ -638,8 +638,6 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                         _ => None,
                     })
                     .flatten(),
-                t.size.step_icon,
-                t.space.xs + px(2.),
                 &format!("wg-{chat}-{msg}-{start}"),
                 cx,
                 t,
@@ -750,9 +748,9 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
 
     let header_inner = div()
         .flex()
-        .flex_col()
+        .items_center()
         .min_w_0()
-        .child(hover_bg_fill(&wg_hover_key, header_row, t))
+        .child(div().flex_1().min_w_0().child(hover_bg_fill(&wg_hover_key, header_row, t)))
         .children(pictures);
     let header = super::button::KeyRow::new(
         SharedString::from(format!("work-{chat}-{msg}-{start}")),
@@ -993,16 +991,14 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
                     )),
                     div()
                         .flex()
-                        .flex_col()
+                        .items_center()
                         .min_w_0()
-                        .child(hover_bg_fill(&sub_hover_key, sub_row, t))
+                        .child(div().flex_1().min_w_0().child(hover_bg_fill(&sub_hover_key, sub_row, t)))
                         .children(
                             (!sub_open)
                                 .then(|| {
                                     message::step_pictures(
                                         pictures.iter().copied(),
-                                        t.size.step_icon + t.size.chevron,
-                                        t.space.xs + px(2.),
                                         &sub_key,
                                         cx,
                                         t,

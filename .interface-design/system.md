@@ -46,8 +46,8 @@ Lucide, 2px stroke as drawn. Sizes: 12 / 14 / 16 / 20 only.
 - `card_head`: 38px, a Session card's header row: its name, and its gist at the end
 - `composer_line`: 46px, the composer box with one line in it: +, the text, send
 - `menu_width`: 200px, a chat menu's width, and its flyouts' least
-- `thumb_w`: 96px, a picture a call returned, as a thumbnail under its step's line
-- `thumb_h`: 64px, that thumbnail's height, the picture cropped to fill it
+- `thumb_w`: 32px, a picture a call returned, as a thumbnail at its step row's right end
+- `thumb_h`: 20px, that thumbnail's height, the picture cropped to fill it
 - `empty_art`: 160px, an empty page's 3D picture (Documents, Projects, Design), 10:7
 - `tool_image`: 360px, that picture's widest, in the call's opened body
 - `composer_width`: 640px, the composer's widest
