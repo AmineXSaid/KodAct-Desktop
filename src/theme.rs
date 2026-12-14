@@ -1373,6 +1373,7 @@ pub struct Sizes {
     pub lens_open_narrow: Pixels,   // 104: the open view pill when the panel is tight
     pub lens_closed: Pixels,        // 30: a closed view tab in the Lens
     pub lens_h: Pixels,             // 28: the Lens tab row's height
+    pub tree_row: Pixels,           // 26: a file explorer tree row's height
 }
 
 impl Default for Sizes {
@@ -1506,6 +1507,7 @@ impl Default for Sizes {
             lens_open_narrow: px(104.),
             lens_closed: px(30.),
             lens_h: px(28.),
+            tree_row: px(26.),
         }
     }
 }
