@@ -151,6 +151,9 @@ pub struct Attachment {
     pub original: Option<Arc<[u8]>>,
     /// The edits made to `original`, replayed to give `bytes` (`draw.rs`).
     pub edits: Vec<crate::draw::EditOp>,
+    /// Lines picked in a file in the side panel (first and last, from 1):
+    /// a Pasted card whose `path` is the file, sent as a code selection.
+    pub lines: Option<(usize, usize)>,
 }
 
 impl Default for Attachment {
@@ -171,6 +174,7 @@ impl Default for Attachment {
             pending: false,
             original: None,
             edits: Vec::new(),
+            lines: None,
         }
     }
 }
@@ -178,6 +182,9 @@ impl Default for Attachment {
 impl Attachment {
     /// The word on a text card: whose words they are.
     pub fn badge(&self) -> &'static str {
+        if self.lines.is_some() {
+            return "Code";
+        }
         match self.name.as_ref() {
             "KodAct's reply" => "Reply",
             "Your message" => "Message",
@@ -220,6 +227,9 @@ impl Attachment {
             ),
             (Kind::Archive, None) => "Archive, not opened".into(),
             (Kind::File, _) => kind_word(&self.name),
+            (Kind::Pasted, _) if self.lines.is_some() => {
+                return lines_word(self.lines.unwrap_or_default());
+            }
             (Kind::Pasted, _) => {
                 let n = self.text.as_deref().map(line_count).unwrap_or(0);
                 return format!(
@@ -726,6 +736,42 @@ pub fn pasted_text(text: &str, n: usize, id: u64) -> Attachment {
     }
 }
 
+/// "Line 12", "Lines 12–18".
+pub fn lines_word((first, last): (usize, usize)) -> String {
+    if first == last {
+        format!("Line {first}")
+    } else {
+        format!("Lines {first}–{last}")
+    }
+}
+
+/// Lines picked in a file in the side panel, attached to the next message
+/// (Attach as context): named for the file and its lines (`main.rs:12-18`),
+/// sent whole as a code selection the model can be pointed at.
+pub fn code_selection(
+    file: &str,
+    (first, last): (usize, usize),
+    text: &str,
+    id: u64,
+) -> Attachment {
+    let short = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    let name = if first == last {
+        format!("{short}:{first}")
+    } else {
+        format!("{short}:{first}-{last}")
+    };
+    Attachment {
+        id,
+        name: name.into(),
+        path: Some(PathBuf::from(file)),
+        kind: Kind::Pasted,
+        size: text.len() as u64,
+        text: Some(Arc::from(text)),
+        lines: Some((first, last)),
+        ..Default::default()
+    }
+}
+
 /// The content of a user message: your text, then each attachment as the
 /// blocks it travels as. `documents`: the endpoint takes PDF document
 /// blocks (Anthropic's wire does; an OpenAI-shaped one drops them).
@@ -738,6 +784,14 @@ pub fn content_blocks(text: &str, attachments: &[Attachment], documents: bool) -
             (Kind::Text, Some(b)) => {
                 let where_ = a.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| a.name.to_string());
                 blocks.push(json!({ "type": "text", "text": format!("<attached_file path=\"{where_}\">\n{}\n</attached_file>", String::from_utf8_lossy(b)) }));
+            }
+            (Kind::Pasted, _) if a.lines.is_some() => {
+                let (first, last) = a.lines.unwrap_or_default();
+                let file = a.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| a.name.to_string());
+                let body = a.text.as_deref().unwrap_or_default();
+                blocks.push(json!({ "type": "text", "text": format!(
+                    "<code_selection index=\"{index}\" file=\"{file}\" lines=\"{first}-{last}\">\n{body}\n</code_selection>"
+                ) }));
             }
             (Kind::Pasted, _) => {
                 let body = a.text.as_deref().unwrap_or_default();
@@ -785,6 +839,31 @@ mod tests {
         let mut out = std::io::Cursor::new(Vec::new());
         img.write_to(&mut out, image::ImageFormat::Png).unwrap();
         out.into_inner()
+    }
+
+    /// Lines picked in a file go as a code selection: the card is named
+    /// for the file and its lines, and the model reads where they are from.
+    #[test]
+    fn picked_lines_travel_as_a_code_selection() {
+        let a = code_selection("src/ui/chat_view.rs", (12, 18), "let a = 1;\nlet b = 2;", 7);
+        assert_eq!(a.name.as_ref(), "chat_view.rs:12-18");
+        assert_eq!((a.kind, a.badge()), (Kind::Pasted, "Code"));
+        assert_eq!(a.summary(), "Lines 12–18");
+        let one = code_selection("main.rs", (4, 4), "fn main() {}", 8);
+        assert_eq!(
+            (one.name.as_ref(), one.summary().as_str()),
+            ("main.rs:4", "Line 4")
+        );
+        let blocks = content_blocks("why is this slow?", &[a], false);
+        let text = blocks[1]["text"].as_str().unwrap();
+        assert!(
+            text.starts_with(
+                "<code_selection index=\"1\" file=\"src/ui/chat_view.rs\" lines=\"12-18\">"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("let b = 2;") && text.ends_with("</code_selection>"));
+        assert_eq!(blocks[0]["text"], "why is this slow?");
     }
 
     /// A chat message attached to the next travels whole, numbered and

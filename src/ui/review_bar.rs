@@ -102,6 +102,7 @@ mod tests {
             code: "let x = 1;".into(),
             kind: DiffKind::Add,
             body: "Why?".into(),
+            lines: None,
         }
     }
 
