@@ -16,6 +16,11 @@ The scripts are in `${KODACT_SKILL_DIR}/scripts`. Call them with `python` and th
 
 ## Make a new document: plan, build, check, look
 
+**Quality first, then no wasted turns.** Every step below stays: plan, build, check, fix every
+error and every `note:`, look, and fix what the look shows. What saves time is fewer turns, not
+fewer checks: build the opening (cover, summary and KPIs) in one call so the file shows at once, then the rest a
+part of the story per call; check and look together in one call (`finish.py`).
+
 1. **Plan before any file.** Who reads it, and what must they know or decide by the end? Put
    the answer first (a summary, the KPIs, the recommendation), the evidence after, the detail in
    an appendix. Headings say what the section shows ("Costs rose 12%", not "Costs").
@@ -35,7 +40,7 @@ The scripts are in `${KODACT_SKILL_DIR}/scripts`. Call them with `python` and th
    even when the request names colours or an earlier build script in the project has its own:
    change those. `validate.py` fails a document made here that doesn't use the design system's
    accent (a person's own document, commented or redlined, keeps its look).
-3. **Add blocks**, a few per call, as JSON (a list, or `@blocks.json`):
+3. **Add blocks**, a part of the story per call after the opening, as JSON (a list, or `@blocks.json`):
    `python "$T/docx_tool.py" add report.docx --json @blocks.json`.
    Every block and its keys: `python "$T/docx_tool.py" --help` (heading, text with `**bold**`,
    bullets, callout, table, kpis, cards with icons, steps, timeline, compare, quote, chart,
@@ -44,14 +49,15 @@ The scripts are in `${KODACT_SKILL_DIR}/scripts`. Call them with `python` and th
    Long prose can come as Markdown instead:
    `python "$T/docx_tool.py" append report.docx report.docx --markdown body.md`; in a document
    made by `init`, its tables take the theme too.
-4. **Check it**: `python "$T/validate.py" report.docx`: the package, comments and tracked changes,
-   and every part against the Office Open XML schemas (what Word would refuse or repair). Fix
-   every error and run it again.
-5. **Look at it once**: `python "$T/render_preview.py" report.docx --out-dir preview --grid`, then
-   open `preview/grid-1.png`: page breaks in odd places, a heading alone at a page's foot, a table
-   split badly, an empty page. Open a single `page-N.png` only for a detail; don't read every page.
-   (A table of contents shows as a note in the preview: Word fills it when the file is opened.)
-6. **Reply** with the file's name and one line on what it says. Don't paste its text back.
+4. **Check it and look at it, in one call**:
+   `python "${KODACT_SKILL_DIR}/../../scripts/finish.py" report.docx`. It runs `validate.py` (the
+   package, comments and tracked changes, every part against the Office Open XML schemas: what
+   Word would refuse or repair) while the preview is drawn, and prints the verdict and the grid to
+   open. Fix every error and run it again. Open the grid once: page breaks in odd places, a
+   heading alone at a page's foot, a table split badly, an empty page. For a detail, open that page's
+   `preview/page-N.png`; don't read every page. (A table of contents shows as a note in
+   the preview: Word fills it when the file is opened.)
+5. **Reply** with the file's name and one line on what it says. Don't paste its text back.
 
 **What the blocks don't do** (footnotes, a landscape appendix, two-column pages, headers and
 footers per section, tables with set widths, merged cells or a totals row, links, mixed
@@ -87,7 +93,7 @@ otherwise.
   --text "Your note" --author "Name"`.
 - Tracked changes the person can accept or reject in Word:
   `python "$T/docx_tool.py" track in.docx out.docx --find "30 days" --replace "45 days"`, then
-  `python "$T/validate.py" out.docx --baseline in.docx`, which proves that rejecting every change
+  `python "${KODACT_SKILL_DIR}/../../scripts/finish.py" out.docx --baseline in.docx`, which proves that rejecting every change
   gives the original text back. `accept` accepts them all.
 - Many redlines and comments at once, from one JSON
   (`{"replacements": [{"find", "replace", "occurrence"}], "comments": [{"anchor", "comment"}]}`):
