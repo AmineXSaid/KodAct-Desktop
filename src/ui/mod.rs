@@ -254,6 +254,8 @@ gpui::actions!(
         GoForward,
         ShowShortcuts,
         RenameChat,
+        EditCell,
+        CancelCellEdit,
         DuplicateChat,
         ExportChat,
         DeleteChat,

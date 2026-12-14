@@ -214,6 +214,22 @@ impl Render for OfficeEditor {
         let deck = file.office() == Some(Kind::Pptx);
         // After a change to the deck, the slide it is on.
         let focus_slide = self.state.update(cx, |s, _| s.deck_focus.take());
+        // A shape double-clicked on its slide: the cursor goes in its words.
+        if !self.items.is_empty() {
+            if let Some((slide, words)) = self.state.update(cx, |s, _| s.deck_focus_words.take()) {
+                let hit = self.items.iter().find_map(|it| match it {
+                    Item::Field { key, original, field, .. }
+                        if key.0 == slide && !key.1 && original.trim() == words =>
+                    {
+                        Some(field.clone())
+                    }
+                    _ => None,
+                });
+                if let Some(field) = hit {
+                    field.update(cx, |f, cx| f.focus(window, cx));
+                }
+            }
+        }
         let mut slide_at: Vec<usize> = vec![];
         let mut col = div()
             .id("office-edit")

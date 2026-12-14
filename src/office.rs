@@ -105,6 +105,9 @@ pub struct Doc {
     pub drawing: bool,
     /// A workbook as it prints: the page (from 0) each sheet starts on.
     pub sheet_starts: Vec<usize>,
+    /// The PDF the pages were drawn from, kept to draw a page again
+    /// sharper when it is zoomed past what `PAGE_SCALE` holds.
+    pub pdf: Option<std::sync::Arc<Vec<u8>>>,
 }
 
 /// One PDF page as a picture, and its size in pixels.
@@ -130,8 +133,12 @@ impl PartialEq for Page {
 /// The most pages drawn; past them the panel says how many more there are.
 pub const MAX_PAGES: usize = 40;
 
-/// A PDF's pages as PNGs, drawn by hayro at 1.5 pixels per point (sharp
-/// on a 1x screen, fair on 2x). `Err` when it can't draw them; the panel
+/// Pixels per point the pages are first drawn at: sharp at 100% on a 1x
+/// screen. Zoomed further (or on a 2x screen) the pages in view are drawn
+/// again at the scale they show at (`page_sharp`).
+pub const PAGE_SCALE: f32 = 1.5;
+
+/// A PDF's pages as PNGs, drawn by hayro at `PAGE_SCALE`. `Err` when it can't draw them; the panel
 /// then shows the text.
 fn pages(bytes: &[u8]) -> Result<(Vec<Page>, usize), String> {
     use hayro::hayro_interpret::InterpreterSettings;
@@ -148,8 +155,8 @@ fn pages(bytes: &[u8]) -> Result<(Vec<Page>, usize), String> {
             &settings,
             &hayro::RenderSettings::default(),
             &hayro::PixmapSettings {
-                x_scale: 1.5,
-                y_scale: 1.5,
+                x_scale: PAGE_SCALE,
+                y_scale: PAGE_SCALE,
                 bg_color: hayro::vello_cpu::color::palette::css::WHITE,
             },
         );
@@ -269,6 +276,13 @@ pub fn first_page_counted(name: &str, bytes: &[u8]) -> Result<(Page, usize), Str
 /// on a 2x screen at the card's size.
 const THUMB_SCALE: f32 = 0.5;
 
+/// Page `at` of a PDF drawn again at `scale` pixels per point, for a page
+/// zoomed past its first drawing. `Err` if hayro can't (or panics).
+pub fn page_sharp(pdf: &[u8], at: usize, scale: f32) -> Result<Page, String> {
+    std::panic::catch_unwind(|| page_at(pdf, at, scale))
+        .unwrap_or_else(|_| Err("the page could not be drawn".into()))
+}
+
 /// One page of a PDF at `scale` (1 is 72 dpi).
 fn page_at(bytes: &[u8], at: usize, scale: f32) -> Result<Page, String> {
     use hayro::hayro_interpret::InterpreterSettings;
@@ -321,6 +335,7 @@ pub fn preview(name: &str, bytes: &[u8]) -> Result<Preview, String> {
         // Drawn when hayro can (a panic in it is caught), else its text alone.
         if let Ok(Ok((pages, total))) = std::panic::catch_unwind(|| pages(bytes)) {
             (doc.pages, doc.total) = (pages, total);
+            doc.pdf = Some(std::sync::Arc::new(bytes.to_vec()));
         }
     }
     doc.text = text(kind, bytes)?;
@@ -330,11 +345,15 @@ pub fn preview(name: &str, bytes: &[u8]) -> Result<Preview, String> {
 
 /// A Word or PowerPoint file's pages as they print, through LibreOffice;
 /// `Err` when it is not installed or could not render the file.
-pub fn draw(name: &str, bytes: &[u8]) -> Result<(Vec<Page>, usize), String> {
+pub fn draw(name: &str, bytes: &[u8]) -> Result<Drawn, String> {
     let pdf = crate::office_render::to_pdf(name, bytes)?;
-    std::panic::catch_unwind(|| pages(&pdf))
-        .unwrap_or_else(|_| Err("the pages could not be drawn".into()))
+    let (pages, total) = std::panic::catch_unwind(|| pages(&pdf))
+        .unwrap_or_else(|_| Err("the pages could not be drawn".into()))?;
+    Ok((pages, total, Some(std::sync::Arc::new(pdf))))
 }
+
+/// Drawn pages, how many the file has, and the PDF they came from.
+pub type Drawn = (Vec<Page>, usize, Option<std::sync::Arc<Vec<u8>>>);
 
 /// A workbook's pages as they print, and the page each sheet starts on
 /// (`sheet_starts`), so Pages can open where a sheet prints.
@@ -349,6 +368,7 @@ pub fn draw_workbook(name: &str, bytes: &[u8]) -> Result<Doc, String> {
         pages,
         total,
         sheet_starts,
+        pdf: Some(std::sync::Arc::new(pdf)),
         ..Default::default()
     })
 }
@@ -1523,7 +1543,8 @@ mod tests {
         if crate::office_render::soffice().is_none() {
             return;
         }
-        let (slides, total) = draw("q3-budget.pptx", PPTX).unwrap();
+        let (slides, total, pdf) = draw("q3-budget.pptx", PPTX).unwrap();
+        assert!(pdf.is_some(), "the PDF is kept to draw a page sharper");
         assert_eq!(total, 4);
         // Wider than tall: a slide, not a page.
         assert!(slides[0].width > slides[0].height);

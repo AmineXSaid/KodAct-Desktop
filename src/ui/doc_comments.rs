@@ -26,6 +26,8 @@ pub struct DocComments {
     input: Entity<InputState>,
     /// What the next comment is on: kept from the selection as you type.
     held: Option<Anchor>,
+    /// The file `held` was picked in: another file drops it.
+    held_in: Option<String>,
     _subs: Vec<Subscription>,
 }
 
@@ -46,6 +48,7 @@ impl DocComments {
             state,
             input,
             held: None,
+            held_in: None,
             _subs: subs,
         }
     }
@@ -160,6 +163,11 @@ impl Render for DocComments {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme().clone();
         // The page editor's Comment hands its passage over; the box opens on it.
+        let file = self.state.read(cx).doc.as_ref().map(crate::doc_versions::file_id);
+        if file != self.held_in {
+            self.held_in = file;
+            self.held = None;
+        }
         let hold = self.state.read(cx).doc_comment_hold.clone();
         if let Some(a) = hold {
             self.state.update(cx, |s, _| s.doc_comment_hold = None);

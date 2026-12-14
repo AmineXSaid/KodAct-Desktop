@@ -18,10 +18,13 @@ use crate::theme::{self, ActiveTheme, Theme};
 
 /// Live interactive spreadsheet formula/action bar rendered above the grid.
 pub struct SheetEditor {
+    /// The grid's focus and scrolls, shared with the grid it draws.
+    pub nav: SheetNav,
     state: Entity<AppState>,
     input: Entity<InputState>,
     last_cell: Option<(usize, usize, usize, String)>,
     last_focus_seq: u64,
+    last_cancel_seq: u64,
     _subs: Vec<Subscription>,
 }
 
@@ -32,17 +35,28 @@ impl SheetEditor {
         });
         let subs = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, _, cx| {
+            cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| {
                 if matches!(ev, InputEvent::PressEnter { .. }) {
                     this.commit(true, cx);
+                    // Back to the grid, so the arrows walk on from the
+                    // next cell.
+                    window.focus(&this.nav.focus, cx);
+                    this.nav.reveal(this.state.read(cx).doc_pick);
                 }
             }),
         ];
         Self {
+            nav: SheetNav {
+                focus: cx.focus_handle(),
+                across: gpui::ScrollHandle::new(),
+                down: state.read(cx).doc_scroll.clone(),
+                grid: Default::default(),
+            },
             state,
             input,
             last_cell: None,
             last_focus_seq: 0,
+            last_cancel_seq: 0,
             _subs: subs,
         }
     }
@@ -116,8 +130,19 @@ impl Render for SheetEditor {
             self.input
                 .update(cx, |i, cx| i.set_value(text, window, cx));
         }
+        let cancel_seq = self.state.read(cx).sheet_cancel_seq;
+        if cancel_seq != self.last_cancel_seq {
+            self.last_cancel_seq = cancel_seq;
+            let shown = cell_info.as_ref().map(|(.., v)| v.clone()).unwrap_or_default();
+            self.input.update(cx, |i, cx| i.set_value(shown, window, cx));
+            window.focus(&self.nav.focus, cx);
+        }
         if focus_seq != self.last_focus_seq {
             self.last_focus_seq = focus_seq;
+            // Typing on a cell starts its box with the key typed.
+            if let Some(seed) = self.state.read(cx).sheet_seed.clone() {
+                self.input.update(cx, |i, cx| i.set_value(seed, window, cx));
+            }
             self.input.update(cx, |i, cx| i.focus(window, cx));
         }
 
@@ -147,6 +172,7 @@ impl Render for SheetEditor {
                 .child(label)
         };
         div()
+            .key_context("SheetBar")
             .flex()
             .flex_wrap()
             .items_center()
@@ -227,6 +253,120 @@ impl Render for SheetEditor {
                 st_col.update(cx, |s, cx| s.add_sheet_col(sheet_idx, cx))
             }))
     }
+}
+
+/// The grid's keyboard focus, its two scrolls (across: the grid's own;
+/// down: the panel body's) and where its cells were last laid out, so a
+/// cell walked to with the keys is brought into view.
+#[derive(Clone)]
+pub struct SheetNav {
+    pub focus: gpui::FocusHandle,
+    pub across: gpui::ScrollHandle,
+    pub down: gpui::ScrollHandle,
+    pub grid: std::rc::Rc<std::cell::RefCell<GridLayout>>,
+}
+
+/// The grid as last drawn: its top-left in the window (scrolled), the
+/// column edges from the grid's left, and a row's height.
+#[derive(Default, Clone)]
+pub struct GridLayout {
+    pub origin: gpui::Point<gpui::Pixels>,
+    /// The two scrolls' offsets when `origin` was taken: keys repeating
+    /// faster than frames scroll again before the grid is laid out anew.
+    pub scrolled: (f32, f32),
+    pub edges: Vec<f32>,
+    pub row_h: f32,
+}
+
+impl SheetNav {
+    /// Scroll so the picked cell (its moving end) is in view.
+    pub fn reveal(&self, pick: Pick) {
+        let Some((_, (r, c))) = pick else { return };
+        let g = self.grid.borrow();
+        let (Some(&left), Some(&right)) = (g.edges.get(c), g.edges.get(c + 1)) else {
+            return;
+        };
+        let top = g.row_h * (r + 1) as f32;
+        let x = f32::from(g.origin.x) + f32::from(self.across.offset().x) - g.scrolled.0;
+        let y = f32::from(g.origin.y) + f32::from(self.down.offset().y) - g.scrolled.1;
+        let gutter = g.edges.first().copied().unwrap_or(0.);
+        // Across: the cell's edges against the grid's own view.
+        let v = self.across.bounds();
+        let off = self.across.offset();
+        let dx = shift_into(
+            x + left,
+            x + right,
+            f32::from(v.left()) + gutter,
+            f32::from(v.right()),
+        );
+        if dx != 0. {
+            let most = f32::from(self.across.max_offset().x);
+            let nx = (f32::from(off.x) + dx).clamp(-most, 0.);
+            self.across.set_offset(gpui::point(px(nx), off.y));
+        }
+        // Down: the cell (and the column letters above row 1) against
+        // the panel's body.
+        let v = self.down.bounds();
+        let off = self.down.offset();
+        let lead = if r == 0 { g.row_h } else { 0. };
+        let dy = shift_into(
+            y + top - lead,
+            y + top + g.row_h,
+            f32::from(v.top()),
+            f32::from(v.bottom()),
+        );
+        if dy != 0. {
+            let most = f32::from(self.down.max_offset().y);
+            let ny = (f32::from(off.y) + dy).clamp(-most, 0.);
+            self.down.set_offset(gpui::point(off.x, px(ny)));
+        }
+    }
+}
+
+/// How far to scroll (added to the offset) so `lo..hi` sits within
+/// `view_lo..view_hi`; 0 when it already does.
+fn shift_into(lo: f32, hi: f32, view_lo: f32, view_hi: f32) -> f32 {
+    if lo < view_lo {
+        view_lo - lo
+    } else if hi > view_hi {
+        (view_hi - hi).max(view_lo - lo)
+    } else {
+        0.
+    }
+}
+
+/// Where a key moves the pick in a grid of `rows` × `cols`: arrows (Shift
+/// stretches the range), Tab and Shift Tab across, Enter and Shift Enter
+/// down and up, Home to the row's start, Page Up and Down by `page` rows.
+/// `None` for any other key.
+pub fn step(
+    pick: ((usize, usize), (usize, usize)),
+    key: &str,
+    shift: bool,
+    rows: usize,
+    cols: usize,
+    page: usize,
+) -> Option<((usize, usize), (usize, usize))> {
+    let (anchor, (r, c)) = pick;
+    let (r, c) = (r as i64, c as i64);
+    let page = page.max(1) as i64;
+    let (to, stretch) = match key {
+        "up" => ((r - 1, c), shift),
+        "down" => ((r + 1, c), shift),
+        "left" => ((r, c - 1), shift),
+        "right" => ((r, c + 1), shift),
+        "tab" => ((r, if shift { c - 1 } else { c + 1 }), false),
+        "enter" => ((if shift { r - 1 } else { r + 1 }, c), false),
+        "home" => ((r, 0), shift),
+        "pageup" => ((r - page, c), shift),
+        "pagedown" => ((r + page, c), shift),
+        _ => return None,
+    };
+    let at = (
+        to.0.clamp(0, rows.max(1) as i64 - 1) as usize,
+        to.1.clamp(0, cols.max(1) as i64 - 1) as usize,
+    );
+    Some(if stretch { (anchor, at) } else { (at, at) })
 }
 
 /// The fewest columns the grid shows, data or not.
@@ -337,6 +477,7 @@ pub fn render(
     extra_rows: usize,
     extra_cols: usize,
     zoom: f32,
+    nav: &SheetNav,
     state: Entity<AppState>,
     t: &Theme,
 ) -> AnyElement {
@@ -447,6 +588,7 @@ pub fn render(
             let bold = value.look.bold || (header && r == 0);
             let on = picked(pick, r, c);
             let st = state.clone();
+            let focus = nav.focus.clone();
             let was = changed.and_then(|m| m.get(&(r, c))).cloned();
             line_el = line_el.child(
                 cell(*w)
@@ -478,9 +620,13 @@ pub fn render(
                         d.bg(t.colors.primary_tint).border_color(t.colors.primary)
                     })
                     .when(runs.is_none(), |d| d.child(value.text.clone()))
-                    .on_click(move |e, _, cx| {
+                    .on_click(move |e, window, cx| {
                         let extend = e.modifiers().shift;
                         let dbl = e.click_count() >= 2;
+                        if !dbl {
+                            // The keys walk on from here.
+                            window.focus(&focus, cx);
+                        }
                         st.update(cx, |s, cx| {
                             if dbl {
                                 s.edit_sheet_cell((r, c), cx);
@@ -550,6 +696,66 @@ pub fn render(
         row
     });
 
+    // The keys, on the focused grid: walk, edit, clear.
+    {
+        let mut edges = vec![gutter];
+        for w in &widths {
+            edges.push(edges.last().copied().unwrap_or(0.) + w);
+        }
+        let mut g = nav.grid.borrow_mut();
+        g.edges = edges;
+        g.row_h = 28. * zoom;
+    }
+    let keys = {
+        let (st, nav) = (state.clone(), nav.clone());
+        let cols = widths.len();
+        let page = (f32::from(nav.down.bounds().size.height) / (28. * zoom)).floor() as usize;
+        move |ev: &gpui::KeyDownEvent, _: &mut Window, cx: &mut gpui::App| {
+            let k = &ev.keystroke;
+            let m = &k.modifiers;
+            if m.control || m.alt || m.platform {
+                return;
+            }
+            let pick = st.read(cx).doc_pick;
+            let from = pick.unwrap_or(((0, 0), (0, 0)));
+            if let Some(to) = step(from, &k.key, m.shift, row_count, cols, page.saturating_sub(1)) {
+                cx.stop_propagation();
+                st.update(cx, |s, cx| {
+                    s.doc_pick = Some(to);
+                    cx.notify();
+                });
+                nav.reveal(Some(to));
+                return;
+            }
+            if pick.is_none() {
+                return;
+            }
+            match k.key.as_str() {
+                "delete" | "backspace" => {
+                    cx.stop_propagation();
+                    let ((r0, c0), (r1, c1)) = from;
+                    st.update(cx, |s, cx| {
+                        let si = s.doc_sheet;
+                        for r in r0.min(r1)..=r0.max(r1) {
+                            for c in c0.min(c1)..=c0.max(c1) {
+                                s.sheet_edits.insert((si, r, c), String::new());
+                            }
+                        }
+                        cx.notify();
+                    });
+                }
+                _ => {
+                    if let Some(text) = k.key_char.as_deref().filter(|t| {
+                        !t.is_empty() && t.chars().all(|c| !c.is_control())
+                    }) {
+                        cx.stop_propagation();
+                        st.update(cx, |s, cx| s.type_in_cell(text, cx));
+                    }
+                }
+            }
+        }
+    };
+
     let shown = row_count;
     let note = (sheet.total_rows > shown || sheet.total_cols > widths.len()).then(|| {
         format!(
@@ -599,6 +805,10 @@ pub fn render(
         .child(
             div()
                 .id(SharedString::from(format!("sheet-grid-{selected}")))
+                .track_focus(&nav.focus)
+                .key_context("SheetGrid")
+                .on_key_down(keys)
+                .track_scroll(&nav.across)
                 .w_full()
                 .overflow_x_scroll()
                 .rounded(t.radius.button)
@@ -606,7 +816,23 @@ pub fn render(
                 .border_t_1()
                 .border_color(line)
                 .bg(t.colors.surface)
-                .child(grid),
+                .child(grid.relative().child({
+                    // Where the grid lands, for bringing a cell into view.
+                    let layout = nav.grid.clone();
+                    let (across, down) = (nav.across.clone(), nav.down.clone());
+                    gpui::canvas(
+                        move |b, _, _| {
+                            let mut g = layout.borrow_mut();
+                            g.origin = b.origin;
+                            g.scrolled = (f32::from(across.offset().x), f32::from(down.offset().y));
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_0()
+                })),
         )
         .children(note.map(|n| {
             div()
@@ -633,5 +859,35 @@ mod tests {
         let row = [text("ECU security campaign"), text(""), text(""), text("x"), number, text(""), text("Note"), filled, text("")];
         assert_eq!(super::overflow_spans(&row), [(0, 2)]);
         assert!(super::overflow_spans(&[text("a"), text("b")]).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod nav_tests {
+    use super::{shift_into, step};
+
+    #[test]
+    fn keys_walk_the_grid_and_stop_at_its_edges() {
+        let at = |r, c| ((r, c), (r, c));
+        assert_eq!(step(at(2, 2), "down", false, 10, 5, 4), Some(at(3, 2)));
+        assert_eq!(step(at(0, 0), "up", false, 10, 5, 4), Some(at(0, 0)));
+        assert_eq!(step(at(2, 4), "right", false, 10, 5, 4), Some(at(2, 4)));
+        assert_eq!(step(at(2, 2), "tab", true, 10, 5, 4), Some(at(2, 1)));
+        assert_eq!(step(at(2, 2), "enter", false, 10, 5, 4), Some(at(3, 2)));
+        assert_eq!(step(at(2, 2), "pagedown", false, 10, 5, 4), Some(at(6, 2)));
+        assert_eq!(step(at(8, 2), "pagedown", false, 10, 5, 4), Some(at(9, 2)));
+        assert_eq!(step(at(2, 3), "home", false, 10, 5, 4), Some(at(2, 0)));
+        // Shift with an arrow stretches the range from where it began.
+        assert_eq!(step(at(2, 2), "right", true, 10, 5, 4), Some(((2, 2), (2, 3))));
+        assert_eq!(step(at(2, 2), "x", false, 10, 5, 4), None);
+    }
+
+    #[test]
+    fn a_cell_out_of_view_is_scrolled_just_into_it() {
+        assert_eq!(shift_into(10., 20., 0., 100.), 0.);
+        assert_eq!(shift_into(-30., -10., 0., 100.), 30.);
+        assert_eq!(shift_into(90., 130., 0., 100.), -30.);
+        // Taller than the view: its start shows.
+        assert_eq!(shift_into(50., 300., 0., 100.), -50.);
     }
 }

@@ -63,6 +63,10 @@ pub struct Fit {
     /// (written back as they are drawn).
     pub zoom: crate::doc_zoom::Zoom,
     pub fitted: std::sync::Arc<std::sync::atomic::AtomicU16>,
+    /// The workbook grid's keyboard focus and scrolls.
+    pub sheet_nav: super::sheet_view::SheetNav,
+    /// Pages in view drawn again sharper for the zoom, by number.
+    pub sharp: std::collections::HashMap<usize, crate::office::Page>,
     /// The thumbnail rail is shown.
     pub thumbs: bool,
     /// The toolbar's open menu.
@@ -673,12 +677,22 @@ pub fn render(
             tool_button("doc-zoom-out", "icons/zoom-out.svg", "Zoom out (Ctrl+-)")
                 .on_click(move |_, _, cx| zout.update(cx, |s, cx| s.zoom_doc(false, cx)))
                 .into_any_element(),
-            super::button::Button::ghost("doc-zoom-menu", zoom_text_btn)
-                .compact()
-                .selected(fit.menu == Some(crate::state::DocMenu::Zoom))
-                .on_click(move |_, _, cx| {
-                    zmenu.update(cx, |s, cx| s.toggle_doc_menu(crate::state::DocMenu::Zoom, cx))
-                })
+            // One width whatever it says ("Fit width", "75%"), so the plus
+            // beside it never moves out from under the pointer.
+            div()
+                .w(px(76.))
+                .flex()
+                .justify_center()
+                .child(
+                    super::button::Button::ghost("doc-zoom-menu", zoom_text_btn)
+                        .compact()
+                        .selected(fit.menu == Some(crate::state::DocMenu::Zoom))
+                        .on_click(move |_, _, cx| {
+                            zmenu.update(cx, |s, cx| {
+                                s.toggle_doc_menu(crate::state::DocMenu::Zoom, cx)
+                            })
+                        }),
+                )
                 .into_any_element(),
             tool_button("doc-zoom-in", "icons/zoom-in.svg", "Zoom in (Ctrl+=)")
                 .on_click(move |_, _, cx| zin.update(cx, |s, cx| s.zoom_doc(true, cx)))
@@ -914,11 +928,7 @@ pub fn render(
         // Ctrl + the wheel zooms the pages, as the toolbar's buttons do.
         .on_scroll_wheel(move |ev, _, cx| {
             if ev.modifiers.control && zoomable {
-                let up = match ev.delta {
-                    gpui::ScrollDelta::Pixels(p) => p.y > px(0.),
-                    gpui::ScrollDelta::Lines(l) => l.y > 0.,
-                };
-                wheel.update(cx, |s, cx| s.zoom_doc(up, cx));
+                wheel.update(cx, |s, cx| s.zoom_doc_wheel(ev.delta, cx));
                 cx.stop_propagation();
             }
         });
@@ -1109,7 +1119,7 @@ pub fn render(
                         full_t,
                         file,
                         header.child(formula),
-                        body.child(div().p(t.space.lg).child(super::sheet_view::render(
+                        body.track_scroll(&fit.scroll).child(div().p(t.space.lg).child(super::sheet_view::render(
                             sheets,
                             sheet,
                             pick,
@@ -1118,6 +1128,7 @@ pub fn render(
                             sheet_extra.0,
                             sheet_extra.1,
                             sheet_zoom,
+                            &fit.sheet_nav,
                             state,
                             t,
                         ))),
@@ -1674,7 +1685,7 @@ fn thumb_rail(
                         .border_1()
                         .border_color(if on { t.colors.primary } else { t.colors.border })
                         .child(
-                            gpui::img(page.image.clone())
+                            gpui::img(fit.sharp.get(&i).unwrap_or(page).image.clone())
                                 .size_full()
                                 .object_fit(gpui::ObjectFit::Contain),
                         ),
@@ -1864,6 +1875,7 @@ fn shape_layer(
         let px_of = |v: i64| px(v as f32 * k);
         let (st, place) = (state.clone(), (sh.x, sh.y, sh.w, sh.h));
         let id = sh.id;
+        let first_line = sh.text.lines().next().unwrap_or("").trim().to_string();
         let mut el = div()
             .id(SharedString::from(format!("shape-{slide}-{id}")))
             .absolute()
@@ -1882,7 +1894,10 @@ fn shape_layer(
                 let twice = ev.click_count >= 2;
                 st.update(cx, |s, cx| {
                     if twice {
-                        // Its words, in the deck's Edit text view.
+                        // Its words, in the deck's Edit text view, with the
+                        // cursor in its first paragraph.
+                        s.deck_focus = Some(slide);
+                        s.deck_focus_words = Some((slide, first_line.clone()));
                         if !s.doc_text {
                             s.toggle_doc_text(cx);
                         }
