@@ -2,13 +2,13 @@
 //! three solid pieces, each moving on its own in 3D. It replaces the
 //! four-dot strike mark, so no state reads as a dot spinner.
 //!
-//! - [`Mood::Working`] (ember): the dot orbits the slash, passing in front
+//! - [`Mood::Working`] (blue, `working`): the dot orbits the slash, passing in front
 //!   (it heats toward white) and behind (hidden by the slash). The slash
 //!   turns on its long axis; at the end of each orbit the angle pushes
 //!   forward, the act. Two orbits per lap, while the whole mark sways.
 //! - [`Mood::Waiting`] (the mark's colour): the pieces at rest; the mark
 //!   sways slowly and the dot breathes toward you.
-//! - [`Mood::Done`]: one full turn with a small overshoot, ember cooling to
+//! - [`Mood::Done`]: one full turn with a small overshoot, blue cooling to
 //!   ink. Plays once.
 //! - [`Mood::Rest`]: a fixed three-quarter pose that shows the thickness.
 //!
@@ -263,9 +263,11 @@ impl Palette {
         Palette {
             mark: t.extra.mark_top,
             ink: t.colors.text_strong,
-            ember: t.extra.live,
+            // Work in progress is blue, as in the sidebar and the Board; a
+            // blow landing brightens it toward white, not toward an orange.
+            ember: t.extra.working,
             waits: t.extra.waits,
-            hot: t.extra.white_hot,
+            hot: mix(t.extra.working, t.extra.mark_white, 0.6),
             white: t.extra.mark_white,
             dark: t.is_dark,
         }
@@ -551,7 +553,7 @@ pub fn mark3d(t: &Theme, mood: Mood, size: f32, id: impl Into<ElementId>) -> Any
         .into_any_element()
 }
 
-/// Work in progress: the orbit, in ember.
+/// Work in progress: the orbit, in blue.
 pub fn working(t: &Theme, size: f32, id: impl Into<ElementId>) -> AnyElement {
     mark3d(t, Mood::Working, size, id)
 }
