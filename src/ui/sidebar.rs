@@ -929,6 +929,7 @@ impl Render for Sidebar {
         let s = self.state.read(cx);
         let q = s.search.to_lowercase();
         let name: SharedString = s.user_name.clone().unwrap_or_else(|| "Welcome".into());
+        let avatar = s.avatar.clone();
         let hover = t.colors.hover;
         let loading = s.loading;
         // Under your name: how many endpoints there are ("3 endpoints").
@@ -1467,30 +1468,22 @@ impl Render for Sidebar {
                             .cursor_pointer()
                             .hover(move |st| st.bg(hover))
                             .when(account_open, |d| d.bg(hover))
-                            // Your initials on a raised disc, as the mock's `.av`:
-                            // 26px, a line2 ring inside it, 600 10.5 in t2.
-                            .child({
-                                let initials: String = name
-                                    .chars()
-                                    .filter(|c| c.is_alphanumeric())
-                                    .take(2)
-                                    .flat_map(char::to_uppercase)
-                                    .collect();
+                            // Your picture, as you chose it on first run (or the
+                            // one given you), on a disc with a hairline ring.
+                            .child(
                                 div()
                                     .flex_none()
                                     .size(px(26.))
                                     .rounded_full()
+                                    .overflow_hidden()
                                     .bg(t.extra.selected)
                                     .border_1()
                                     .border_color(t.extra.key_line)
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .text_size(t.size.key_text)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(t.colors.text_body)
-                                    .child(initials)
-                            })
+                                    .child(super::avatar_image(&avatar, 24., window)),
+                            )
                             .child(
                                 div()
                                     .flex_1()
