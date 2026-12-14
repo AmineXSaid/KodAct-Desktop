@@ -263,6 +263,7 @@ fn render() -> String {
         ("lens_open_narrow", z.lens_open_narrow, "the open view pill when the panel is tight"),
         ("lens_closed", z.lens_closed, "a closed view tab in the Lens"),
         ("lens_h", z.lens_h, "the Lens tab row's height"),
+        ("tree_row", z.tree_row, "a file explorer tree row's height"),
     ] {
         let _ = writeln!(w, "- `{name}`: {}px, {role}", px(v));
     }

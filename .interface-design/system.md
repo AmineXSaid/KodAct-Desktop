@@ -83,6 +83,7 @@ Lucide, 2px stroke as drawn. Sizes: 12 / 14 / 16 / 20 only.
 - `lens_open_narrow`: 104px, the open view pill when the panel is tight
 - `lens_closed`: 30px, a closed view tab in the Lens
 - `lens_h`: 28px, the Lens tab row's height
+- `tree_row`: 22px, a file explorer tree row's height
 
 ### Surfaces
 The cream stack: the title bar and the sidebar share the canvas, the session steps up from it, cards step up again (`palette_check.rs`).
