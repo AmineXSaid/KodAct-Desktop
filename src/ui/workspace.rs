@@ -71,6 +71,7 @@ pub struct Workspace {
     attachment_editor: Entity<super::attachment_editor::AttachmentEditor>,
     /// SSH's password and passphrase prompts.
     askpass: Entity<super::askpass::AskpassDialog>,
+    commit_sheet: Entity<super::commit_sheet::CommitSheet>,
     /// Comments on the file in the side panel (`doc_comments.rs`).
     doc_comments: Entity<super::doc_comments::DocComments>,
     /// Find in the file in the side panel (`doc_find.rs`).
@@ -151,6 +152,8 @@ impl Workspace {
         let attachment_editor =
             cx.new(|cx| super::attachment_editor::AttachmentEditor::new(state.clone(), window, cx));
         let askpass = cx.new(|cx| super::askpass::AskpassDialog::new(state.clone(), window, cx));
+        let commit_sheet =
+            cx.new(|cx| super::commit_sheet::CommitSheet::new(state.clone(), window, cx));
         let doc_comments =
             cx.new(|cx| super::doc_comments::DocComments::new(state.clone(), window, cx));
         let doc_find = cx.new(|cx| super::doc_find::DocFind::new(state.clone(), window, cx));
@@ -198,6 +201,7 @@ impl Workspace {
             announcer,
             attachment_editor,
             askpass,
+            commit_sheet,
             doc_comments,
             doc_find,
             page_field,
@@ -2757,6 +2761,26 @@ impl Render for Workspace {
                     this.state.update(cx, |s, cx| s.ask_remove_worktree(id, cx));
                 }
             }))
+            .on_action(cx.listener(|this, _: &CommitWorktree, _, cx| {
+                if let Some(id) = this.current_chat(cx) {
+                    this.state.update(cx, |s, cx| s.ask_commit_worktree(id, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &PushWorktree, _, cx| {
+                if let Some(id) = this.current_chat(cx) {
+                    this.state.update(cx, |s, cx| s.push_worktree(id, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &OpenWorktreePr, _, cx| {
+                if let Some(id) = this.current_chat(cx) {
+                    this.state.update(cx, |s, cx| s.open_worktree_pr(id, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &MergeWorktree, _, cx| {
+                if let Some(id) = this.current_chat(cx) {
+                    this.state.update(cx, |s, cx| s.ask_merge_worktree(id, cx));
+                }
+            }))
             .on_action(cx.listener(|this, _: &OpenChatFolder, _, cx| {
                 if let Some(id) = this.current_chat(cx) {
                     this.state.update(cx, |s, cx| s.open_chat_folder(id, cx));
@@ -2958,6 +2982,7 @@ impl Render for Workspace {
             .child(self.confirm.clone())
             .child(self.attachment_editor.clone())
             .child(self.askpass.clone())
+            .child(self.commit_sheet.clone())
             .children(self.toast(toast_f, cx))
             // The opening over everything; a key or a click skips it.
             .when_some(self.intro, |d, since| {

@@ -14,6 +14,7 @@ pub mod ask_card;
 pub mod ask_panel;
 pub mod board;
 pub mod askpass;
+pub mod commit_sheet;
 pub mod attachment_editor;
 pub mod attachments;
 pub mod autocomplete;
@@ -279,6 +280,10 @@ gpui::actions!(
         OpenChatFolder,
         ToggleChatWorktree,
         RemoveChatWorktree,
+        CommitWorktree,
+        PushWorktree,
+        OpenWorktreePr,
+        MergeWorktree,
         RegenerateReply,
         ContinueReply,
         ZoomIn,
