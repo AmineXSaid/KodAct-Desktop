@@ -1445,7 +1445,7 @@ impl Render for Composer {
                     // ember: "working" shows on the working line and
                     // the sidebar row only (SPEC §1).
                     .border_color(if focused {
-                        t.extra.border_strong
+                        t.extra.composer_edge_focus
                     } else {
                         t.extra.composer_edge
                     });

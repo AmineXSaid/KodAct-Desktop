@@ -275,7 +275,7 @@ impl Sidebar {
 /// How a chat row is drawn, by the part of the list it sits in.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RowKind {
-    /// Pinned: its state or the pin, its title, a second line.
+    /// Pinned: one quiet line, the pin, its title and how long ago.
     Pinned,
     /// Active: a card, its state and what it does now, with its project.
     Card,
@@ -297,11 +297,9 @@ impl Sidebar {
         count: Option<usize>,
         folded: bool,
         filter: Option<gpui::AnyElement>,
-        first: bool,
         narrowed: bool,
         cx: &Context<Self>,
     ) -> gpui::AnyElement {
-        let hover = t.colors.hover;
         let said = match count {
             Some(n) => format!("{label}, {n}"),
             None => label.to_string(),
@@ -315,53 +313,47 @@ impl Sidebar {
             .group("group-head")
             .flex()
             .items_center()
-            .gap(t.space.sm)
-            .h(t.size.row)
-            .mt(if first { t.space.xs } else { t.space.md })
+            .gap(t.space.tight)
+            // As the mock: air over it, the label close over its rows.
+            .pt(t.size.side_head_above)
+            .pb(t.space.xs)
             .px(t.space.sm)
-            .rounded(t.radius.button)
+            .line_height(gpui::relative(t.size.side_leading))
             .cursor_pointer()
-            .hover(move |st| st.bg(hover))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if !this.folded.remove(key) {
                     this.folded.insert(key.into());
                 }
                 cx.notify();
             }))
-            .child(super::button::disclosure(!folded, t.size.chevron, t.colors.text_subtle))
+            .child(super::button::disclosure(!folded, t.size.side_chevron, t.extra.side_mark))
             .child(
                 div()
-                    .flex_1()
                     .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(t.space.xs)
-                    .child(
-                        div()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_size(t.text.body_sm)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(t.colors.text)
-                            .child(label),
-                    )
-                    .children(count.map(|n| {
-                        div()
-                            .flex_none()
-                            .font_family(t.font_mono.clone())
-                            .text_size(t.size.key_text)
-                            .text_color(t.colors.text_subtle)
-                            .child(format!("{n}"))
-                    })),
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(t.text.caption)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(t.extra.side_soft)
+                    .group_hover("group-head", |st| st.text_color(t.colors.text))
+                    .child(label),
             )
+            .child(div().flex_1())
             .children(filter.map(|f| {
                 div()
                     .id("group-filter")
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .when(!narrowed, |d| d.invisible().group_hover("group-head", |st| st.visible()))
                     .child(f)
+            }))
+            // How many, at the head's end.
+            .children(count.map(|n| {
+                div()
+                    .flex_none()
+                    .text_size(t.size.text_tiny)
+                    .text_color(t.extra.side_meta)
+                    .child(format!("{n}"))
             }))
             .into_any_element()
     }
@@ -384,8 +376,7 @@ impl Sidebar {
         let working = rows.iter().filter(|c| s.status(c) == ChatStatus::Working).count();
         let active_project = s.screen == Screen::Project(pid);
         let remote = crate::remote::Remote::parse(&p.path);
-        // Where it lives and its branch, in its tooltip: the row keeps its
-        // width for the name.
+        // Where it lives, and its branch, in its tooltip.
         let place = match &remote {
             Some(r) => format!("{} · {}", r.target.label(), r.path),
             None => super::paths::home_short(&p.path),
@@ -416,11 +407,11 @@ impl Sidebar {
             .group("project-row")
             .flex()
             .items_center()
-            .gap(t.space.sm)
+            .gap(t.space.tight)
             .h(t.size.row)
             .pl(t.space.xs)
             .pr(t.space.sm)
-            .rounded(t.radius.button)
+            .rounded(t.size.radius_row)
             .cursor_pointer()
             .when(active_project, |d| crate::theme::selected(t, d))
             .when(!active_project, |d| d.hover(move |st| st.bg(hover)))
@@ -434,14 +425,14 @@ impl Sidebar {
                     .role(gpui::accesskit::Role::Button)
                     .aria_label(if open { "Fold its chats" } else { "Show its chats" })
                     .aria_expanded(open)
-                    .size(t.size.icon)
+                    .size(t.size.side_chevron)
                     .flex_none()
                     .flex()
                     .items_center()
                     .justify_center()
                     .rounded(t.radius.small)
                     .hover(move |st| st.bg(hover))
-                    .child(super::button::disclosure(open, t.size.chevron, t.colors.text_subtle))
+                    .child(super::button::disclosure(open, t.size.side_chevron, t.extra.side_mark))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         if !this.folded.remove(&key) {
@@ -452,19 +443,21 @@ impl Sidebar {
             )
             .child(project_folder(t.project_hue(pid), open, t.size.icon))
             .child(
+                // Its name at its own width, taking any room left; the
+                // branch after it gives way first.
                 div()
-                    .flex_1()
+                    .flex_auto()
                     .min_w_0()
                     .flex()
                     .items_center()
-                    .gap(t.space.xs)
+                    .gap(t.space.tight)
                     .child(
                         div()
                             .min_w_0()
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .text_size(t.text.body)
+                            .text_size(t.size.text_ui_plus)
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(if active_project { t.colors.text_strong } else { t.colors.text })
                             .child(p.name.clone()),
@@ -473,33 +466,43 @@ impl Sidebar {
                         div()
                             .flex_none()
                             .text_size(t.text.caption)
-                            .text_color(t.colors.text_subtle)
+                            .text_color(t.extra.side_meta)
                             .child(kind)
                     })),
             )
-            // Folded, its live state, where its rows don't show it: the hand
-            // when something in it waits on you, the arc and how many while
-            // work runs.
-            .when(!open && waiting > 0, |d| {
-                d.child(icon("icons/hand.svg", t.size.icon_xs, t.extra.waits))
+            // Its live state, open or folded: a soft pulsing dot when
+            // something in it waits on you, the arc while work runs.
+            .when(waiting > 0, |d| d.child(your_turn_dot(("project-waits", pid), t)))
+            .when(working > 0, |d| {
+                d.child(super::spinner::working(
+                    11.,
+                    t.extra.working,
+                    SharedString::from(format!("project-arc-{pid}")),
+                ))
             })
-            .when(!open && working > 0, |d| {
+            // Its branch, quiet at the row's end.
+            .when(!p.branch.is_empty(), |d| {
+                // Its branch gives way first: a long one ends in an
+                // ellipsis before the project's name does.
                 d.child(
                     div()
+                        // Shrinks many times faster than the name.
+                        .flex_shrink(8.)
+                        .min_w_0()
+                        .max_w(t.size.side_branch)
                         .flex()
                         .items_center()
-                        .gap(px(4.))
-                        .child(super::spinner::working(
-                            12.,
-                            t.extra.warning,
-                            SharedString::from(format!("project-arc-{pid}")),
-                        ))
+                        .gap(px(3.))
+                        .text_size(t.size.text_tiny)
+                        .text_color(t.extra.side_meta)
+                        .child(icon("icons/git-branch.svg", t.size.text_tiny, t.extra.side_mark))
                         .child(
                             div()
-                                .font_family(t.font_mono.clone())
-                                .text_size(t.size.text_tiny)
-                                .text_color(t.colors.text_muted)
-                                .child(format!("{working}")),
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .child(p.branch.clone()),
                         ),
                 )
             })
@@ -540,22 +543,18 @@ impl Sidebar {
         let state = self.state.clone();
         let state_pin = self.state.clone();
         let status = s.status(c);
-        let remote = s.chat_remote(id).map(|r| r.target.icon());
-        let branch: Option<SharedString> = c.worktree.as_ref().map(|w| w.branch.clone().into());
         let unread = status == ChatStatus::Unread;
         let editing = s.renaming == Some(id);
         let menu_open = s.chat_menu == Some(id);
         let card = kind == RowKind::Card;
-        let quiet = matches!(kind, RowKind::Recent | RowKind::Nested);
-        // The project it works in: a quiet folder on a pinned row, a grey
-        // tag on a card. Recents and a project's own rows need neither.
-        let project = s.project(c.project).filter(|p| !p.scratch);
-        let folder: Option<SharedString> = project
-            .filter(|_| kind == RowKind::Pinned)
-            .map(|p| p.name.clone());
-        let tag = project.filter(|_| card).map(|p| (p.id, p.name.clone()));
+        let nested = kind == RowKind::Nested;
+        // On a card, its project at the end: a grey folder, its name, and
+        // where it runs when that's another machine.
+        let tag = s
+            .project(c.project)
+            .filter(|p| card && !p.scratch)
+            .map(|p| (p.name.clone(), crate::remote::Remote::parse(&p.path).map(|r| r.target.kind())));
         let (state_menu, state_right) = (self.state.clone(), self.state.clone());
-        let sub = if quiet { None } else { second_line(s, c, status, t) };
         let said = format!(
             "{}{}{}",
             c.title,
@@ -568,29 +567,51 @@ impl Sidebar {
             },
             if pinned { ", pinned" } else { "" }
         );
-        // Its lead: on a quiet row the chat icon, or its state while live;
-        // a pinned chat at rest, the pin.
-        let lead = if quiet && matches!(status, ChatStatus::Idle) {
-            div()
-                .w(t.size.icon_sm)
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icon("icons/chat.svg", t.size.icon_sm, t.colors.text_subtle))
-                .into_any_element()
-        } else if pinned && status == ChatStatus::Idle {
-            div()
-                .w(t.size.icon_sm)
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icon("icons/pin.svg", t.size.icon_xs, t.colors.text_subtle))
-                .into_any_element()
-        } else {
-            status_mark(status, id, t)
+        // How long ago it last moved ("now", "2m", "9h", "3d"), quiet at the
+        // row's end; hover shows the actions there. Waiting on you, on a
+        // line row, "Your turn" in its place.
+        let when = div()
+            .flex_none()
+            .group_hover("row", |st| st.invisible())
+            .when(menu_open, |d| d.invisible())
+            .text_size(t.size.text_tiny)
+            .map(|d| match (status, crate::state::waiting_for(c)) {
+                (ChatStatus::NeedsYou, _) if !card => d
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(t.extra.waits)
+                    .child("Your turn"),
+                (ChatStatus::Working, _) if !card => d,
+                (_, Some(asks)) if !card => d
+                    .text_color(t.extra.waits)
+                    .child(if asks { "asks" } else { "you" }),
+                _ => d.text_color(t.extra.side_meta).child(ago(minutes_since(c.updated))),
+            });
+        // A line row's lead: the chat icon (in the waiting colour while it
+        // waits on you), the pin on a pinned chat at rest, the arc while it
+        // works.
+        let lead = {
+            let mark = t.size.side_mark;
+            let inner = match status {
+                ChatStatus::Working => super::spinner::working(11., t.extra.working, ("chat-working", id)),
+                ChatStatus::Error => icon("icons/triangle-alert.svg", t.size.icon_xs, t.extra.danger).into_any_element(),
+                ChatStatus::NeedsYou => icon("icons/chat.svg", mark, t.extra.waits).into_any_element(),
+                _ if pinned => icon("icons/pin.svg", mark, t.extra.side_mark).into_any_element(),
+                _ => icon("icons/chat.svg", mark, t.extra.side_mark).into_any_element(),
+            };
+            div().w(mark).flex_none().flex().items_center().justify_center().child(inner)
         };
+        let title = div()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .when(unread, |d| d.font_weight(FontWeight::SEMIBOLD).text_color(t.colors.text_strong))
+            // At rest for a week: a step back.
+            .when(
+                !selected && status == ChatStatus::Idle && steps_back(minutes_since(c.updated)),
+                |d| d.text_color(t.colors.text_muted),
+            )
+            .child(c.title.clone());
         let row = div()
             .id(("chat", id))
             .map(|d| super::button::reachable(d, t))
@@ -598,35 +619,58 @@ impl Sidebar {
             .aria_label(SharedString::from(said))
             .aria_selected(selected)
             .group("row")
-            .flex()
-            .items_center()
-            .gap(t.space.sm)
+            .relative()
+            .cursor_pointer()
             .map(|d| {
                 if card {
-                    d.min_h(t.size.chat_row).py(t.space.sm).mb(t.space.xs)
-                } else if sub.is_some() {
-                    d.min_h(t.size.chat_row).py(t.space.xs)
-                } else if quiet {
-                    d.h(t.size.row)
+                    // A card (the mock's): its title and time, then what it
+                    // does now and its project, on the raised ground; while
+                    // it works, the selected ground and no edge; waiting on
+                    // you, a stripe down its leading edge.
+                    let live = status == ChatStatus::Working;
+                    d.flex()
+                        .flex_col()
+                        // 6 between cards: the row's wrapper is a block,
+                        // so a card's top and bottom margins meet as one.
+                        .mt(px(2.))
+                        .mb(t.space.tight)
+                        .pt(px(9.))
+                        .px(t.space.snug)
+                        .pb(t.space.sm)
+                        .rounded(t.size.radius_well)
+                        .line_height(gpui::relative(t.size.side_leading))
+                        .border_1()
+                        .when(!selected, |d| {
+                            d.bg(if live { t.extra.selected } else { t.colors.surface })
+                                .border_color(if live { gpui::transparent_black() } else { t.colors.border })
+                        })
+                        .when(status == ChatStatus::NeedsYou, |d| {
+                            d.shadow(vec![gpui::BoxShadow {
+                                color: t.extra.waits,
+                                offset: gpui::point(px(2.), px(0.)),
+                                blur_radius: px(0.),
+                                spread_radius: px(0.),
+                                inset: true,
+                            }])
+                        })
                 } else {
-                    d.h(t.size.chat_row)
+                    // A line: its lead, its title, its time.
+                    d.flex()
+                        .items_center()
+                        .gap(t.space.sm)
+                        .h(if nested { t.size.side_nested_row } else { t.size.row })
+                        .pl(if nested { t.space.md } else { t.space.sm })
+                        .pr(t.space.sm)
+                        .rounded(t.size.radius_row)
+                        .text_size(if nested { t.text.body_sm } else { t.size.text_ui_plus })
                 }
             })
-            .px(t.space.md)
-            .text_size(if quiet { t.text.body_sm } else { t.text.body })
-            .rounded(t.radius.card)
-            .cursor_pointer()
-            .text_color(if selected { t.colors.text_strong } else { t.colors.text_body })
-            .relative()
-            // A card: the raised ground and an edge you can see; waiting on
-            // you, its leading edge in the waiting colour.
-            .when(card && !selected, |d| {
-                d.bg(t.colors.surface)
-                    .border_1()
-                    .border_color(t.colors.border)
-                    .when(status == ChatStatus::NeedsYou, |d| {
-                        d.border_l_2().border_color(t.extra.waits)
-                    })
+            .text_color(if selected {
+                t.colors.text_strong
+            } else if nested {
+                t.extra.side_soft
+            } else {
+                t.colors.text_body
             })
             // Open: the selected ground and an edge you can see.
             .when(selected, |d| {
@@ -665,208 +709,112 @@ impl Sidebar {
                             })
                             .child(Input::new(&self.rename).appearance(false).text_size(t.text.body_sm)),
                     )
-                } else {
-                    d.child(lead)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .gap(if card { px(2.) } else { px(0.) })
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .overflow_hidden()
-                                        .whitespace_nowrap()
-                                        .text_ellipsis()
-                                        .when(card, |d| d.font_weight(FontWeight::MEDIUM))
-                                        .when(unread, |d| {
-                                            d.font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(t.colors.text_strong)
-                                        })
-                                        // At rest for a week: a step back.
-                                        .when(
-                                            !selected
-                                                && status == ChatStatus::Idle
-                                                && steps_back(minutes_since(c.updated)),
-                                            |d| d.text_color(t.colors.text_muted),
-                                        )
-                                        .child(c.title.clone()),
-                                )
-                                // What it does now, what it waits on, or what
-                                // it left behind; on a card, its project at
-                                // the end, a grey tag.
-                                .when(sub.is_some() || tag.is_some(), |d| {
-                                    d.child(
+                } else if card {
+                    d.child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap(t.space.sm)
+                            .child(
+                                title
+                                    .flex_1()
+                                    .text_size(t.size.text_ui_plus)
+                                    .font_weight(FontWeight::MEDIUM),
+                            )
+                            .child(when),
+                    )
+                    .child(
+                        div()
+                            .mt(px(5.))
+                            .flex()
+                            .items_center()
+                            .gap(t.space.tight)
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .flex_auto()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .children(card_state(s, c, status, t)),
+                            )
+                            .children(tag.map(|(name, machine)| {
+                                div()
+                                    .flex_shrink(1.)
+                                    .min_w(t.size.icon_xs)
+                                    .overflow_hidden()
+                                    .flex()
+                                    .items_center()
+                                    .gap(t.space.xs)
+                                    .text_size(t.size.text_tiny)
+                                    .text_color(t.extra.side_meta)
+                                    .child(icon("icons/project-folder.svg", t.size.text_tiny, t.extra.side_mark))
+                                    .child(
                                         div()
-                                            .flex()
-                                            .items_center()
-                                            .gap(t.space.sm)
                                             .min_w_0()
-                                            .child(div().flex_1().min_w_0().children(sub))
-                                            .children(tag.map(|(pid, name)| {
-                                                div()
-                                                    .flex_none()
-                                                    .max_w(px(96.))
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(px(3.))
-                                                    .text_size(t.text.caption)
-                                                    .text_color(t.colors.text_subtle)
-                                                    .group_hover("row", |st| st.invisible())
-                                                    .child(project_folder(
-                                                        t.project_hue(pid),
-                                                        false,
-                                                        t.size.icon_xs,
-                                                    ))
-                                                    .child(
-                                                        div()
-                                                            .min_w_0()
-                                                            .overflow_hidden()
-                                                            .whitespace_nowrap()
-                                                            .text_ellipsis()
-                                                            .child(name),
-                                                    )
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_ellipsis()
+                                            .child(name)
+                                            .children(machine.map(|m| {
+                                                div().ml(t.space.xs).opacity(0.8).child(m)
                                             })),
                                     )
+                            })),
+                    )
+                } else {
+                    d.child(lead).child(title.flex_1()).child(when)
+                }
+            })
+            .when(!editing, |d| {
+                d.child(
+                    // On hover: pin, and the chat's menu.
+                    div()
+                        .flex()
+                        .flex_none()
+                        .gap(px(2.))
+                        .absolute()
+                        .right(t.space.xs)
+                        .when(card, |d| d.top(t.space.xs))
+                        .invisible()
+                        .group_hover("row", |st| st.visible())
+                        .when(menu_open, |d| d.visible())
+                        .child(
+                            div()
+                                .id(("pin", id))
+                                .map(|d| super::button::reachable(d, t))
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label(if pinned { "Unpin" } else { "Pin" })
+                                .p(px(3.))
+                                .rounded(t.radius.small)
+                                .hover(move |st| st.bg(hover))
+                                .child(icon(
+                                    "icons/pin.svg",
+                                    t.size.icon_sm,
+                                    if pinned { t.colors.primary } else { t.colors.text_subtle },
+                                ))
+                                .on_click(move |_, _, cx| {
+                                    cx.stop_propagation();
+                                    state_pin.update(cx, |s, cx| s.toggle_pin(id, cx));
                                 }),
                         )
-                        // At rest, a pinned chat that works in a project shows
-                        // a quiet folder (its project in the tooltip).
-                        .when_some(
-                            folder.filter(|_| {
-                                remote.is_none() && branch.is_none() && status == ChatStatus::Idle
-                            }),
-                            |d, name| {
-                                d.child(
-                                    div()
-                                        .id(("chat-folder", id))
-                                        .flex_none()
-                                        .group_hover("row", |st| st.invisible())
-                                        .when(menu_open, |d| d.invisible())
-                                        .tooltip(move |w, cx| {
-                                            gpui::component::tooltip::Tooltip::new(format!(
-                                                "In project {name}"
-                                            ))
-                                            .build(w, cx)
-                                        })
-                                        .child(project_folder(
-                                            t.project_hue(c.project),
-                                            false,
-                                            t.size.icon_xs,
-                                        )),
-                                )
-                            },
-                        )
-                        // A chat in a worktree of its own shows a branch,
-                        // named in the tooltip.
-                        .when_some(
-                            branch.filter(|_| remote.is_none() && status == ChatStatus::Idle),
-                            |d, branch| {
-                                d.child(
-                                    div()
-                                        .id(("chat-worktree", id))
-                                        .flex_none()
-                                        .group_hover("row", |st| st.invisible())
-                                        .when(menu_open, |d| d.invisible())
-                                        .tooltip(move |w, cx| {
-                                            gpui::component::tooltip::Tooltip::new(format!(
-                                                "In its own worktree, on {branch}"
-                                            ))
-                                            .build(w, cx)
-                                        })
-                                        .child(icon(
-                                            "icons/git-branch.svg",
-                                            t.size.icon_xs,
-                                            t.colors.text_subtle,
-                                        )),
-                                )
-                            },
-                        )
-                        // How long ago it last moved ("now", "2m", "9h",
-                        // "3d"), quiet at the row's end; hover shows the
-                        // actions there. Waiting, who it waits on.
-                        .when(!matches!(status, ChatStatus::Working | ChatStatus::NeedsYou), |d| {
-                            d.child(
-                                div()
-                                    .flex_none()
-                                    .when(card, |d| d.self_start())
-                                    .group_hover("row", |st| st.invisible())
-                                    .when(menu_open, |d| d.invisible())
-                                    .font_family(t.font_mono.clone())
-                                    .text_size(t.size.key_text)
-                                    .map(|d| match crate::state::waiting_for(c) {
-                                        Some(asks) => d
-                                            .text_color(t.extra.waits)
-                                            .child(if asks { "asks" } else { "you" }),
-                                        None => d
-                                            .text_color(t.colors.text_subtle)
-                                            .child(ago(minutes_since(c.updated))),
-                                    }),
-                            )
-                        })
-                        // At rest, a chat on another machine shows where,
-                        // as Claude Code marks a cloud session.
-                        .when_some(remote.filter(|_| status == ChatStatus::Idle), |d, glyph| {
-                            d.child(
-                                div()
-                                    .flex_none()
-                                    .group_hover("row", |st| st.invisible())
-                                    .when(menu_open, |d| d.invisible())
-                                    .child(icon(glyph, t.size.icon_sm, t.colors.text_subtle)),
-                            )
-                        })
                         .child(
-                            // On hover: pin, and the chat's menu.
                             div()
-                                .flex()
-                                .flex_none()
-                                .gap(px(2.))
-                                .absolute()
-                                .right(t.space.xs)
-                                .when(card, |d| d.top(t.space.xs))
-                                .invisible()
-                                .group_hover("row", |st| st.visible())
-                                .when(menu_open, |d| d.visible())
-                                .child(
-                                    div()
-                                        .id(("pin", id))
-                                        .map(|d| super::button::reachable(d, t))
-                                        .role(gpui::accesskit::Role::Button)
-                                        .aria_label(if pinned { "Unpin" } else { "Pin" })
-                                        .p(px(3.))
-                                        .rounded(t.radius.small)
-                                        .hover(move |st| st.bg(hover))
-                                        .child(icon(
-                                            "icons/pin.svg",
-                                            t.size.icon_sm,
-                                            if pinned { t.colors.primary } else { t.colors.text_subtle },
-                                        ))
-                                        .on_click(move |_, _, cx| {
-                                            cx.stop_propagation();
-                                            state_pin.update(cx, |s, cx| s.toggle_pin(id, cx));
-                                        }),
-                                )
-                                .child(
-                                    div()
-                                        .id(("chat-more", id))
-                                        .map(|d| super::button::reachable(d, t))
-                                        .role(gpui::accesskit::Role::Button)
-                                        .aria_label("More for this chat")
-                                        .p(px(3.))
-                                        .rounded(t.radius.small)
-                                        .hover(move |st| st.bg(hover))
-                                        .when(menu_open, |d| d.bg(hover))
-                                        .child(icon("icons/ellipsis.svg", t.size.icon_sm, t.colors.text_muted))
-                                        .on_click(move |ev, _, cx| {
-                                            cx.stop_propagation();
-                                            let at = ev.position();
-                                            state_menu.update(cx, |s, cx| s.chat_menu_from(id, at, cx));
-                                        }),
-                                ),
-                        )
-                }
+                                .id(("chat-more", id))
+                                .map(|d| super::button::reachable(d, t))
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label("More for this chat")
+                                .p(px(3.))
+                                .rounded(t.radius.small)
+                                .hover(move |st| st.bg(hover))
+                                .when(menu_open, |d| d.bg(hover))
+                                .child(icon("icons/ellipsis.svg", t.size.icon_sm, t.colors.text_muted))
+                                .on_click(move |ev, _, cx| {
+                                    cx.stop_propagation();
+                                    let at = ev.position();
+                                    state_menu.update(cx, |s, cx| s.chat_menu_from(id, at, cx));
+                                }),
+                        ),
+                )
             })
             .on_mouse_down(gpui::MouseButton::Right, move |ev, _, cx| {
                 cx.stop_propagation();
@@ -886,6 +834,162 @@ impl Sidebar {
             out.extend(agent_rows(s, c, status, t));
         }
         out
+    }
+}
+
+/// How many endpoints answer, at any count: a dot in the status bar's
+/// health colours (all answer, some don't, none do) and the count in words,
+/// "7 live" or "5 of 7 live".
+fn live_count(t: &crate::theme::Theme, live: usize, total: usize) -> gpui::Div {
+    let dot = if total == 0 {
+        t.colors.text_subtle
+    } else if live == total {
+        t.extra.success
+    } else if live == 0 {
+        t.extra.danger
+    } else {
+        t.extra.warning
+    };
+    let words = match (live, total) {
+        (_, 0) => "no endpoints".to_string(),
+        (0, _) => "none live".to_string(),
+        (l, n) if l == n => format!("{l} live"),
+        (l, n) => format!("{l} of {n} live"),
+    };
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(t.space.tight)
+        .child(div().size(px(6.)).rounded_full().bg(dot))
+        .child(
+            div()
+                .text_size(t.size.text_tiny)
+                .text_color(t.extra.side_meta)
+                .child(words),
+        )
+}
+
+/// Waiting on you: a small dot in the waiting colour with a soft ring,
+/// breathing slowly unless motion is reduced.
+fn your_turn_dot(id: impl Into<gpui::ElementId>, t: &crate::theme::Theme) -> gpui::AnyElement {
+    // The ring is its own round wash, set around the dot without taking
+    // room, so the words beside it sit where they would without it.
+    let dot = div()
+        .flex_none()
+        .relative()
+        .size(px(6.))
+        .child(
+            div()
+                .absolute()
+                .top(px(-3.))
+                .left(px(-3.))
+                .size(px(12.))
+                .rounded_full()
+                .bg(t.extra.waits_tint),
+        )
+        .child(div().absolute().size(px(6.)).rounded_full().bg(t.extra.waits));
+    if super::motion::reduced_motion() {
+        return dot.into_any_element();
+    }
+    dot.with_animation(
+        id,
+        Animation::new(Duration::from_millis(1600)).repeat(),
+        |d, k| {
+            // Down and back up across the period.
+            let f = 1. - (k * 2. - 1.).abs();
+            d.opacity(1. - 0.65 * f)
+        },
+    )
+    .into_any_element()
+}
+
+/// A card's second line: what the chat does now. Waiting on you: the dot
+/// and "Your turn". Working: the arc and the step, shimmering. A reply you
+/// haven't read: a check, "Review" and the lines it changed. An error: its
+/// first line.
+fn card_state(
+    s: &crate::state::AppState,
+    c: &crate::state::Chat,
+    status: ChatStatus,
+    t: &crate::theme::Theme,
+) -> Option<gpui::AnyElement> {
+    use crate::state::{Block, Message};
+    let row = || div().flex().items_center().gap(t.space.tight).min_w_0().text_size(t.text.caption);
+    match status {
+        ChatStatus::NeedsYou => Some(
+            row()
+                .child(your_turn_dot(("card-waits", c.id), t))
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(t.extra.waits)
+                        .child("Your turn"),
+                )
+                .into_any_element(),
+        ),
+        ChatStatus::Working => {
+            let words = super::chat_view::step_of(c, s.mode)
+                .map(|(_, w)| w)
+                .unwrap_or_else(|| "Working".into());
+            Some(
+                row()
+                    .child(super::spinner::working(12., t.extra.working, ("card-arc", c.id)))
+                    .child(super::message::shimmer_sized(
+                        ("card-step", c.id),
+                        words,
+                        false,
+                        false,
+                        Some(t.text.caption),
+                        t,
+                    ))
+                    .into_any_element(),
+            )
+        }
+        ChatStatus::Unread => {
+            let blocks: &[Block] = c
+                .messages
+                .iter()
+                .rev()
+                .find_map(|m| match m {
+                    Message::Assistant { blocks } => Some(blocks.as_slice()),
+                    _ => None,
+                })
+                .unwrap_or(&[]);
+            let files = super::changed_files::changed(blocks);
+            let (adds, dels) = files.iter().fold((0, 0), |(a, d), f| (a + f.adds, d + f.dels));
+            Some(
+                row()
+                    .child(icon("icons/check.svg", px(12.), t.extra.ready))
+                    .child(div().text_color(t.extra.side_soft).child("Review"))
+                    .when(!files.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .text_size(t.size.text_meta)
+                                .text_color(t.extra.side_meta)
+                                .child(format!("+{adds} \u{2212}{dels}")),
+                        )
+                    })
+                    .into_any_element(),
+            )
+        }
+        ChatStatus::Error => match c.messages.last() {
+            Some(Message::Notice { text, .. }) => Some(
+                row()
+                    .text_color(t.extra.danger)
+                    .child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(text.lines().next().unwrap_or_default().to_string()),
+                    )
+                    .into_any_element(),
+            ),
+            _ => None,
+        },
+        ChatStatus::Idle => None,
     }
 }
 
@@ -938,13 +1042,22 @@ impl Render for Sidebar {
         let avatar = s.avatar.clone();
         let hover = t.colors.hover;
         let loading = s.loading;
-        // Under your name: how many endpoints there are ("3 endpoints").
-        // Whether the one in use is local or remote is the status bar's to
-        // say, beside its round trip: one place for each fact.
-        let runs_on: SharedString = {
-            let n = s.endpoints.as_ref().map_or(0, |e| e.profiles.len());
-            format!("{n} endpoint{}", if n == 1 { "" } else { "s" }).into()
-        };
+        // At the foot, beside your name: how many endpoints answer, as a
+        // health dot and "N live". Which one is in use is the status
+        // bar's to say: one place for each fact.
+        let (live, total) = s.endpoints.as_ref().map_or((0, 0), |e| {
+            let live = e
+                .profiles
+                .iter()
+                .filter(|p| {
+                    matches!(
+                        crate::health::pair_check(&p.model, s.health.get(&p.name)).0,
+                        crate::health::Check::Answered { .. }
+                    )
+                })
+                .count();
+            (live, e.profiles.len())
+        });
 
         let mut list = div()
             .id("chat-list")
@@ -996,7 +1109,6 @@ impl Render for Sidebar {
                 None,
                 folded,
                 if first { filter.take() } else { None },
-                first,
                 narrowed,
                 cx,
             ));
@@ -1015,10 +1127,10 @@ impl Render for Sidebar {
                             .items_center()
                             .gap(t.space.sm)
                             .h(t.size.row)
-                            .px(t.space.md)
-                            .rounded(t.radius.button)
+                            .px(t.space.sm)
+                            .rounded(t.size.radius_row)
                             .cursor_pointer()
-                            .text_size(t.text.body)
+                            .text_size(t.size.text_ui_plus)
                             .text_color(if active {
                                 t.colors.text_strong
                             } else {
@@ -1028,11 +1140,11 @@ impl Render for Sidebar {
                             .when(!active, |d| d.hover(move |st| st.bg(hover)))
                             .child(
                                 div()
-                                    .w(t.size.icon_sm)
+                                    .w(t.size.side_mark)
                                     .flex_none()
                                     .flex()
                                     .justify_center()
-                                    .child(project_folder(t.project_hue(p.id), false, t.size.icon_sm)),
+                                    .child(project_folder(t.project_hue(p.id), false, t.size.side_mark)),
                             )
                             .child(
                                 div()
@@ -1080,7 +1192,6 @@ impl Render for Sidebar {
                 None,
                 folded,
                 if first { filter.take() } else { None },
-                first,
                 narrowed,
                 cx,
             ));
@@ -1104,13 +1215,36 @@ impl Render for Sidebar {
                             .id(("project-chats", p.id))
                             .flex()
                             .flex_col()
-                            .ml(t.space.lg)
-                            .pl(t.space.xs)
+                            .ml(t.space.md)
                             .border_l_1()
                             .border_color(t.colors.border);
                         for c in rows {
                             nest = nest.children(self.chat_row(s, c, RowKind::Nested, &mut place, row_hover, &t, cx));
                         }
+                        // Last on the hairline: the way to the project's page.
+                        let (state, pid) = (self.state.clone(), p.id);
+                        let page_ink = t.extra.side_meta;
+                        let page_hover = t.colors.text;
+                        nest = nest.child(
+                            div()
+                                .id(("project-page-link", pid))
+                                .map(|d| super::button::reachable(d, &t))
+                                .role(gpui::accesskit::Role::Button)
+                                .aria_label(SharedString::from(format!("Open the page of {}", p.name)))
+                                .pl(t.space.xxl)
+                                .pt(px(2.))
+                                .pb(px(5.))
+                                .mb(t.space.xs)
+                                .cursor_pointer()
+                                .line_height(gpui::relative(t.size.side_leading))
+                                .text_size(t.size.text_meta)
+                                .text_color(page_ink)
+                                .hover(move |st| st.text_color(page_hover))
+                                .child("Open project page")
+                                .on_click(move |_, _, cx| {
+                                    state.update(cx, |s, cx| s.show_project(pid, cx))
+                                }),
+                        );
                         list = list.child(nest);
                     }
                 }
@@ -1137,7 +1271,6 @@ impl Render for Sidebar {
                 Some(active.len()),
                 folded,
                 if first { filter.take() } else { None },
-                first,
                 narrowed,
                 cx,
             ));
@@ -1166,7 +1299,6 @@ impl Render for Sidebar {
                 Some(recents.len()),
                 folded,
                 if first { filter.take() } else { None },
-                first,
                 narrowed,
                 cx,
             ));
@@ -1279,8 +1411,8 @@ impl Render for Sidebar {
                 .group("nav")
                 .flex()
                 .items_center()
-                .gap(t.space.sm)
-                .h(t.size.row)
+                .gap(t.space.snug)
+                .h(t.size.side_nav_row)
                 .px(t.space.sm)
                 .rounded(t.radius.button)
                 .cursor_pointer()
@@ -1294,7 +1426,6 @@ impl Render for Sidebar {
                 .when(!on, |d| d.hover(move |st| st.bg(hover)))
                 .child(
                     div()
-                        .w(t.size.icon_lg)
                         .flex_none()
                         .flex()
                         .justify_center()
@@ -1302,7 +1433,7 @@ impl Render for Sidebar {
                             // Documents' page plays once per hover; Projects'
                             // folder opens while hovered (LOTTIE_PLAYER.md).
                             use super::anim_icon::{anim_icon, hovered, hovers, Play};
-                            let color = if on { t.colors.text_strong } else { t.colors.text_muted };
+                            let color = if on { t.colors.text_strong } else { t.extra.side_soft };
                             let hk = format!("nav-{key}");
                             match path {
                                 "icons/file-text.svg" => anim_icon(
@@ -1332,7 +1463,11 @@ impl Render for Sidebar {
                         .text_ellipsis()
                         .child(label),
                 )
-                // Its key in its tooltip, not on the row.
+                // Search shows its key at the row's end, as New chat; the
+                // others keep theirs in the tooltip.
+                .when_some(keys.clone().filter(|_| key == "search"), |d, k| {
+                    d.child(super::key_hint(&t, k))
+                })
                 .when_some(keys, |d, k| {
                     let tip: SharedString = format!("{label} ({k})").into();
                     d.tooltip(move |w, cx| gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
@@ -1354,10 +1489,8 @@ impl Render for Sidebar {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
                     .px(t.space.sm)
-                    .pt(t.space.xs)
-                    .pb(t.space.sm)
+                    .pt(t.space.snug)
                     // New: the first thing to reach for (Signal): a plain row
                     // led by a small burgundy tile with its plus, its key shown.
                     .child(
@@ -1369,39 +1502,29 @@ impl Render for Sidebar {
                             .aria_label("New chat")
                             .flex()
                             .items_center()
-                            .gap(t.space.sm)
-                            .h(t.size.row + px(2.))
+                            .gap(t.space.snug)
+                            .h(t.size.side_new_row)
                             .px(t.space.sm)
-                            .mb(t.space.xs)
                             .rounded(t.radius.button)
                             .cursor_pointer()
                             .text_size(t.text.body)
-                            .font_weight(FontWeight::MEDIUM)
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(t.colors.text_strong)
                             .hover(move |st| st.bg(hover))
                             .child(
                                 div()
-                                    .w(t.size.icon_lg)
                                     .flex_none()
+                                    .size(t.size.icon_lg)
+                                    .rounded(t.radius.small + px(2.))
+                                    .bg(t.extra.accent_fill)
                                     .flex()
+                                    .items_center()
                                     .justify_center()
-                                    .child(
-                                        div()
-                                            .size(t.size.icon_lg)
-                                            .rounded(t.radius.small + px(2.))
-                                            .bg(t.button_face(t.extra.accent_fill))
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .child(icon(
-                                                "icons/plus.svg",
-                                                t.size.icon_xs,
-                                                t.extra.accent_fg,
-                                            )),
-                                    ),
+                                    .child(icon("icons/plus.svg", t.size.side_mark, t.extra.accent_fg)),
                             )
                             .child(div().flex_1().min_w_0().child("New chat"))
-                            // Its key in its tooltip, not on the row.
+                            // Its key at the row's end, and in its tooltip.
+                            .child(super::key_hint(&t, shortcut("N")))
                             .tooltip(|w, cx| {
                                 gpui::component::tooltip::Tooltip::new(format!("New chat ({})", shortcut("N")))
                                     .build(w, cx)
@@ -1446,15 +1569,18 @@ impl Render for Sidebar {
                 }
             })
             // You, on one line at the foot: your picture and your name
-            // (the model shows under the composer, not here); it opens
-            // your menu. Settings on the right.
+            // (the model shows under the composer, not here); it opens your
+            // menu. Then how many endpoints answer, and Settings.
             .child(
                 div()
                     .flex_none()
+                    .mx(t.space.sm)
                     .flex()
                     .items_center()
-                    .gap(t.space.xs)
-                    .p(t.space.sm)
+                    .gap(t.space.sm)
+                    .pt(t.space.snug)
+                    .px(t.space.tight)
+                    .pb(t.space.sm)
                     .border_t_1()
                     .border_color(t.colors.border)
                     .child(
@@ -1468,23 +1594,19 @@ impl Render for Sidebar {
                             .flex()
                             .items_center()
                             .gap(t.space.sm)
-                            .h(t.size.row + px(2.))
-                            .px(t.space.sm)
-                            .rounded(t.radius.button)
+                            .rounded(t.size.radius_row)
                             .cursor_pointer()
-                            .hover(move |st| st.bg(hover))
-                            .when(account_open, |d| d.bg(hover))
-                            // Your picture, as you chose it on first run (or the
-                            // one given you), on a disc with a hairline ring.
+                            .hover(move |st| st.opacity(0.85))
+                            .when(account_open, |d| d.opacity(0.85))
+                            // Your picture, as you chose it on first run (or
+                            // the one given you), on a small disc.
                             .child(
                                 div()
                                     .flex_none()
-                                    .size(px(26.))
+                                    .size(px(24.))
                                     .rounded_full()
                                     .overflow_hidden()
                                     .bg(t.extra.selected)
-                                    .border_1()
-                                    .border_color(t.extra.key_line)
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -1494,28 +1616,13 @@ impl Render for Sidebar {
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .text_size(t.text.body_sm)
-                                    .child(
-                                        div()
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_ellipsis()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(t.colors.text_body)
-                                            .child(name),
-                                    )
-                                    // How many endpoints there are.
-                                    .child(
-                                        div()
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_ellipsis()
-                                            .text_size(t.text.caption)
-                                            .text_color(t.colors.text_subtle)
-                                            .child(runs_on),
-                                    ),
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .text_size(t.size.text_small)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(t.colors.text_body)
+                                    .child(name),
                             )
                             .on_click(move |ev, _, cx| {
                                 let at = super::click_down(ev);
@@ -1524,13 +1631,14 @@ impl Render for Sidebar {
                                 })
                             }),
                     )
+                    .child(live_count(&t, live, total))
                     .child(
                         div()
                             .id("sidebar-settings")
                             .map(|d| super::button::reachable(d, &t))
                             .role(gpui::accesskit::Role::Button)
                             .aria_label("Settings")
-                            .size(t.size.control)
+                            .size(t.size.side_gear)
                             .flex()
                             .items_center()
                             .justify_center()
@@ -1546,8 +1654,8 @@ impl Render for Sidebar {
                             .child(super::anim_icon::anim_icon(
                                 "settings",
                                 "sidebar-settings",
-                                t.size.icon,
-                                t.colors.text_muted,
+                                t.size.side_gear,
+                                t.extra.side_mark,
                                 super::anim_icon::Play::Hold {
                                     on: super::anim_icon::hovered("sidebar-settings"),
                                 },
@@ -1683,6 +1791,8 @@ pub(super) fn second_line(
                 .items_center()
                 .gap(t.space.xs)
                 .min_w_0()
+                // "Working", in its blue, then the step.
+                .child(said_as(t, "Working", t.extra.working))
                 // The step shimmers while it runs, as in the chat.
                 .child(super::message::shimmer_sized(
                     ("step-shimmer", c.id),
@@ -1711,6 +1821,9 @@ pub(super) fn second_line(
             _ => None,
         },
         ChatStatus::Unread | ChatStatus::Idle => {
+            // A reply you haven't seen: "Ready for review", in its green.
+            let ready = (status == ChatStatus::Unread)
+                .then(|| said_as(t, "Ready for review", t.extra.ready));
             let blocks: &[Block] = c.messages.iter().rev().find_map(|m| match m {
                 Message::Assistant { blocks } => Some(blocks.as_slice()),
                 _ => None,
@@ -1723,10 +1836,26 @@ pub(super) fn second_line(
                     Block::Text(text) => crate::preview_text::first_line(text, 120),
                     _ => None,
                 })?;
-                return Some(line(t.colors.text_subtle).child(said).into_any_element());
+                return Some(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(t.space.xs)
+                        .min_w_0()
+                        .children(ready)
+                        .child(line(t.colors.text_subtle).child(said))
+                        .into_any_element(),
+                );
             }
             let (adds, dels) = files.iter().fold((0, 0), |(a, d), f| (a + f.adds, d + f.dels));
             Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(t.space.xs)
+                    .min_w_0()
+                    .children(ready)
+                    .child(
                 div()
                     .flex()
                     .gap(t.space.xs)
@@ -1735,7 +1864,8 @@ pub(super) fn second_line(
                     .text_color(t.colors.text_subtle)
                     .child(format!("{} file{}", files.len(), if files.len() == 1 { "" } else { "s" }))
                     .child(div().text_color(t.extra.success).child(format!("+{adds}")))
-                    .child(div().text_color(t.extra.danger).child(format!("\u{2212}{dels}")))
+                    .child(div().text_color(t.extra.danger).child(format!("\u{2212}{dels}"))),
+                    )
                     .into_any_element(),
             )
         }
@@ -1788,10 +1918,10 @@ fn agent_rows(
             let mark: gpui::AnyElement = match call.status {
                 ToolStatus::Running => super::spinner::working(
                     10.,
-                    t.extra.warning,
+                    t.extra.working,
                     SharedString::from(format!("agent-arc-{}-{i}", c.id)),
                 ),
-                ToolStatus::Done => icon("icons/circle-check.svg", t.size.icon_xs, t.extra.success)
+                ToolStatus::Done => icon("icons/circle-check.svg", t.size.icon_xs, t.extra.ready)
                     .into_any_element(),
                 _ => icon("icons/circle-x.svg", t.size.icon_xs, t.colors.text_subtle)
                     .into_any_element(),
@@ -1833,20 +1963,32 @@ fn agent_rows(
         .collect()
 }
 
+/// A chat's state as a word in its colour, then a dot: "Working · ".
+fn said_as(t: &crate::theme::Theme, word: &'static str, color: gpui::Hsla) -> gpui::Div {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(t.space.xs)
+        .text_size(t.text.caption)
+        .child(div().font_weight(gpui::FontWeight::MEDIUM).text_color(color).child(word))
+        .child(div().text_color(t.colors.text_subtle).child("\u{00b7}"))
+}
+
 pub fn status_mark(status: ChatStatus, id: usize, t: &crate::theme::Theme) -> gpui::AnyElement {
     let inner: gpui::AnyElement = match status {
         // A ring that turns while it works; the hand in the accent while it
         // waits on you, the same hand the chat and the notification show.
-        ChatStatus::Working => super::spinner::working(12., t.extra.warning, ("chat-working", id)),
+        ChatStatus::Working => super::spinner::working(12., t.extra.working, ("chat-working", id)),
         ChatStatus::NeedsYou => {
             icon("icons/hand.svg", t.size.icon_sm, t.extra.waits).into_any_element()
         }
         ChatStatus::Error => {
             icon("icons/triangle-alert.svg", t.size.icon_xs, t.extra.danger).into_any_element()
         }
-        // Done while you were away: a green check in a circle.
+        // Done while you were away: a green check, ready for review.
         ChatStatus::Unread => {
-            icon("icons/circle-check.svg", t.size.icon_xs, t.extra.success).into_any_element()
+            icon("icons/circle-check.svg", t.size.icon_xs, t.extra.ready).into_any_element()
         }
         // At rest: nothing. A mark here always means something.
         ChatStatus::Idle => div().into_any_element(),

@@ -573,6 +573,35 @@ fn a_project_folder_reads_on_the_sidebar() {
     }
 }
 
+/// The sidebar's greys: its words (heads, times, counts, a card's project)
+/// read as text at AA, and its small marks (chevrons, a row's chat icon) as
+/// a UI part at 3:1, on the sidebar at rest, hovered and selected, and on a
+/// card; and they step down in order, soft over meta over mark.
+#[test]
+fn the_sidebar_greys_read_and_step_down() {
+    for (mode, t) in both() {
+        let x = &t.extra;
+        let grounds = [
+            ("the sidebar", x.pane),
+            ("a hovered row", Hsla::from(over(t.colors.hover, x.pane))),
+            ("a selected row", x.selected),
+            ("a card", t.colors.surface),
+        ];
+        for (ground, g) in grounds {
+            for (name, c, floor) in [
+                ("side_soft", x.side_soft, AA_TEXT),
+                ("side_meta", x.side_meta, AA_TEXT),
+                ("side_mark", x.side_mark, AA_UI),
+            ] {
+                let r = contrast(c, g);
+                assert!(r >= floor, "{mode}: {name} is {r:.2}:1 on {ground}");
+            }
+        }
+        let (soft, meta, mark) = (contrast(x.side_soft, x.pane), contrast(x.side_meta, x.pane), contrast(x.side_mark, x.pane));
+        assert!(soft > meta && meta > mark, "{mode}: soft {soft:.2}, meta {meta:.2}, mark {mark:.2}");
+    }
+}
+
 #[test]
 fn the_mark_reads_on_every_surface() {
     for (mode, t) in both() {
@@ -604,10 +633,10 @@ pub const HUES: [(&str, &str, (f32, f32)); 10] = [
     ("red", "a fault or a destructive choice: an error, a removed line, Bypass permissions", (20., 45.)),
     ("amber", "work under way and what stops it: running, stopped, a nudge", (50., 85.)),
     ("gold", "memory: what KodAct keeps between chats", (86., 100.)),
-    ("green", "a change that landed: success, an added line, Edit automatically", (125., 165.)),
+    ("green", "a change that landed: success, an added line, a reply ready for review, Edit automatically", (125., 165.)),
     ("plum", "a chat waits on you: a question, a permission", (315., 340.)),
     ("sea", "which project a row belongs to: the sidebar's project folders", (166., 229.)),
-    ("blue", "the model's own work: its reasoning, its tools, Plan mode", (230., 261.)),
+    ("blue", "the model's own work: a chat at work, its reasoning, its tools, Plan mode", (230., 261.)),
     ("indigo", "which project a row belongs to, as sea: the sidebar's project folders", (263., 274.)),
     ("violet", "what you add or let run on its own: skills, Auto mode", (275., 305.)),
 ];
@@ -670,6 +699,8 @@ fn every_hue_means_one_thing() {
             ("sea", "projects[1]", x.projects[1]),
             ("indigo", "projects[2]", x.projects[2]),
             ("blue", "thought", x.thought),
+            ("blue", "working", x.working),
+            ("green", "ready", x.ready),
             ("blue", "ctx_tools", x.ctx_tools),
             ("blue", "ctx_mcp", x.ctx_mcp),
             ("blue", "mode_plan", x.mode_plan),
@@ -694,3 +725,21 @@ fn every_hue_means_one_thing() {
     }
 }
 
+
+/// Working and ready for review: a pair, like the two states of one task.
+/// The same OKLab lightness and chroma, so neither shouts over the other,
+/// and both read as text at AA on every ground a list row sits on.
+#[test]
+fn working_and_ready_are_a_matched_pair() {
+    for (mode, t) in both() {
+        let (w, r) = (oklab(rgba(t.extra.working)), oklab(rgba(t.extra.ready)));
+        assert!((w.0 - r.0).abs() <= 0.02, "{mode}: lightness {:.3} vs {:.3}", w.0, r.0);
+        assert!((w.1 - r.1).abs() <= 0.02, "{mode}: chroma {:.3} vs {:.3}", w.1, r.1);
+        for (ground, bg) in grounds(&t) {
+            for (name, fg) in [("working", t.extra.working), ("ready", t.extra.ready)] {
+                let c = contrast(fg, bg);
+                assert!(c >= AA_TEXT, "{mode}: {name} on {ground} is {c:.2}:1");
+            }
+        }
+    }
+}

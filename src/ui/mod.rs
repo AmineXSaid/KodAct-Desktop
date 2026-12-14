@@ -429,6 +429,26 @@ pub fn kbd(t: &Theme, text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
+/// A key as a quiet hint at a row's end (the sidebar's New chat and
+/// Search): a hairline chip in the interface's face, no sunk ground, for a
+/// key that sits beside its action at rest; `kbd` is the key cap in lists
+/// of keys and in tooltips.
+pub fn key_hint(t: &Theme, text: impl Into<SharedString>) -> Div {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .px(px(5.))
+        .h(px(18.))
+        .rounded(t.size.radius_tag)
+        .border_1()
+        .border_color(t.extra.key_line)
+        .font_weight(FontWeight::MEDIUM)
+        .text_size(t.size.key_text)
+        .text_color(t.extra.side_meta)
+        .child(text.into())
+}
+
 /// Give gpui-component's widgets (text inputs, scrollbars) our tokens, so
 /// they match everything drawn by hand. Called at start and on theme change.
 pub fn sync_component_theme(cx: &mut App) {

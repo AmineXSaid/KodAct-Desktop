@@ -755,6 +755,11 @@ pub struct ExtraColors {
     // working node. Finished work cools to ink. `live` is the ember.
     pub ember: Hsla,
     pub ember_wash: Hsla,
+    // A chat's state in a list (sidebar, Board), a matched pair: the same
+    // OKLCh lightness and chroma, blue while it works, green once its reply
+    // is ready for you to review.
+    pub working: Hsla,
+    pub ready: Hsla,
     pub white_hot: Hsla,
     // A key cap's border (the mock's `--line2`): a step stronger than a hairline.
     pub key_line: Hsla,
@@ -779,10 +784,12 @@ pub struct ExtraColors {
     // A table's header row: a pale blue by day; a neutral step at night,
     // where a blue band over black read as a bar floating over lines.
     pub table_head: Hsla,
-    // The composer: a white card by day; at night the session's own ground
-    // under a soft edge, so it sits in the chat instead of floating above it.
+    // The composer: a white card by day; at night a step above the cards,
+    // so the screen's one place to write is its clearest surface. Its edge
+    // brightens while you type in it.
     pub composer_bg: Hsla,
     pub composer_edge: Hsla,
+    pub composer_edge_focus: Hsla,
     // A link in a reply: KodAct's burgundy as ink (the interface's own links
     // stay ink, `colors.primary`), with a faint underline of its own hue.
     pub reply_link: Hsla,
@@ -804,6 +811,14 @@ pub struct ExtraColors {
     // and indigo), so a folder's colour never reads as running, done or
     // waiting. UI parts: 3:1 on the sidebar.
     pub projects: [Hsla; 3],
+    // The sidebar's three greys, as its mock: `side_soft` for its heads and
+    // the chats under a project; `side_meta` for times, counts, a branch and
+    // a card's project (text: AA on the sidebar, its hover and a card);
+    // `side_mark` for its small marks (a row's chat icon, a pin, a chevron:
+    // 3:1, a UI part's floor), a step quieter than the words.
+    pub side_soft: Hsla,
+    pub side_meta: Hsla,
+    pub side_mark: Hsla,
     // Permission modes, as KodAct for VS Code tints them (forge-tokens.css).
     pub mode_edit: Hsla,   // Edit automatically
     pub mode_auto: Hsla,   // Auto
@@ -910,6 +925,8 @@ impl ExtraColors {
                 toggle_on: rgb(0xf5f5f5).into(),
                 live: rgb(0xb0b0b0).into(),
                 ember: rgb(0xe9a35c).into(),
+                working: rgb(0x67b0f9).into(),
+                ready: rgb(0x6dc17b).into(),
                 ember_wash: exact(233, 163, 92, 0.10),
                 white_hot: rgb(0xfff7ef).into(),
                 key_line: hsla(0., 0., 1., 0.11),
@@ -923,8 +940,9 @@ impl ExtraColors {
                 code_inline_edge: exact(255, 255, 255, 0.10),
                 wash: 0.09,
                 table_head: rgb(0x1d1d1d).into(),
-                composer_bg: rgb(0x111111).into(),
-                composer_edge: hsla(0., 0., 1., 0.08),
+                composer_bg: rgb(0x171717).into(),
+                composer_edge: hsla(0., 0., 1., 0.12),
+                composer_edge_focus: hsla(0., 0., 1., 0.26),
                 reply_link: rgb(0xf5f5f5).into(),
                 user_bubble: rgb(0x1d1d1d).into(),
                 thought: rgb(0x7cc0f5).into(),
@@ -936,6 +954,9 @@ impl ExtraColors {
                     rgb(0x62bfd9).into(),
                     rgb(0x758ef2).into(),
                 ],
+                side_soft: rgb(0xa1a1a8).into(),
+                side_meta: rgb(0x8b8b92).into(),
+                side_mark: rgb(0x6b6b72).into(),
                 mode_edit: rgb(0x2da160).into(),
                 mode_auto: rgb(0xa08cf2).into(),
                 mode_plan: rgb(0x428fdc).into(),
@@ -1028,6 +1049,8 @@ impl ExtraColors {
                 toggle_on: rgb(0x1a1816).into(),
                 live: rgb(0x616161).into(),
                 ember: rgb(0xa85a12).into(),
+                working: rgb(0x1666aa).into(),
+                ready: rgb(0x1d7635).into(),
                 ember_wash: exact(168, 90, 18, 0.09),
                 // By day a blow lands a bright orange (Signal, live: TOKENS.md's
                 // light heat_hot): white would vanish on paper.
@@ -1044,6 +1067,7 @@ impl ExtraColors {
                 table_head: Hsla::from(rgb(0x2a7fc9)).opacity(0.10),
                 composer_bg: rgb(0xffffff).into(),
                 composer_edge: ink(0.12),
+                composer_edge_focus: ink(0.30),
                 reply_link: rgb(0x18181b).into(),
                 user_bubble: rgb(0xececee).into(),
                 thought: rgb(0x2f7cc0).into(),
@@ -1055,6 +1079,9 @@ impl ExtraColors {
                     rgb(0x0a7590).into(),
                     rgb(0x4562cc).into(),
                 ],
+                side_soft: rgb(0x52525b).into(),
+                side_meta: rgb(0x6a6a73).into(),
+                side_mark: rgb(0x86868e).into(),
                 mode_edit: rgb(0x108548).into(),
                 mode_auto: rgb(0x6247c7).into(),
                 mode_plan: rgb(0x1f75cb).into(),
@@ -1236,14 +1263,13 @@ impl CodeColors {
 #[derive(Clone, Copy)]
 pub struct Sizes {
     pub titlebar: Pixels,      // 40
-    pub sidebar: Pixels,       // 248
+    pub sidebar: Pixels,       // 299, and the hairline after it makes 300: room for names and branches
     pub column: Pixels,        // 680: the reading column, and the composer under it
     pub thinking_max: Pixels,  // 240: an opened thought's tallest; longer ones scroll
     pub row: Pixels,           // 30: sidebar rows, menu items
-    pub chat_row: Pixels,      // 32: a chat in the sidebar
     pub menu_row: Pixels,      // 26: a row in a session menu, as Claude Code's
     pub menu_width: Pixels,    // 200: a session menu's width
-    pub session_panel: Pixels, // 372: the side panel's width on its Session tab
+    pub session_panel: Pixels, // 420: the side panel's width on its Session tab
     pub card_head: Pixels,     // 38: a Session card's header row
     pub quiet_line: Pixels,    // 26: a quiet line in a reply: a call, a thought, a run of work
     pub thumb_w: Pixels,       // 96: a picture a call returned, under its step's line
@@ -1393,20 +1419,31 @@ pub struct Sizes {
     pub code_chip_inset: f32,       // 0.0: extra vertical inset fraction on top of rows()
     pub code_chip_icon_shift: Pixels, // 0.5: left shift for file icon inside chip reach
     pub jump_clearance: Pixels,     // 64: bottom clearance above composer for Jump-to-latest
+    // The sidebar, as its mock: New chat's row, a nav row, a chat under its
+    // project, the air over a part's head, a row's lead mark, a head's
+    // chevron, and the leading of its small text (Inter's normal, ~1.2).
+    pub side_new_row: Pixels,    // 34
+    pub side_nav_row: Pixels,    // 32
+    pub side_nested_row: Pixels, // 28
+    pub side_head_above: Pixels, // 14
+    pub side_mark: Pixels,       // 13
+    pub side_chevron: Pixels,    // 12
+    pub side_gear: Pixels,       // 14: Settings at the sidebar's foot
+    pub side_branch: Pixels,     // 120: the most a project row's branch takes
+    pub side_leading: f32,       // 1.2
 }
 
 impl Default for Sizes {
     fn default() -> Self {
         Self {
             titlebar: px(40.),
-            sidebar: px(248.),
+            sidebar: px(299.),
             column: px(680.),
             thinking_max: px(240.),
             row: px(30.),
-            chat_row: px(32.),
             menu_row: px(26.),
             menu_width: px(200.),
-            session_panel: px(372.),
+            session_panel: px(420.),
             card_head: px(38.),
             quiet_line: px(26.),
             thumb_w: px(96.),
@@ -1523,6 +1560,15 @@ impl Default for Sizes {
             code_chip_inset: 0.0,
             code_chip_icon_shift: px(0.5),
             jump_clearance: px(64.),
+            side_new_row: px(34.),
+            side_nav_row: px(32.),
+            side_nested_row: px(28.),
+            side_head_above: px(14.),
+            side_mark: px(13.),
+            side_chevron: px(12.),
+            side_gear: px(14.),
+            side_branch: px(120.),
+            side_leading: 1.2,
         }
     }
 }

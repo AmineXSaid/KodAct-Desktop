@@ -53,7 +53,7 @@ pub fn render(
         .h(px(34.))
         .w_full()
         .px(t.space.md)
-        .bg(t.colors.surface)
+        .bg(t.extra.composer_bg)
         .shadow(vec![t.top_light()])
         .border_1()
         .border_b_0()
