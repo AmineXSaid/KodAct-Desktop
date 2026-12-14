@@ -1263,13 +1263,13 @@ impl CodeColors {
 #[derive(Clone, Copy)]
 pub struct Sizes {
     pub titlebar: Pixels,      // 40
-    pub sidebar: Pixels,       // 267, and the hairline after it makes 268
+    pub sidebar: Pixels,       // 299, and the hairline after it makes 300: room for names and branches
     pub column: Pixels,        // 680: the reading column, and the composer under it
     pub thinking_max: Pixels,  // 240: an opened thought's tallest; longer ones scroll
     pub row: Pixels,           // 30: sidebar rows, menu items
     pub menu_row: Pixels,      // 26: a row in a session menu, as Claude Code's
     pub menu_width: Pixels,    // 200: a session menu's width
-    pub session_panel: Pixels, // 372: the side panel's width on its Session tab
+    pub session_panel: Pixels, // 420: the side panel's width on its Session tab
     pub card_head: Pixels,     // 38: a Session card's header row
     pub quiet_line: Pixels,    // 26: a quiet line in a reply: a call, a thought, a run of work
     pub thumb_w: Pixels,       // 96: a picture a call returned, under its step's line
@@ -1429,7 +1429,7 @@ pub struct Sizes {
     pub side_mark: Pixels,       // 13
     pub side_chevron: Pixels,    // 12
     pub side_gear: Pixels,       // 14: Settings at the sidebar's foot
-    pub side_branch: Pixels,     // 96: the most a project row's branch takes
+    pub side_branch: Pixels,     // 120: the most a project row's branch takes
     pub side_leading: f32,       // 1.2
 }
 
@@ -1437,13 +1437,13 @@ impl Default for Sizes {
     fn default() -> Self {
         Self {
             titlebar: px(40.),
-            sidebar: px(267.),
+            sidebar: px(299.),
             column: px(680.),
             thinking_max: px(240.),
             row: px(30.),
             menu_row: px(26.),
             menu_width: px(200.),
-            session_panel: px(372.),
+            session_panel: px(420.),
             card_head: px(38.),
             quiet_line: px(26.),
             thumb_w: px(96.),
@@ -1567,7 +1567,7 @@ impl Default for Sizes {
             side_mark: px(13.),
             side_chevron: px(12.),
             side_gear: px(14.),
-            side_branch: px(96.),
+            side_branch: px(120.),
             side_leading: 1.2,
         }
     }
