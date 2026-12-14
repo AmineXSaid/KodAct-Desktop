@@ -650,6 +650,44 @@ fn event_line(
     } else {
         ("icons/info.svg", t.colors.text_muted)
     };
+    // A reply you stopped: no mark and no button, a hairline across the
+    // column with the event in its middle, as a break in the conversation,
+    // and the way on as a word in the accent beside it.
+    if interrupted {
+        let rule = || div().flex_1().h(px(1.)).bg(t.colors.border);
+        let on = cx.last && cx.can_continue;
+        let accent = t.colors.primary;
+        return div()
+            .flex()
+            .items_center()
+            .gap(t.space.sm)
+            .py(t.space.sm)
+            .text_size(t.text.caption)
+            .text_color(t.colors.text_subtle)
+            .child(rule())
+            .child(div().flex_none().child("Stopped by you"))
+            .when(on, |d| {
+                d.child(div().flex_none().child("·")).child(
+                    div()
+                        .id(SharedString::from(format!("continue-{key}")))
+                        .flex_none()
+                        .text_color(accent)
+                        .font_weight(FontWeight::MEDIUM)
+                        .cursor_pointer()
+                        .hover(|st| st.underline())
+                        .tooltip(|w, cx| {
+                            gpui::component::tooltip::Tooltip::new("Continue the reply where it stopped")
+                                .build(w, cx)
+                        })
+                        .on_click(|_, window, app| {
+                            window.dispatch_action(Box::new(super::ContinueReply), app)
+                        })
+                        .child("Continue"),
+                )
+            })
+            .child(rule())
+            .into_any_element();
+    }
     // "Goal not met yet: what is missing" leads with its event.
     let (lead, rest) = match words.split_once(": ") {
         Some((lead, rest)) if lead.len() <= 32 => (format!("{lead}:"), Some(rest.to_string())),
@@ -697,22 +735,6 @@ fn event_line(
                             )]),
                         ),
                 )
-                // The way on, under the words it answers: a real button,
-                // not a link adrift at the far edge of the column.
-                .when(interrupted && cx.last && cx.can_continue, |d| {
-                    d.child(
-                        super::button::Button::secondary(
-                            SharedString::from(format!("continue-{key}")),
-                            "Continue",
-                        )
-                        .with_icon("icons/play.svg")
-                        .compact()
-                        .describe("Continue the reply where it stopped")
-                        .on_click(|_, window, app| {
-                            window.dispatch_action(Box::new(super::ContinueReply), app)
-                        }),
-                    )
-                })
                 // A reply cut off when KodAct closed: one press picks it up.
                 .when(
                     words == crate::state::CLOSED_MID_REPLY && cx.last && !cx.busy,
