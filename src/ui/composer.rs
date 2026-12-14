@@ -51,6 +51,12 @@ pub struct Composer {
     input: Entity<EditorState>,
     /// The Markdown and mentions styled in the box (`compose_style`).
     styling: TextDecorationCollection,
+    /// What you just typed or put in, fading in (`reveal::Typed`): a layer
+    /// of its own that only sets how faded, under the styling.
+    fading: TextDecorationCollection,
+    typed: super::reveal::Typed,
+    /// Redraws the fade a frame at a time while anything still fades.
+    fade_loop: Option<gpui::Task<()>>,
     /// What the box means: its text as shown, and the styles its Markdown
     /// turned into as you typed (`rich_draft.rs`).
     draft: super::rich_draft::RichDraft,
@@ -127,6 +133,7 @@ impl Composer {
                 .submit_on_enter(true)
         });
         let styling = input.update(cx, |i, cx| i.create_decorations_collection(vec![], cx));
+        let fading = input.update(cx, |i, cx| i.create_decorations_collection(vec![], cx));
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Search models…"));
         let design_filter =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search the design library…"));
@@ -244,6 +251,7 @@ impl Composer {
                             });
                         }
                         this.restyle(cx);
+                        this.note_typed(cx);
                         if super::autocomplete::trigger(&this.text(cx)).is_some() {
                             this.state.update(cx, |s, cx| s.ensure_completions(cx));
                         }
@@ -272,6 +280,9 @@ impl Composer {
             dismissed_at: None,
             add_open: false,
             styling,
+            fading,
+            typed: Default::default(),
+            fade_loop: None,
             draft: Default::default(),
             styled_in: None,
             max_rows,
@@ -300,6 +311,7 @@ impl Composer {
             i.insert(text.to_string(), window, cx);
         });
         self.restyle(cx);
+        self.note_typed(cx);
         cx.notify();
     }
 
@@ -308,6 +320,7 @@ impl Composer {
         self.draft = Default::default();
         self.input.update(cx, |i, cx| i.set_value("", window, cx));
         self.restyle(cx);
+        self.note_typed(cx);
     }
 
     /// Put text you see in the box (an autocompletion), keeping the styles
@@ -333,6 +346,8 @@ impl Composer {
             i.set_cursor_position(end, window, cx);
         });
         self.restyle(cx);
+        // A suggestion or a message to edit fades in as one piece.
+        self.note_typed(cx);
         cx.notify();
     }
 
@@ -351,6 +366,52 @@ impl Composer {
             .collect();
         self.styling.set(decorations, cx);
         self.styled_in = Some(t.colors.text);
+    }
+
+    /// The box's text changed: what came in starts fading, and the fade is
+    /// redrawn a frame at a time (about 16ms) until it settles. Pacing is
+    /// instant: what you type shows at once, only softly.
+    fn note_typed(&mut self, cx: &mut Context<Self>) {
+        let text = self.text(cx);
+        if self.typed.changed(&text) && self.fade_loop.is_none() {
+            self.fade_loop = Some(cx.spawn(async move |this, cx| loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(16))
+                    .await;
+                let going = this.update(cx, |c, cx| {
+                    let going = c.refade(cx);
+                    if !going {
+                        c.fade_loop = None;
+                    }
+                    going
+                });
+                if !going.unwrap_or(false) {
+                    return;
+                }
+            }));
+        }
+        self.refade(cx);
+    }
+
+    /// Lays the fades as they stand now on the box; false once all settled.
+    fn refade(&mut self, cx: &mut Context<Self>) -> bool {
+        let m = cx.theme().motion;
+        let decorations = self
+            .typed
+            .fades(&m)
+            .into_iter()
+            .map(|(r, opacity)| {
+                TextDecoration::new(
+                    r,
+                    gpui::HighlightStyle {
+                        fade_out: Some(1. - opacity),
+                        ..Default::default()
+                    },
+                )
+            })
+            .collect();
+        self.fading.set(decorations, cx);
+        self.typed.live()
     }
 
     /// What the "+" menu needs from the composer: closing it, and a press

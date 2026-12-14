@@ -2090,6 +2090,9 @@ impl Render for Workspace {
                     s.set_doc_zoom(crate::doc_zoom::Zoom::FitWidth, cx)
                 })
             }))
+            .on_action(cx.listener(|this, _: &ToggleTextAnimation, _, cx| {
+                this.state.update(cx, |s, cx| s.set_animate_text(!s.animate_text, cx))
+            }))
             .on_action(cx.listener(|this, _: &ToggleThumbnails, _, cx| {
                 this.state.update(cx, |s, cx| s.toggle_doc_thumbs(cx))
             }))
@@ -3063,6 +3066,14 @@ impl Render for Workspace {
                     }
                 }))
                 .child(super::intro::render(&t, since, window.viewport_size()))
+            })
+            // The agents panel or the command window still writing text in
+            // (built above, so its clock has stepped): draw the next frame.
+            .map(|d| {
+                if super::reveal::live_where(super::reveal::panel_key) {
+                    window.request_animation_frame();
+                }
+                d
             })
     }
 }

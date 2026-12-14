@@ -546,6 +546,16 @@ impl CommandPalette {
             ),
             act("Open Agents…", "icons/boxes.svg", None, Box::new(OpenAgents)),
             act(
+                if s.animate_text {
+                    "Show text at once (no writing in)"
+                } else {
+                    "Let text write itself in"
+                },
+                "icons/type.svg",
+                None,
+                Box::new(ToggleTextAnimation),
+            ),
+            act(
                 "Open Skills…",
                 "icons/scroll-text.svg",
                 None,

@@ -687,7 +687,8 @@ pub struct CopyContext {
     pub sources: std::sync::Arc<std::collections::HashSet<SharedString>>,
     /// Diagrams zoomed in or out (`AppState::diagram_zoom`).
     pub zooms: std::sync::Arc<std::collections::HashMap<SharedString, f32>>,
-    /// The reply is still arriving: its newest words fade in at the end.
+    /// The text is still arriving (`render_revealing`): its first words write
+    /// in rather than showing at once.
     pub streaming: bool,
 }
 
@@ -1322,67 +1323,119 @@ fn run_list(
             }),
         });
     }
+    let runs = fade_here(&text, runs);
     (text, runs)
 }
 
-/// How many characters at the end of a reply still arriving fade in.
-const TAIL_CHARS: usize = 24;
-
-/// A paragraph still arriving: its last few words fade toward the end, so
-/// new text eases in rather than popping onto the line.
-fn runs_streaming(id: ElementId, spans: &[Span], t: &Theme, color: gpui::Hsla) -> AnyElement {
-    let (text, runs) = run_list(spans, t, &t.font_reading, FontWeight::NORMAL, color);
-    let runs = fade_tail(&text, runs, TAIL_CHARS);
-    linked(id, spans, text, runs, t)
+thread_local! {
+    /// While a text writes itself in (`with_fades`): the shown characters
+    /// drawn so far, and the stretches of them still fading.
+    static FADING: std::cell::RefCell<Option<(usize, Vec<super::reveal::Fade>)>> =
+        const { std::cell::RefCell::new(None) };
 }
 
-/// Splits `runs` so the last `n` characters of `text` step down in opacity
-/// toward the end: whole near the start of the tail, about a third at its
-/// end, still legible.
-fn fade_tail(text: &str, runs: Vec<TextRun>, n: usize) -> Vec<TextRun> {
-    let chars = text.chars().count();
-    if chars == 0 || n == 0 {
-        return runs;
-    }
-    let start_char = chars.saturating_sub(n);
-    // Byte offset of every character from the tail's start, plus the end.
-    let mut cuts: Vec<usize> = text
+/// `draw` with `fades` laid on the characters it shows, counted in the order
+/// they are drawn (paragraphs, headings, list items, quotes, table cells and
+/// code, top to bottom); returns what it drew and how many characters it
+/// showed.
+pub fn with_fades<R>(fades: Vec<super::reveal::Fade>, draw: impl FnOnce() -> R) -> (R, usize) {
+    let before = FADING.with(|c| c.replace(Some((0, fades))));
+    let drawn = draw();
+    let shown = FADING
+        .with(|c| c.replace(before))
+        .map_or(0, |(at, _)| at);
+    (drawn, shown)
+}
+
+/// The runs for `text`, drawn next: faded where a stretch still fading
+/// covers it (`with_fades`); as they are otherwise.
+pub(super) fn fade_here(text: &str, runs: Vec<TextRun>) -> Vec<TextRun> {
+    FADING.with(|c| {
+        let mut c = c.borrow_mut();
+        let Some((at, fades)) = c.as_mut() else {
+            return runs;
+        };
+        let n = text.chars().count();
+        let here: Vec<(std::ops::Range<usize>, f32)> = fades
+            .iter()
+            .filter_map(|f| {
+                let (a, b) = (f.from.max(*at), f.to.min(*at + n));
+                (a < b).then(|| (a - *at..b - *at, f.alpha))
+            })
+            .collect();
+        *at += n;
+        if here.is_empty() {
+            runs
+        } else {
+            fade_ranges(text, runs, &here)
+        }
+    })
+}
+
+/// Splits `runs` so each stretch of `text` in `ranges` (in characters) is
+/// drawn at its opacity: ink, strike lines and code colours alike.
+pub fn fade_ranges(
+    text: &str,
+    runs: Vec<TextRun>,
+    ranges: &[(std::ops::Range<usize>, f32)],
+) -> Vec<TextRun> {
+    // Character index to byte, for every character and the end.
+    let bytes: Vec<usize> = text
         .char_indices()
-        .skip(start_char)
         .map(|(i, _)| i)
+        .chain([text.len()])
         .collect();
-    cuts.push(text.len());
-    let tail = cuts.len() - 1;
-    let tail_start = cuts[0];
+    let at = |c: usize| bytes[c.min(bytes.len() - 1)];
+    let spans: Vec<(usize, usize, f32)> = ranges
+        .iter()
+        .map(|(r, a)| (at(r.start), at(r.end), *a))
+        .filter(|(a, b, _)| a < b)
+        .collect();
+    let alpha = |b: usize| {
+        spans
+            .iter()
+            .find(|(lo, hi, _)| *lo <= b && b < *hi)
+            .map_or(1., |s| s.2)
+    };
     let mut out = vec![];
     let mut pos = 0;
     for run in runs {
         let (lo, hi) = (pos, pos + run.len);
         pos = hi;
-        if hi <= tail_start {
-            out.push(run);
-            continue;
-        }
-        if lo < tail_start {
-            out.push(TextRun {
-                len: tail_start - lo,
-                ..run.clone()
-            });
-        }
-        // One run per character in the tail, each a little fainter.
-        for (k, w) in cuts.windows(2).enumerate() {
-            let (a, b) = (w[0].max(lo), w[1].min(hi));
-            if a >= b {
-                continue;
-            }
-            let fade = 1. - 0.65 * (k + 1) as f32 / tail as f32;
+        let mut cuts: Vec<usize> = spans
+            .iter()
+            .flat_map(|(a, b, _)| [*a, *b])
+            .filter(|c| *c > lo && *c < hi)
+            .collect();
+        cuts.sort_unstable();
+        cuts.dedup();
+        let mut from = lo;
+        for to in cuts.into_iter().chain([hi]) {
+            let k = alpha(from);
             let mut r = run.clone();
-            r.len = b - a;
-            r.color = r.color.opacity(fade);
+            r.len = to - from;
+            if k < 1. {
+                r.color = r.color.opacity(k);
+                if let Some(st) = r.strikethrough.as_mut() {
+                    st.color = st.color.map(|c| c.opacity(k));
+                }
+                r.background_color = r.background_color.map(|c| c.opacity(k));
+            }
             out.push(r);
+            from = to;
         }
     }
     out
+}
+
+/// A text still writing itself in (`reveal`): what has arrived so far,
+/// paced, its newest characters fading in. `copy.streaming`: still
+/// arriving; `copy.key` keys its clock.
+pub fn render_revealing(src: &str, t: &Theme, copy: &CopyContext, look: Look) -> AnyElement {
+    let shown = super::reveal::step(&copy.key, src, copy.streaming, &t.motion);
+    let (el, vis) = with_fades(shown.fades, || render_as(&src[..shown.upto], t, copy, look));
+    super::reveal::measured(&copy.key, vis);
+    el
 }
 
 pub fn render(src: &str, t: &Theme, copy: &CopyContext) -> AnyElement {
@@ -1411,7 +1464,6 @@ pub fn render_as(src: &str, t: &Theme, copy: &CopyContext, look: Look) -> AnyEle
         .text_size(size)
         .line_height(relative(leading));
     let mut prev: Option<&'static str> = None;
-    let last = blocks.len().saturating_sub(1);
     for (n, b) in blocks.into_iter().enumerate() {
         // Space above a block depends on what it follows: list items sit
         // close together, headings and code get room above them.
@@ -1438,9 +1490,6 @@ pub fn render_as(src: &str, t: &Theme, copy: &CopyContext, look: Look) -> AnyEle
         prev = Some(kind);
         let id = ElementId::Name(format!("md-{}-{n}", copy.key).into());
         let el: AnyElement = match b {
-            Block::Para(spans) if copy.streaming && n == last => div()
-                .child(runs_streaming(id, &spans, t, prose))
-                .into_any_element(),
             Block::Para(spans) => div()
                 .child(runs(id, &spans, t, FontWeight::NORMAL, prose))
                 .into_any_element(),
@@ -2170,6 +2219,7 @@ pub fn code_text_marked(
             at = end;
         }
     }
+    let runs = fade_here(code, runs);
     StyledText::new(code.to_string()).with_runs(runs)
 }
 
@@ -2578,30 +2628,74 @@ mod tests {
     }
 
     #[test]
-    fn a_streaming_tail_fades_toward_the_end() {
+    fn fading_stretches_cover_the_text_on_character_boundaries() {
         let t = crate::theme::Theme::light();
-        let text = "Hello wörld, the newest words";
-        let spans = [Span {
-            text: text.into(),
-            ..Default::default()
-        }];
+        let spans = [
+            Span {
+                text: "Hello ".into(),
+                ..Default::default()
+            },
+            Span {
+                text: "wörld".into(),
+                bold: true,
+                ..Default::default()
+            },
+            Span {
+                text: ", the newest 🙂 words".into(),
+                ..Default::default()
+            },
+        ];
         let (text, runs) =
             super::run_list(&spans, &t, &t.font_sans, FontWeight::NORMAL, t.colors.text);
-        let faded = super::fade_tail(&text, runs, 8);
-        // The runs still cover the text exactly, on character boundaries.
+        // Characters 3..8 at a half, 15..end at a third.
+        let faded = super::fade_ranges(&text, runs, &[(3..8, 0.5), (15..usize::MAX, 0.35)]);
         assert_eq!(faded.iter().map(|r| r.len).sum::<usize>(), text.len());
-        assert_eq!(faded.len(), 1 + 8);
-        // Whole before the tail, fainter step by step inside it.
-        assert_eq!(faded[0].color, t.colors.text);
-        let alphas: Vec<f32> = faded.iter().map(|r| r.color.a).collect();
-        assert!(alphas.windows(2).all(|w| w[1] < w[0]));
-        // Shorter than the tail: every character fades.
-        let one = TextRun {
-            len: "ö".len(),
-            ..faded[0].clone()
-        };
-        let short = super::fade_tail("ö", vec![one], 8);
-        assert_eq!(short.len(), 1);
-        assert!(short[0].color.a < t.colors.text.a);
+        let mut at = 0;
+        let mut seen = vec![];
+        for r in &faded {
+            assert!(text.is_char_boundary(at) && text.is_char_boundary(at + r.len));
+            seen.push((text[at..at + r.len].to_string(), r.color.a));
+            at += r.len;
+        }
+        let whole = t.colors.text.a;
+        assert_eq!(seen[0], ("Hel".into(), whole));
+        assert_eq!(seen[1], ("lo ".into(), whole * 0.5));
+        // The bold run is cut where the stretch ends, inside "wörld".
+        assert_eq!(seen[2], ("wö".into(), whole * 0.5));
+        assert_eq!(seen[3], ("rld".into(), whole));
+        assert!(seen.last().unwrap().0.ends_with("words"));
+        assert!((seen.last().unwrap().1 - whole * 0.35).abs() < 1e-6);
+        // With nothing fading, the runs are as they were.
+        let (text, runs) =
+            super::run_list(&spans, &t, &t.font_sans, FontWeight::NORMAL, t.colors.text);
+        let n = runs.len();
+        assert_eq!(super::fade_ranges(&text, runs, &[]).len(), n);
     }
+
+    #[test]
+    fn fades_follow_the_characters_as_they_are_drawn() {
+        let t = crate::theme::Theme::light();
+        let fade = |from, to| crate::ui::reveal::Fade { from, to, alpha: 0.5 };
+        let para = |s: &str| {
+            [Span {
+                text: s.into(),
+                ..Default::default()
+            }]
+        };
+        // Two paragraphs: the stretch starting in the first runs on into
+        // the second, counted in shown characters.
+        let ((a, b), shown) = super::with_fades(vec![fade(3, 7)], || {
+            let a = super::run_list(&para("Hello"), &t, &t.font_sans, FontWeight::NORMAL, t.colors.text).1;
+            let b = super::run_list(&para("there"), &t, &t.font_sans, FontWeight::NORMAL, t.colors.text).1;
+            (a, b)
+        });
+        assert_eq!(shown, 10);
+        assert_eq!(a.iter().map(|r| r.len).collect::<Vec<_>>(), vec![3, 2]);
+        assert_eq!(b.iter().map(|r| r.len).collect::<Vec<_>>(), vec![2, 3]);
+        assert!(b[0].color.a < b[1].color.a);
+        // Outside a reveal, nothing fades.
+        let c = super::run_list(&para("Hello"), &t, &t.font_sans, FontWeight::NORMAL, t.colors.text).1;
+        assert_eq!(c.len(), 1);
+    }
+
 }

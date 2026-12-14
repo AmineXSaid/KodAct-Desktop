@@ -808,7 +808,7 @@ pub fn render(
                     stream_items.push(
                         div()
                             .px(px(2.))
-                            .child(markdown::render_as(
+                            .child(markdown::render_revealing(
                                 text,
                                 t,
                                 &CopyContext {

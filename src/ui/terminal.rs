@@ -276,6 +276,7 @@ fn output_text(line: &str, t: &Theme) -> StyledText {
             strikethrough: None,
         });
     }
+    let runs = super::markdown::fade_here(&text, runs);
     StyledText::new(text).with_runs(runs)
 }
 
@@ -406,6 +407,13 @@ pub fn block(call: &ToolCall, at: &Where, t: &Theme) -> AnyElement {
     } else {
         lines.len().saturating_sub(TAIL_LINES)
     };
+    // The output writes in a line at a time when it comes (`reveal`).
+    let tail = lines[hidden..].join("\n");
+    let reveal_key = format!("{key}-out");
+    // While it runs only the cursor shows: the output counts from when it
+    // is drawn.
+    let src = if running { "" } else { tail.as_str() };
+    let shown = super::reveal::step_lines(&reveal_key, src, running, &t.motion);
     let mut out = div().relative().px(px(12.)).py(px(8.)).flex().flex_col();
     if running {
         out = out.child(div().w(px(7.)).h(px(14.)).bg(t.extra.live).with_animation(
@@ -423,10 +431,16 @@ pub fn block(call: &ToolCall, at: &Where, t: &Theme) -> AnyElement {
     } else if lines.is_empty() {
         out = out.child(div().italic().text_color(k.muted).child("No output"));
     } else {
-        let shown = lines[hidden..]
-            .iter()
-            .map(|l| div().child(output_text(l, t)));
-        out = out.children(shown);
+        let count = src[..shown.upto].lines().count();
+        let (rows, vis) = super::markdown::with_fades(shown.fades, || {
+            lines[hidden..]
+                .iter()
+                .take(count)
+                .map(|l| div().child(output_text(l, t)))
+                .collect::<Vec<_>>()
+        });
+        super::reveal::measured(&reveal_key, vis);
+        out = out.children(rows);
         if hidden > 0 {
             // The cut-off top fades out, as in KodAct.
             out = out.child(div().absolute().top_0().left_0().right_0().h(px(22.)).bg(

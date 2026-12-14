@@ -202,6 +202,9 @@ pub struct WindowState {
     pub close_to_tray: bool,
     /// Look for a new KodAct now and then (`update.rs`); Settings > General.
     pub auto_update: bool,
+    /// Replies, output and what you type write themselves in, calmly
+    /// (`ui/reveal.rs`); Settings > Appearance. Off, text shows at once.
+    pub animate_text: bool,
     /// An update handed to the setup: the next launch says how it went.
     pub pending_update: Option<crate::update::Pending>,
     /// The stamp of the last crash the crash card asked about, so it asks
@@ -222,6 +225,7 @@ impl Default for WindowState {
             notify_needs_you: true,
             close_to_tray: true,
             auto_update: true,
+            animate_text: true,
             pending_update: None,
             crash_seen: None,
         }

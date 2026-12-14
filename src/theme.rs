@@ -1605,6 +1605,16 @@ pub struct MotionTokens {
     pub onboard_swap_ms: u64,
     pub onboard_loop_ms: u64,
     pub double_click_ms: u64,
+    // Text that writes itself in (`ui/reveal.rs`)
+    /// A new character's fade from `reveal_start_opacity` to whole.
+    pub reveal_fade_ms: u64,
+    pub reveal_start_opacity: f32,
+    /// The slowest a reply writes in, in characters a second.
+    pub reveal_cps: f32,
+    /// The furthest the shown text may lag what has arrived.
+    pub reveal_lag_ms: u64,
+    /// Your sent message rising into place.
+    pub reveal_send_ms: u64,
 }
 
 impl MotionTokens {
@@ -1641,6 +1651,11 @@ impl Default for MotionTokens {
             onboard_swap_ms: 260,
             onboard_loop_ms: 4200,
             double_click_ms: 700,
+            reveal_fade_ms: 180,
+            reveal_start_opacity: 0.35,
+            reveal_cps: 90.,
+            reveal_lag_ms: 300,
+            reveal_send_ms: 220,
         }
     }
 }

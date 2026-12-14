@@ -1322,7 +1322,8 @@ fn same_answers(blocks: &[Block], b: usize) -> usize {
 pub(super) fn block(blocks: &[Block], b: usize, cx: &ItemContext, t: &Theme) -> AnyElement {
     let (block, newest) = (&blocks[b], b + 1 == blocks.len());
     match block {
-        Block::Text(text) => markdown::render(
+        // The reply writes itself in as it arrives (`reveal`).
+        Block::Text(text) => markdown::render_revealing(
             text,
             t,
             &CopyContext {
@@ -1334,6 +1335,7 @@ pub(super) fn block(blocks: &[Block], b: usize, cx: &ItemContext, t: &Theme) -> 
                 zooms: cx.zooms.clone(),
                 streaming: cx.busy && cx.last && newest,
             },
+            markdown::Look::Chat,
         ),
         Block::Thinking { text, open } => thinking(text, *open != cx.detailed, newest, b, cx, t),
         Block::Tool(call) => tool(call, b, blocks, cx, t),
@@ -1471,7 +1473,26 @@ fn thinking(
                     icon("icons/lightbulb.svg", t.size.step_icon, t.extra.thought).into_any_element()
                 }),
         )
-        .child(label.clone());
+        .child({
+            // "Thinking" becomes "Thought for 12s" once, in a soft fade.
+            let changed = super::motion::changed_at(
+                &format!("think-label-{key}"),
+                u64::from(streaming),
+                t.motion_ms,
+            );
+            let text = div().child(label.clone());
+            match changed {
+                Some(_) => text
+                    .with_animation(
+                        SharedString::from(format!("think-label-{key}-{label}")),
+                        Animation::new(Duration::from_millis(super::motion::played(t.motion_ms)))
+                            .with_easing(gpui::ease_out_quint()),
+                        |d, k| d.opacity(k),
+                    )
+                    .into_any_element(),
+                None => text.into_any_element(),
+            }
+        });
 
     div()
         .flex()
@@ -1513,17 +1534,17 @@ fn thinking(
                     .max_h(t.size.thinking_max)
                     .overflow_y_scroll()
                     .when(long, super::hold_wheel)
-                    .child(markdown::render_as(
+                    .child(markdown::render_revealing(
                         text,
                         t,
                         &CopyContext {
                             state: cx.state.clone(),
-                            key: format!("think-{key}"),
+                            key: format!("{key}-think"),
                             copied: cx.copied.clone(),
                             scale: cx.scale,
                             sources: cx.sources.clone(),
                             zooms: cx.zooms.clone(),
-                            streaming: false,
+                            streaming,
                         },
                         markdown::Look::Aside,
                     )),
@@ -3020,11 +3041,20 @@ pub(super) fn tool_body(
         } else {
             ""
         };
+        // Seen while it runs: its output, when it comes, writes in.
+        if call.output.trim().is_empty() {
+            super::reveal::step_lines(
+                &format!("{key}-out"),
+                "",
+                call.status == ToolStatus::Running,
+                &t.motion,
+            );
+        }
         frame()
             .children(path_bar)
             .child(io_row("IN", call.target.clone(), "", t))
             .when(!call.output.trim().is_empty(), |d| {
-                d.child(io_row("OUT", out_text, out_lang, t))
+                d.child(io_row_out(&key, out_text, out_lang, false, t))
                     .when(out_trunc.truncated, |d| {
                         let more_lbl = if out_trunc.hidden_lines > 0 {
                             format!("Show {} more lines", out_trunc.hidden_lines)
@@ -3237,7 +3267,24 @@ fn file_review(call: &ToolCall, b: usize, cx: &ItemContext, t: &Theme) -> Option
 }
 
 /// KodAct's tool I/O row: a small label, then the text in a quiet well.
+/// A tool's output row: it writes in a line at a time when it comes, each
+/// line fading in (`reveal`); output there when first seen shows at once.
+fn io_row_out(key: &str, text: SharedString, lang: &str, running: bool, t: &Theme) -> impl IntoElement {
+    let reveal_key = format!("{key}-out");
+    let body = text.trim_end();
+    let shown = super::reveal::step_lines(&reveal_key, body, running, &t.motion);
+    let (styled, vis) = markdown::with_fades(shown.fades, || {
+        markdown::code_text(body[..shown.upto].trim_end(), lang, t)
+    });
+    super::reveal::measured(&reveal_key, vis);
+    io_frame("OUT", styled, t)
+}
+
 fn io_row(label: &'static str, text: SharedString, lang: &str, t: &Theme) -> impl IntoElement {
+    io_frame(label, markdown::code_text(text.trim_end(), lang, t), t)
+}
+
+fn io_frame(label: &'static str, body: gpui::StyledText, t: &Theme) -> impl IntoElement {
     div()
         .flex()
         .gap(t.space.md)
@@ -3265,7 +3312,7 @@ fn io_row(label: &'static str, text: SharedString, lang: &str, t: &Theme) -> imp
                 .text_size(t.text.caption)
                 .line_height(relative(1.5))
                 .text_color(t.colors.text)
-                .child(markdown::code_text(text.trim_end(), lang, t)),
+                .child(body),
         )
 }
 
