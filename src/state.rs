@@ -14207,6 +14207,15 @@ fix everything under 8, render it again to check, then tell me the scores before
                     if this.update(cx, |s, cx| s.apply(id, step, cx)).is_err() {
                         return;
                     }
+                    // A denial ends the turn too: what you queued lands
+                    // now, or it would wait above the box for good.
+                    if denied {
+                        let _ = this.update(cx, |s, cx| {
+                            if s.land_queued_demo(id, cx) {
+                                s.apply(id, Step::Say(heard_after_denial().into()), cx);
+                            }
+                        });
+                    }
                     if done {
                         break;
                     }
@@ -17720,18 +17729,17 @@ impl AppState {
                 });
             }
             (Step::Denied, Some(blocks)) => {
+                let mut kind = ToolKind::Edit;
                 if let Some(Block::Tool(t)) = blocks
                     .iter_mut()
                     .rev()
                     .find(|b| matches!(b, Block::Tool(_)))
                 {
+                    kind = t.kind;
                     t.status = ToolStatus::Declined;
-                    t.output = "You declined this edit.".into();
+                    t.output = declined_output(kind).into();
                 }
-                blocks.push(Block::Text(
-                    "Understood, I won't change the file. Tell me how you'd like to proceed."
-                        .into(),
-                ));
+                blocks.push(Block::Text(denied_reply(kind).into()));
             }
             (Step::GoalCheck(criteria), _) => {
                 if let Some(g) = self.goals.get_mut(&chat) {
@@ -21061,5 +21069,38 @@ mod device_tests {
         assert_eq!(find("/etc/hosts"), None);
         // Without a list, nothing is guessed on a remote project.
         assert_eq!(super::resolve_named_file("Cargo.toml", root, None, false), None);
+    }
+}
+
+/// The demo's tool row after you declined it.
+fn declined_output(kind: ToolKind) -> &'static str {
+    match kind {
+        ToolKind::Bash => "You declined this command.",
+        _ => "You declined this edit.",
+    }
+}
+
+/// What the demo says when you decline its step.
+fn denied_reply(kind: ToolKind) -> &'static str {
+    match kind {
+        ToolKind::Bash => "Understood, I won't run it. Tell me how you'd like to proceed.",
+        _ => "Understood, I won't change the file. Tell me how you'd like to proceed.",
+    }
+}
+
+/// The demo, when a message you queued reaches it after a denial.
+fn heard_after_denial() -> &'static str {
+    "Got your message. I'll pick it up from here."
+}
+
+#[cfg(test)]
+mod denial_tests {
+    use super::*;
+
+    #[test]
+    fn a_denied_command_is_not_called_a_file_change() {
+        assert_eq!(declined_output(ToolKind::Bash), "You declined this command.");
+        assert!(denied_reply(ToolKind::Bash).contains("won't run it"));
+        assert!(denied_reply(ToolKind::Edit).contains("won't change the file"));
     }
 }
