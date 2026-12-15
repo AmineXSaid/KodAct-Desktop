@@ -1360,6 +1360,9 @@ pub struct Chat {
     pub cost_usd: f64,
     /// The coding CLI that runs it (`agents.rs`): KodAct unless chosen.
     pub agent: crate::agents::AgentKind,
+    /// The ACP agent's own id for this conversation, once it opened one:
+    /// the next process reopens it (`acp/`).
+    pub agent_session: Option<String>,
 }
 
 /// The width a web page previews at in the file view: the panel's own, a
@@ -1660,6 +1663,7 @@ impl Chat {
             chat_rules: vec![],
             cost_usd: 0.,
             agent: crate::agents::AgentKind::Kodact,
+            agent_session: None,
         }
     }
 
@@ -2891,6 +2895,11 @@ pub struct AppState {
     /// Each chat's KodAct CLI process (`backend.rs`), kept between turns, and
     /// the task that applies its events.
     sessions: std::collections::HashMap<usize, Live>,
+    /// Each ACP chat's modes as its agent offers them (id, name), and the
+    /// one it is in.
+    agent_modes: std::collections::HashMap<usize, (Vec<(String, String)>, Option<String>)>,
+    /// Each ACP chat's slash commands, as its agent lists them.
+    agent_commands: std::collections::HashMap<usize, Vec<(String, String)>>,
     /// Turn results still to come from interrupted turns, by chat: until
     /// they arrive, what the process says belongs to the stopped turn.
     stale_turns: std::collections::HashMap<usize, u32>,
@@ -3179,6 +3188,7 @@ impl AppState {
                     let provisioned = crate::remote::Provisioned {
                         forge: String::new(),
                         plugin: String::new(),
+                        home: String::new(),
                     };
                     std::collections::HashMap::from([(
                         crate::remote::Target::Wsl("Ubuntu-24.04".into()),
@@ -3401,6 +3411,8 @@ impl AppState {
             toast_reset: None,
             replies: Default::default(),
             sessions: Default::default(),
+            agent_modes: Default::default(),
+            agent_commands: Default::default(),
             stale_turns: Default::default(),
             tool_rows: Default::default(),
             command_started: Default::default(),
@@ -4239,6 +4251,7 @@ impl AppState {
                 chat_rules: c.chat_rules,
                 cost_usd: c.cost_usd,
                 agent: c.agent,
+                agent_session: c.agent_session.clone(),
                 ..Chat::new(id, project, c.title.into())
             });
             if let Some(d) = c.design_pages {
@@ -14810,6 +14823,14 @@ fix everything under 8, render it again to check, then tell me the scores before
         profile: crate::endpoints::Profile,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        let agent = self
+            .chats
+            .iter()
+            .find(|c| c.id == id)
+            .map_or(crate::agents::AgentKind::Kodact, |c| c.agent);
+        if agent != crate::agents::AgentKind::Kodact {
+            return self.start_acp_session(id, agent, profile, cx);
+        }
         let remote = self.chat_remote(id);
         let (session_id, resumable) = self
             .chats
@@ -15051,11 +15072,196 @@ fix everything under 8, render it again to check, then tell me the scores before
             Box::new(crate::backend::Session::spawn(&exe, &launch, &dir)?)
         };
         let session: Box<dyn crate::backend::ChatBackend> = session;
-        let events = session.events();
         // The thinking budget you set reaches each chat's KodAct CLI.
         if self.thinking_budget.is_some() {
             let _ = session.set_thinking_budget(self.thinking_budget);
         }
+        self.adopt_session(id, session, profile, effective_effort, relays, cx);
+        Ok(())
+    }
+
+    /// A chat on OpenCode or OMP (`acp/`): the CLI found and checked, the
+    /// profile handed to it its own way (`agents/profile_map.rs`), and the
+    /// agent's own conversation reopened when it has one. KodAct's extras
+    /// (its plugin, system prompt, browser and design tools, settings
+    /// profile) are KodAct CLI's flags, so they don't apply here.
+    fn start_acp_session(
+        &mut self,
+        id: usize,
+        agent: crate::agents::AgentKind,
+        profile: crate::endpoints::Profile,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        use crate::agents::AgentKind;
+        let resume = self
+            .chats
+            .iter()
+            .find(|c| c.id == id)
+            .and_then(|c| c.agent_session.clone());
+        let token = crate::health::token(&profile.auth)?;
+        let remote = self.chat_remote(id);
+        let mut relays: Vec<std::sync::Arc<crate::relay::Relay>> = vec![];
+        let session: Box<dyn crate::backend::ChatBackend> = if let Some(remote) = &remote {
+            self.spawn_remote_acp(id, agent, &profile, token, resume, remote, &mut relays)?
+        } else {
+            let found = crate::agents::detect::detect(agent, false);
+            let exe = found.ready()?;
+            let (args, env) = match agent {
+                AgentKind::Opencode => crate::acp::dialects::opencode::launch(
+                    &profile,
+                    token,
+                    found.version,
+                    std::env::var("OPENCODE_CONFIG_CONTENT").ok().as_deref(),
+                )?,
+                AgentKind::Omp => {
+                    crate::agents::profile_map::write_omp_models(&profile)?;
+                    crate::acp::dialects::omp::launch(&profile, token)
+                }
+                AgentKind::Kodact => return Err("KodAct chats don't run over ACP".into()),
+            };
+            let dir = self
+                .chat_project_dir(id)
+                .inspect(|d| {
+                    let _ = std::fs::create_dir_all(d);
+                })
+                .filter(|p| p.is_dir())
+                .unwrap_or_else(|| self.project_dir.clone());
+            if self.current == Some(id) {
+                self.follow_chat_folder(id);
+            }
+            let mut cmd = std::process::Command::new(&exe);
+            cmd.args(&args).envs(env).current_dir(&dir);
+            Box::new(crate::acp::AcpSession::spawn(
+                cmd,
+                crate::acp::dialects::dialect(agent),
+                dir.to_string_lossy().into_owned(),
+                resume,
+                &[],
+                agent.label(),
+            )?)
+        };
+        self.resuming.remove(&id);
+        self.adopt_session(id, session, profile, None, relays, cx);
+        // The chip's mode reaches the agent as its own (Plan is its plan mode).
+        let mode = self.mode;
+        if let Some(l) = self.sessions.get(&id) {
+            if let Ok(rid) = l.session.set_mode(mode) {
+                self.requests.insert(
+                    rid,
+                    Request::SetMode {
+                        chat: id,
+                        from: mode,
+                        mode,
+                    },
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// An OpenCode or OMP chat on WSL, SSH or a dev container. The CLI is
+    /// the one on that machine (on its PATH); its model calls come back
+    /// here through `model_proxy`, so the key, the real address and the
+    /// profile's headers stay on this computer, as for KodAct chats.
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_remote_acp(
+        &mut self,
+        id: usize,
+        agent: crate::agents::AgentKind,
+        profile: &crate::endpoints::Profile,
+        token: Option<String>,
+        resume: Option<String>,
+        remote: &crate::remote::Remote,
+        relays: &mut Vec<std::sync::Arc<crate::relay::Relay>>,
+    ) -> Result<Box<dyn crate::backend::ChatBackend>, String> {
+        use crate::agents::{profile_map, AgentKind};
+        let ready = self
+            .remote_ready
+            .get(&remote.target)
+            .cloned()
+            .ok_or_else(|| format!("Not connected to {} yet.", remote.target.label()))?;
+        let mut extra = crate::remote::Extra::default();
+        let session_key = format!("acp-{id}");
+        let port = crate::model_proxy::start()
+            .map_err(|e| format!("KodAct couldn't start its model proxy: {e}"))?;
+        if let Some(old) = self.model_routes.remove(&id) {
+            crate::model_proxy::remove(&old);
+        }
+        let (base, headers) = profile_map::proxy_route(profile, token.as_deref());
+        let route_token = crate::model_proxy::add(crate::model_proxy::Route { base, headers });
+        let there = crate::remote::forward_port(&session_key, port);
+        let proxied = profile_map::through_proxy(
+            profile,
+            &format!("http://127.0.0.1:{there}/p/{route_token}"),
+        );
+        self.model_routes.insert(id, route_token);
+        let placeholder = Some(crate::model_proxy::PLACEHOLDER_KEY.to_string());
+        let (program, args, env) = match agent {
+            AgentKind::Opencode => {
+                // The version there isn't known before it starts, so it
+                // gets 1.x's switch (an unknown variable to 2.x).
+                let (args, env) = crate::acp::dialects::opencode::launch(
+                    &proxied,
+                    placeholder,
+                    Some((1, 0, 0)),
+                    None,
+                )?;
+                ("opencode", args, env)
+            }
+            AgentKind::Omp => {
+                if !crate::app_settings::get().omp_write_remote_models {
+                    return Err(format!(
+                        "OMP on {} reads its models from its own models.yml there. Turn on \"agents.omp.writeRemoteModels\" in Settings to let KodAct add its block there.",
+                        remote.target.label()
+                    ));
+                }
+                profile_map::write_remote_omp_models(&remote.target, &proxied, &extra)?;
+                let (args, env) = crate::acp::dialects::omp::launch(&proxied, placeholder);
+                ("omp", args, env)
+            }
+            AgentKind::Kodact => return Err("KodAct chats don't run over ACP".into()),
+        };
+        // SSH carries the way back as a -R forward; WSL and containers
+        // through KodAct CLI's relay beside the session.
+        if let crate::remote::Target::Ssh(host) = &remote.target {
+            extra.accept_new_host_key = self.trusted_hosts.contains(host);
+            extra.reverse.push(format!("{there}:127.0.0.1:{port}"));
+        } else {
+            let r = crate::relay::start(&remote.target, &ready.forge, there, port, &extra)
+                .map_err(|e| e.to_string())?;
+            let r = std::sync::Arc::new(r);
+            relays.push(r.clone());
+            let label = remote.target.label();
+            let tx = self.relay_errors.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = r.wait_ready(std::time::Duration::from_secs(30)) {
+                    let _ = tx.send_blocking(format!("{label}: {e}"));
+                }
+            });
+        }
+        let (cmd, prelude) = crate::remote::launch(remote, program, &args, &env, &extra);
+        Ok(Box::new(crate::acp::AcpSession::spawn(
+            cmd,
+            crate::acp::dialects::dialect(agent),
+            ready.full_path(&remote.path),
+            resume,
+            &prelude,
+            &format!("{} on {}", agent.label(), remote.target.label()),
+        )?))
+    }
+
+    /// Starts reading a chat's new process and keeps it as the chat's live
+    /// session.
+    fn adopt_session(
+        &mut self,
+        id: usize,
+        session: Box<dyn crate::backend::ChatBackend>,
+        profile: crate::endpoints::Profile,
+        effective_effort: Option<crate::endpoints::Effort>,
+        relays: Vec<std::sync::Arc<crate::relay::Relay>>,
+        cx: &mut Context<Self>,
+    ) {
+        let events = session.events();
         self.generations += 1;
         let generation = self.generations;
         let pump = cx.spawn(async move |this, cx| {
@@ -15089,7 +15295,6 @@ fix everything under 8, render it again to check, then tell me the scores before
         if self.session_open() {
             self.refresh_session(id, cx);
         }
-        Ok(())
     }
 
     fn on_event(
@@ -15341,6 +15546,34 @@ fix everything under 8, render it again to check, then tell me the scores before
             Event::Status(line) => {
                 self.notice(chat, line, false);
                 self.fresh_block.insert(chat);
+                cx.notify();
+            }
+            Event::AgentSession { id, modes, mode } => {
+                if let Some(c) = self.chat_mut(chat) {
+                    if c.agent_session.as_deref() != Some(id.as_str()) {
+                        c.agent_session = Some(id);
+                        self.mark_dirty(chat, cx);
+                    }
+                }
+                self.agent_modes.insert(chat, (modes, mode));
+                cx.notify();
+            }
+            Event::AgentMode(m) => {
+                if let Some(entry) = self.agent_modes.get_mut(&chat) {
+                    entry.1 = Some(m.clone());
+                }
+                // The agent's plan mode is the Plan chip; leaving it, the
+                // chip goes back to the one used before.
+                let plan = m.eq_ignore_ascii_case("plan");
+                if plan && self.chat_mode(chat) != ModeId::Plan {
+                    self.mode_reported(chat, ModeId::Plan);
+                } else if !plan && self.chat_mode(chat) == ModeId::Plan {
+                    self.mode_reported(chat, ModeId::Manual);
+                }
+                cx.notify();
+            }
+            Event::AgentCommands(list) => {
+                self.agent_commands.insert(chat, list);
                 cx.notify();
             }
             Event::ModeChanged(m) => {

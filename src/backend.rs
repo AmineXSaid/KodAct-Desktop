@@ -113,6 +113,18 @@ pub enum Event {
         request_id: String,
         result: Result<Value, String>,
     },
+    /// An ACP agent opened its session (`acp/`): the agent's own id, kept
+    /// to reopen the conversation later, and the modes it offers as (id,
+    /// name) with the one it is in.
+    AgentSession {
+        id: String,
+        modes: Vec<(String, String)>,
+        mode: Option<String>,
+    },
+    /// An ACP agent switched mode itself.
+    AgentMode(String),
+    /// The slash commands an ACP agent offers, as (name, description).
+    AgentCommands(Vec<(String, String)>),
 }
 
 // ---------------------------------------------------------------- launching

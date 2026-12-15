@@ -78,6 +78,9 @@ pub struct SavedChat {
     /// files from before agents existed read back the same.
     #[serde(default, skip_serializing_if = "is_kodact")]
     pub agent: crate::agents::AgentKind,
+    /// An ACP agent's own id for the conversation (`acp/`), to reopen it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_session: Option<String>,
 }
 
 fn is_kodact(a: &crate::agents::AgentKind) -> bool {
@@ -430,6 +433,7 @@ fn save_messages(chat: &Chat, project: &Path) -> SavedChat {
         design: chat.design.clone(),
         design_pages: None,
         agent: chat.agent,
+        agent_session: chat.agent_session.clone(),
         messages: chat
             .messages
             .iter()

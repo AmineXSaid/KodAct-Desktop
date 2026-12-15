@@ -13,7 +13,8 @@
 //!   "terminal.scrollback": 10000,
 //!   "terminal.fontSize": 13,
 //!   "terminal.cursorStyle": "block",
-//!   "kodact.autoApproveSafeCommands": true
+//!   "kodact.autoApproveSafeCommands": true,
+//!   "agents.omp.writeRemoteModels": false
 //! }
 //! ```
 //!
@@ -68,6 +69,11 @@ pub struct Settings {
         alias = "forge.autoApproveSafeCommands"
     )]
     pub auto_approve_safe_commands: bool,
+    /// OMP reads its providers only from `~/.omp/agent/models.yml`, so an
+    /// OMP chat on a remote machine needs KodAct's block written there too.
+    /// Off until you turn it on: it's a write to that machine.
+    #[serde(rename = "agents.omp.writeRemoteModels")]
+    pub omp_write_remote_models: bool,
 }
 
 impl Default for Settings {
@@ -82,6 +88,7 @@ impl Default for Settings {
             font_size: 13.,
             cursor_style: CursorStyle::Block,
             auto_approve_safe_commands: true,
+            omp_write_remote_models: false,
         }
     }
 }

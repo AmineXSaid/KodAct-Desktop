@@ -7,6 +7,9 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod detect;
+pub mod profile_map;
+
 /// The coding CLI behind a chat. Fixed for the life of the chat.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[serde(rename_all = "snake_case")]

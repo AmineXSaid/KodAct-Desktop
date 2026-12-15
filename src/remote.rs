@@ -1618,6 +1618,21 @@ pub fn devcontainer_up(
 pub struct Provisioned {
     pub forge: String,
     pub plugin: String,
+    /// `$HOME` there, for a folder written with `~` where a full path is
+    /// needed (an ACP agent's working folder).
+    pub home: String,
+}
+
+impl Provisioned {
+    /// `path` with a leading `~` spelled out.
+    pub fn full_path(&self, path: &str) -> String {
+        match path.strip_prefix('~') {
+            Some(rest) if !self.home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => {
+                format!("{}{rest}", self.home.trim_end_matches('/'))
+            }
+            _ => path.to_string(),
+        }
+    }
 }
 
 /// The Linux KodAct CLI this app carries for an architecture (`uname -m`):
@@ -1718,7 +1733,11 @@ d=$(x "$1"); mkdir -p "$d" && tar -xf - -C "$d" && touch "$d/.unpacked""#
             extra,
         )?;
     }
-    Ok(Provisioned { forge, plugin })
+    Ok(Provisioned {
+        forge,
+        plugin,
+        home: info.home,
+    })
 }
 
 /// The uploaded file matches what was sent: its SHA-256 there (or, on a
