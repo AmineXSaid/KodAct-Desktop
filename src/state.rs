@@ -1358,6 +1358,8 @@ pub struct Chat {
     pub chat_rules: Vec<String>,
     /// What its turns have cost, in US dollars, as KodAct reported it.
     pub cost_usd: f64,
+    /// The coding CLI that runs it (`agents.rs`): KodAct unless chosen.
+    pub agent: crate::agents::AgentKind,
 }
 
 /// The width a web page previews at in the file view: the panel's own, a
@@ -1657,6 +1659,7 @@ impl Chat {
             worktree_wanted: false,
             chat_rules: vec![],
             cost_usd: 0.,
+            agent: crate::agents::AgentKind::Kodact,
         }
     }
 
@@ -2092,7 +2095,7 @@ fn now_secs() -> u64 {
 /// A chat's KodAct CLI process, the task applying its events, and the
 /// profile it was started on.
 struct Live {
-    session: crate::backend::Session,
+    session: Box<dyn crate::backend::ChatBackend>,
     _pump: Task<()>,
     profile: crate::endpoints::Profile,
     /// Effective `--effort` passed when this process started (`None` = Auto).
@@ -4235,6 +4238,7 @@ impl AppState {
                 worktree: c.worktree,
                 chat_rules: c.chat_rules,
                 cost_usd: c.cost_usd,
+                agent: c.agent,
                 ..Chat::new(id, project, c.title.into())
             });
             if let Some(d) = c.design_pages {
@@ -15029,7 +15033,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                     }
                 }
             }
-            crate::backend::Session::spawn_remote(remote, &ready.forge, &launch, &extra)?
+            Box::new(crate::backend::Session::spawn_remote(remote, &ready.forge, &launch, &extra)?)
         } else {
             let exe = crate::backend::find_cli().ok_or("KodAct CLI wasn't found. Reinstall KodAct (it puts kodact.exe in the bin folder beside the app), or set KODACT_CLI to its path.")?;
             // A plain chat works in a folder of its own (made now, on its
@@ -15044,9 +15048,10 @@ fix everything under 8, render it again to check, then tell me the scores before
             if self.current == Some(id) {
                 self.follow_chat_folder(id);
             }
-            crate::backend::Session::spawn(&exe, &launch, &dir)?
+            Box::new(crate::backend::Session::spawn(&exe, &launch, &dir)?)
         };
-        let events = session.events.clone();
+        let session: Box<dyn crate::backend::ChatBackend> = session;
+        let events = session.events();
         // The thinking budget you set reaches each chat's KodAct CLI.
         if self.thinking_budget.is_some() {
             let _ = session.set_thinking_budget(self.thinking_budget);
