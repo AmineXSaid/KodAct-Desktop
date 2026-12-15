@@ -487,6 +487,13 @@ impl Render for BrowserView {
         let s = self.state.read(cx);
         let page = &s.web_page;
         let running = s.web.is_some();
+        // A web page file opening in the panel: the tab is still blank while
+        // it loads, so say that, not the start page's "Where to?".
+        let opening = s
+            .doc
+            .as_ref()
+            .filter(|f| f.is_html() && !s.source_view)
+            .map(|f| f.name.clone());
         let agent = s
             .chat()
             .is_some_and(|c| super::workbench::agent_browsing(&c.messages, s.busy()));
@@ -1083,9 +1090,13 @@ impl Render for BrowserView {
                             div()
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(t.colors.text_strong)
-                                .child(if running { "Where to?" } else { "Starting the browser…" }),
+                                .child(match &opening {
+                                    Some(name) => format!("Opening {name}…"),
+                                    None if running => "Where to?".to_string(),
+                                    None => "Starting the browser…".to_string(),
+                                }),
                         )
-                        .child(
+                        .when(opening.is_none(), |d| d.child(
                             div()
                                 .max_w(px(300.))
                                 .text_center()
@@ -1093,7 +1104,7 @@ impl Render for BrowserView {
                                 .line_height(relative(1.5))
                                 .text_color(t.colors.text_muted)
                                 .child("Type an address or a search above. When KodAct browses for you, you watch it here, and can take over at any time."),
-                        ),
+                        )),
                 )
             })
             .when(missing, |d| {
