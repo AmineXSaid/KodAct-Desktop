@@ -508,6 +508,9 @@ impl Render for BrowserView {
         let secure = page.url.starts_with("https://");
         let (tabs, active) = (page.tabs.clone(), page.active.clone());
         let (frame, loading, error) = (page.frame.clone(), page.loading, page.error.clone());
+        // No browser on the computer: the tab is only the calm page that
+        // gets one, with no tabs, address bar or access note around it.
+        let missing = page.missing;
         let frame_info = page.frame_info;
         let zoom = s.web_zoom;
         self.zoom = zoom;
@@ -1068,7 +1071,7 @@ impl Render for BrowserView {
                 }
             }))
             // A start page over a blank tab.
-            .when(blank && error.is_none(), |d| {
+            .when(blank && error.is_none() && !missing, |d| {
                 d.child(
                     div()
                         .absolute()
@@ -1104,6 +1107,50 @@ impl Render for BrowserView {
                         )),
                 )
             })
+            .when(missing, |d| {
+                let setter = self.state.clone();
+                d.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap(t.space.sm)
+                        .p(t.space.xxl)
+                        .bg(t.extra.panel)
+                        .child(icon("icons/globe.svg", t.size.icon_lg, t.colors.text_subtle))
+                        .child(
+                            div()
+                                .pt(t.space.xs)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(t.colors.text_strong)
+                                .child("No browser on this computer yet"),
+                        )
+                        .child(
+                            div()
+                                .max_w(px(300.))
+                                .text_center()
+                                .text_size(t.text.body_sm)
+                                .line_height(relative(1.5))
+                                .text_color(t.colors.text_muted)
+                                .child("KodAct browses with Chrome, Edge or Chromium. Install one and come back: the browser starts here."),
+                        )
+                        .child(
+                            div().pt(t.space.sm).child(
+                                super::button::Button::secondary("web-set-up", "Set up the browser")
+                                    .compact()
+                                    .with_icon("icons/download.svg")
+                                    .on_click(move |_, _, cx| {
+                                        setter.update(cx, |s, cx| s.set_up_browser(cx))
+                                    }),
+                            ),
+                        ),
+                )
+            })
             .children(error.map(|e| {
                 div()
                     .absolute()
@@ -1128,11 +1175,8 @@ impl Render for BrowserView {
                             .child(e),
                     )
                     .child(
-                        crate::theme::ghost_button(&t, "Try again")
-                            .id("web-retry")
-                            .role(gpui::accesskit::Role::Button)
-                            .aria_label("Try again")
-                            .map(|d| crate::ui::button::reachable(d, &t))
+                        super::button::Button::secondary("web-retry", "Try again")
+                            .compact()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.state.update(cx, |s, cx| {
                                     s.web_page.error = None;
@@ -1557,9 +1601,9 @@ impl Render for BrowserView {
             .size_full()
             .flex()
             .flex_col()
-            .when(!presenting && !bare, |d| {
-                d.child(tab_strip).child(bar).child(progress)
-            })
+            // The tab row only once there is a tab to show: no lone "+".
+            .when(!presenting && !bare && !missing && !tabs.is_empty(), |d| d.child(tab_strip))
+            .when(!presenting && !bare && !missing, |d| d.child(bar).child(progress))
             .child(
                 div()
                     .flex_1()
@@ -1569,7 +1613,7 @@ impl Render for BrowserView {
                     .children(outline_rail)
                     .child(viewport.min_w_0().children(present_controls)),
             )
-            .when(!presenting && !bare, |d| {
+            .when(!presenting && !bare && !missing, |d| {
                 d.child(
                     // The agent's access, said once at the foot.
                     div()
@@ -1629,12 +1673,8 @@ impl Render for BrowserView {
                         }))
                         .when(!browser_on, |d| {
                             d.child(
-                                div()
-                                    .id("web-agent-on")
-                                    .cursor_pointer()
-                                    .text_color(t.colors.primary)
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child("Turn on")
+                                super::button::Button::ghost("web-agent-on", "Turn on")
+                                    .compact()
                                     .on_click(|_, window, cx| {
                                         window.dispatch_action(Box::new(super::ToggleBrowser), cx)
                                     }),

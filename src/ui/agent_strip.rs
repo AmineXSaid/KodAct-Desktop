@@ -1,7 +1,8 @@
-//! The Agents panel's strip of agent pills: one per agent, with its status
-//! icon and name, the current one emphasised. With many agents it scrolls
+//! The Agents panel's row of agent cards: one per agent, its status icon
+//! and name over its kind and time, the open one on the raised selected
+//! ground. With many agents it scrolls
 //! sideways; the current pill is scrolled into view when it changes, and
-//! the pills fade into the panel's edge instead of being cut mid-word.
+//! the cards fade into the panel's edge instead of being cut mid-word.
 
 use gpui::{div, prelude::*, px, AnyElement, Entity, FontWeight, ScrollHandle, SharedString};
 
@@ -33,28 +34,56 @@ pub fn render(
         let st = super::agent_roster::status(r);
         let selector = state.clone();
         let id = r.id.clone();
+        // A card: its status and name, then its kind and time, so each
+        // agent reads at a glance without opening it. The open one takes
+        // the sidebar's raised selected ground.
+        let took = r
+            .ended
+            .unwrap_or_else(std::time::Instant::now)
+            .saturating_duration_since(r.started);
+        let meta = if r.kind.is_empty() {
+            super::agents_view::elapsed(took)
+        } else {
+            format!("{} · {}", r.kind, super::agents_view::elapsed(took))
+        };
         let inner = div()
             .min_w_0()
             .flex()
-            .items_center()
-            .gap(t.space.tight)
-            .h(t.size.control)
+            .flex_col()
+            .gap(px(2.))
             .px(t.space.snug)
+            .py(t.space.xs + px(1.))
             .rounded(t.radius.compact)
-            .border_1()
-            .border_color(if on {
-                t.extra.border_strong
-            } else {
-                gpui::transparent_black()
-            })
-            .when(on, |d| d.bg(t.colors.surface).shadow(t.elevation_grain()))
-            .hover(move |s| s.bg(hover))
-            .child(super::agents_view::status_icon(
-                st,
-                t,
-                t.size.icon_xs,
-                format!("agent-tab-spin-{i}"),
-            ))
+            .map(|d| if on { crate::theme::selected(t, d) } else { d })
+            .hover(move |s| if on { s } else { s.bg(hover) })
+            .child(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(t.space.tight)
+                    .child(super::agents_view::status_icon(
+                        st,
+                        t,
+                        t.size.icon_xs,
+                        format!("agent-tab-spin-{i}"),
+                    ))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .text_size(t.text.caption)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(if on {
+                                t.colors.text_strong
+                            } else {
+                                t.colors.text
+                            })
+                            .child(r.task.clone()),
+                    ),
+            )
             .child(
                 div()
                     .min_w_0()
@@ -62,17 +91,8 @@ pub fn render(
                     .overflow_hidden()
                     .text_ellipsis()
                     .text_size(t.text.caption)
-                    .font_weight(if on {
-                        FontWeight::SEMIBOLD
-                    } else {
-                        FontWeight::MEDIUM
-                    })
-                    .text_color(if on {
-                        t.colors.text_strong
-                    } else {
-                        t.colors.text_muted
-                    })
-                    .child(r.task.clone()),
+                    .text_color(t.colors.text_muted)
+                    .child(meta),
             );
         let pill = super::button::KeyRow::new(
             ("agent-tab", i),

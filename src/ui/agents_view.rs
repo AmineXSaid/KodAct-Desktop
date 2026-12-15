@@ -36,33 +36,15 @@ fn status_of(run: &AgentRun) -> ToolStatus {
     super::agent_roster::status(run)
 }
 
-/// The small ghost Stop pill used in the header and footer.
+/// The quiet Stop button used in the header and footer: the panel's one
+/// ghost button, with the stop square.
 fn stop_button(
-    t: &Theme,
     id: impl Into<gpui::ElementId>,
-    label: &str,
-) -> gpui::Stateful<gpui::Div> {
-    let hover = t.colors.hover;
-    div()
-        .id(id)
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap(t.space.xs)
-        .h(px(26.))
-        .px(t.space.sm + px(2.))
-        .rounded(t.radius.compact)
-        .text_size(t.text.caption)
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(t.colors.text_muted)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .child(icon(
-            "icons/square.svg",
-            t.size.icon_xs,
-            t.colors.text_muted,
-        ))
-        .child(label.to_string())
+    label: &'static str,
+) -> super::button::Button {
+    super::button::Button::ghost(id, label)
+        .compact()
+        .with_icon("icons/square.svg")
 }
 
 /// An agent's status as an icon (the strip, the jumper, the footer).
@@ -91,27 +73,6 @@ fn run_status_icon(status: ToolStatus, t: &Theme, size: gpui::Pixels, key: Strin
             icon("icons/check.svg", size, t.colors.text_muted).into_any_element()
         }
     }
-}
-
-fn nav_icon_button(
-    t: &Theme,
-    id: impl Into<gpui::ElementId>,
-    path: &'static str,
-    tip: &'static str,
-) -> gpui::Stateful<gpui::Div> {
-    let hover = t.colors.hover;
-    div()
-        .id(id)
-        .flex_none()
-        .size(px(26.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(t.radius.compact)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .child(icon(path, t.size.icon_sm, t.colors.text_muted))
-        .tooltip(move |w, cx| gpui::component::tooltip::Tooltip::new(tip).build(w, cx))
 }
 
 pub struct View<'a> {
@@ -336,88 +297,38 @@ pub fn render(
     let compact_split = !v.full && v.runs.len() > 1;
     let equal_row = compact_split && v.runs.len() <= 3;
 
-    let prev_state = state.clone();
-    let next_state = state.clone();
     let full_state = state.clone();
-    let full_hover = t.colors.hover;
     let jumper_open = ui_toggles.contains(super::AGENT_JUMPER);
-    let jumper_button = super::agent_jumper::button(active_idx, v.runs, jumper_open, &state, t);
-    let jumper_popover = jumper_open.then(|| {
-        super::agent_jumper::popover(
-            v.runs,
-            active_idx,
-            ui_toggles,
-            compact_split,
-            v.jumper_focus.take(),
-            &state,
-            t,
-        )
+    // The jumper ("4/9 ▾") only where the cards can't all show at once; a
+    // few agents are all in the row, so the row alone switches between them
+    // (← → step through them, Ctrl Shift J opens the list).
+    let many = v.runs.len() > 3;
+    let jumper = (many || jumper_open).then(|| {
+        div()
+            .relative()
+            .flex_none()
+            .child(super::agent_jumper::button(active_idx, v.runs, jumper_open, &state, t))
+            .children(jumper_open.then(|| {
+                super::agent_jumper::popover(
+                    v.runs,
+                    active_idx,
+                    ui_toggles,
+                    compact_split,
+                    v.jumper_focus.take(),
+                    &state,
+                    t,
+                )
+            }))
     });
 
-    let nav_cluster = div()
-        .relative()
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap(px(4.))
-        .when(v.runs.len() > 1, |d| {
-            d.child(
-                nav_icon_button(t, "agent-prev", "icons/arrow-left.svg", "Previous agent")
-                    .on_click(move |_, _, cx| {
-                        prev_state.update(cx, |s, cx| s.cycle_agent(-1, cx))
-                    }),
-            )
-            .child(jumper_button)
-            .child(
-                nav_icon_button(t, "agent-next", "icons/arrow-right.svg", "Next agent")
-                    .on_click(move |_, _, cx| {
-                        next_state.update(cx, |s, cx| s.cycle_agent(1, cx))
-                    }),
-            )
-            .children(jumper_popover)
-        });
-
-    let full_button = super::button::KeyRow::new(
+    let full_button = super::button::Button::icon(
         "agent-full-view",
-        SharedString::from(if v.full {
-            "Switch to split view"
-        } else {
-            "Expand inspector to full view"
-        }),
-        div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(5.))
-            .h(px(26.))
-            .px(t.space.sm + px(2.))
-            .rounded(t.radius.compact)
-            .when(v.full, |d| d.bg(t.colors.primary_tint))
-            .hover(move |s| s.bg(full_hover))
-            .text_size(t.text.caption)
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(if v.full {
-                t.colors.primary
-            } else {
-                t.colors.text
-            })
-            .child(icon(
-                if v.full {
-                    "icons/split.svg"
-                } else {
-                    "icons/maximize-2.svg"
-                },
-                t.size.icon_xs,
-                if v.full {
-                    t.colors.primary
-                } else {
-                    t.colors.text_muted
-                },
-            ))
-            .child(if v.full { "Split view" } else { "Full view" }),
+        if v.full { "icons/split.svg" } else { "icons/maximize-2.svg" },
+        if v.full { "Back to split view" } else { "Full view" },
     )
-    .expanded(v.full)
-    .on_activate(move |_, cx| full_state.update(cx, |s, cx| s.toggle_panel_full(cx)));
+    .compact()
+    .selected(v.full)
+    .on_click(move |_, _, cx| full_state.update(cx, |s, cx| s.toggle_panel_full(cx)));
 
     let tabs_strip = super::agent_strip::render(
         v.runs,
@@ -429,46 +340,31 @@ pub fn render(
         t,
     );
 
-    let switcher_base = div()
+    // One row: the agents as cards, then the jumper (many agents) and Full
+    // view, as quiet as the panel's other tabs. ← → step between the cards.
+    let cycler = state.clone();
+    let switcher = div()
+        .on_key_down(move |ev, _, cx| {
+            let delta = match ev.keystroke.key.as_str() {
+                "left" => -1,
+                "right" => 1,
+                _ => return,
+            };
+            cx.stop_propagation();
+            cycler.update(cx, |s, cx| s.cycle_agent(delta, cx));
+        })
         .flex_none()
         .px(t.space.md)
-        .py(t.space.xs + px(2.))
+        .py(t.space.sm)
         .border_b_1()
         .border_color(t.colors.border)
-        .bg(t.extra.panel);
-
-    let switcher = if compact_split {
-        switcher_base
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(t.space.sm)
-                    .child(nav_cluster)
-                    .child(full_button),
-            )
-            .child(tabs_strip)
-    } else {
-        switcher_base
-            .flex()
-            .items_center()
-            .gap(t.space.sm)
-            .child(div().flex_1().min_w_0().child(tabs_strip))
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(nav_cluster)
-                    .child(full_button),
-            )
-    };
+        .bg(t.extra.panel)
+        .flex()
+        .items_center()
+        .gap(t.space.sm)
+        .child(div().flex_1().min_w_0().child(tabs_strip))
+        .children(jumper)
+        .child(full_button);
 
     // ---- 2. Focused Agent Header + At-a-Glance Summary Strip ----
     let stopper = state.clone();
@@ -547,7 +443,7 @@ pub fn render(
                 )
                 .when(status == ToolStatus::Running && !run.stopping, |d| {
                     d.child(
-                        stop_button(t, "agent-head-stop", "Stop").on_click(move |_, _, cx| {
+                        stop_button("agent-head-stop", "Stop").on_click(move |_, _, cx| {
                             stopper.update(cx, |s, cx| s.stop_agent(&stop_id, cx));
                         }),
                     )
@@ -1101,108 +997,62 @@ pub fn render(
     let copier = state.clone();
     let copy_id = run.id.clone();
     let stop_all_state = state;
-    let copy_hover = t.colors.hover;
 
-    let footer_summary = if running > 0 {
-        if v.runs.len() > 1 {
-            super::agent_roster::Counts::of(v.runs).running_line()
-        } else {
-            super::agent_roster::status_line(ToolStatus::Running, run.steps.len(), Some(took))
-        }
-    } else if v.runs.len() > 1 {
-        super::agent_roster::agent_line(active_idx, v.runs.len(), run.steps.len(), took)
-    } else {
-        super::agent_roster::status_line(super::agent_roster::status(run), run.steps.len(), Some(took))
-    };
-
-    let footer = div()
-        .flex_none()
-        .h(px(42.))
-        .px(t.space.md)
-        .border_t_1()
-        .border_color(t.colors.border)
-        .bg(t.extra.panel)
-        .flex()
-        .items_center()
-        .gap(t.space.sm)
-        .child(run_status_icon(
-            status,
-            t,
-            t.size.icon_sm,
-            format!("agent-foot-spin-{}", run.id),
-        ))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .text_size(t.text.caption)
-                .text_color(t.colors.text_muted)
-                .child(footer_summary),
-        )
-        .when(has_copyable, |d| {
-            d.child(
+    // The footer says only what the row above can't: how many still run.
+    // The open agent's own state and time are in its header, so they aren't
+    // repeated here, and with nothing to say or do the footer stays away.
+    let footer_summary =
+        (running > 0 && v.runs.len() > 1).then(|| super::agent_roster::Counts::of(v.runs).running_line());
+    let stop_all = stoppable > 1 || (stoppable == 1 && status != ToolStatus::Running);
+    let footer = (footer_summary.is_some() || has_copyable || stop_all).then(|| {
+        div()
+            .flex_none()
+            .h(px(42.))
+            .px(t.space.md)
+            .border_t_1()
+            .border_color(t.colors.border)
+            .bg(t.extra.panel)
+            .flex()
+            .items_center()
+            .gap(t.space.sm)
+            .child(
                 div()
-                    .id(SharedString::from(format!("agent-copy-{}", run.id)))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .h(px(26.))
-                    .px(t.space.sm + px(2.))
-                    .rounded(t.radius.compact)
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
                     .text_size(t.text.caption)
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(if did_copy {
-                        t.extra.success
-                    } else {
-                        t.colors.text
-                    })
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(copy_hover))
-                    .child(icon(
-                        if did_copy {
-                            "icons/check.svg"
-                        } else {
-                            "icons/copy.svg"
-                        },
-                        t.size.icon_xs,
-                        if did_copy {
-                            t.extra.success
-                        } else {
-                            t.colors.text_muted
-                        },
-                    ))
-                    .child(if did_copy { "Copied" } else { "Copy output" })
+                    .text_color(t.colors.text_muted)
+                    .children(footer_summary),
+            )
+            .when(has_copyable, |d| {
+                d.child(
+                    super::button::Button::ghost(
+                        SharedString::from(format!("agent-copy-{}", run.id)),
+                        if did_copy { "Copied" } else { "Copy output" },
+                    )
+                    .compact()
+                    .with_icon(if did_copy { "icons/check.svg" } else { "icons/copy.svg" })
                     .on_click(move |_, _, cx| {
                         copier.update(cx, |s, cx| s.copy_agent_output(&copy_id, cx));
                     }),
-            )
-        })
-        .when(
-            stoppable > 1 || (stoppable == 1 && status != ToolStatus::Running),
-            |d| {
-                let label = if stoppable > 1 {
-                    "Stop all"
-                } else {
-                    "Stop running"
-                };
+                )
+            })
+            .when(stop_all, |d| {
+                let label = if stoppable > 1 { "Stop all" } else { "Stop running" };
                 d.child(
-                    stop_button(t, "agent-footer-stop-all", label)
-                        .tooltip(|w, cx| {
-                            gpui::component::tooltip::Tooltip::new(
-                                "Stop every running agent; KodAct carries on with what they found (Ctrl+Shift+Esc)",
-                            )
-                            .build(w, cx)
-                        })
+                    stop_button("agent-footer-stop-all", label)
+                        .describe(
+                            "Stop every running agent; KodAct carries on with what they found (Ctrl+Shift+Esc)",
+                        )
+                        .tooltip(true)
                         .on_click(move |_, _, cx| {
                             stop_all_state.update(cx, |s, cx| s.stop_agents(cx));
                         }),
                 )
-            },
-        );
+            })
+    });
 
     div()
         .flex_1()
@@ -1220,7 +1070,7 @@ pub fn render(
                 .overflow_y_scroll()
                 .child(body_content),
         )
-        .child(footer)
+        .children(footer)
         .into_any_element()
 }
 

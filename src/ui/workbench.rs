@@ -71,6 +71,101 @@ pub fn todos(messages: &[Message]) -> Vec<(ToolStatus, String)> {
         .collect()
 }
 
+/// What the chat did for one task of its list while it was in progress:
+/// how long that work took, the sub-agents KodAct started for it (by what
+/// they were asked), and its latest calls, oldest first.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StepWork {
+    pub took: Option<std::time::Duration>,
+    pub agents: Vec<String>,
+    pub recent: Vec<String>,
+}
+
+/// How many of a task's latest calls its opened row shows.
+const RECENT: usize = 3;
+
+/// Each task's work, by its text: every call made between the list marking
+/// the task in progress and the list moving on counts toward it. Read from
+/// the chat's blocks, so it is there again when the chat is reloaded.
+pub fn step_work(messages: &[Message]) -> std::collections::HashMap<String, StepWork> {
+    use super::todo_card::{is_todo, TodoList, TodoState};
+    let mut out: std::collections::HashMap<String, StepWork> = Default::default();
+    let mut active: Vec<String> = vec![];
+    for call in tools(messages) {
+        if is_todo(call) {
+            active = TodoList::from_call(call)
+                .items
+                .into_iter()
+                .filter(|i| i.state == TodoState::Active)
+                .map(|i| i.text)
+                .collect();
+            continue;
+        }
+        for text in &active {
+            let w = out.entry(text.clone()).or_default();
+            if let Some(d) = call.took {
+                w.took = Some(w.took.unwrap_or_default() + d);
+            }
+            if crate::state::is_agent_tool(&call.target) {
+                if let Some(n) = &call.note {
+                    w.agents.push(n.to_string());
+                }
+            }
+            w.recent.push(call_line(call));
+            if w.recent.len() > RECENT {
+                w.recent.remove(0);
+            }
+        }
+    }
+    out
+}
+
+/// A call in a few words, as its row in the reply says it: "Edited
+/// workspace.rs", "Ran cargo test", or a command's own description.
+fn call_line(call: &crate::state::ToolCall) -> String {
+    use crate::state::ToolKind;
+    let what = match call.kind {
+        ToolKind::Read | ToolKind::Edit | ToolKind::Write => call
+            .target
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(&call.target)
+            .to_string(),
+        _ if crate::state::is_agent_tool(&call.target) => {
+            return format!("Started an agent: {}", call.note.as_deref().unwrap_or("a task"));
+        }
+        // A command's own description already says what it does.
+        ToolKind::Bash if call.note.is_some() => {
+            return call.note.as_deref().unwrap_or_default().to_string();
+        }
+        _ => call.target.to_string(),
+    };
+    let what: String = if what.chars().count() > 48 {
+        what.chars().take(47).chain(['…']).collect()
+    } else {
+        what
+    };
+    format!("{} {what}", call.kind.verb(call.status))
+}
+
+/// The project files the chat edited or wrote, by their paths in the
+/// project, each once, in the order they first changed.
+pub fn edited(messages: &[Message], project_dir: &std::path::Path) -> Vec<String> {
+    use crate::state::ToolKind;
+    let mut out: Vec<String> = vec![];
+    for c in tools(messages) {
+        if !matches!(c.kind, ToolKind::Edit | ToolKind::Write) || c.status != ToolStatus::Done {
+            continue;
+        }
+        if let Some(p) = super::explorer::in_project(&c.target, project_dir) {
+            if !out.contains(&p) {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
 /// Every file the chat made, newest first, each name once.
 pub fn files(messages: &[Message]) -> Vec<FileRef> {
     let mut out: Vec<FileRef> = vec![];
@@ -123,25 +218,9 @@ fn tools(messages: &[Message]) -> impl Iterator<Item = &crate::state::ToolCall> 
         })
 }
 
-fn icon_button(
-    t: &Theme,
-    id: &'static str,
-    path: &'static str,
-    tip: &'static str,
-) -> gpui::Stateful<gpui::Div> {
-    let hover = t.colors.hover;
-    div()
-        .id(id)
-        .flex_none()
-        .size(t.size.control)
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(t.radius.button)
-        .cursor_pointer()
-        .hover(move |st| st.bg(hover))
-        .child(icon(path, t.size.icon, t.colors.text_muted))
-        .tooltip(move |window, cx| gpui::component::tooltip::Tooltip::new(tip).build(window, cx))
+/// An icon action in a tab's bar: the panel's one quiet icon button.
+fn icon_button(id: &'static str, path: &'static str, tip: &'static str) -> super::button::Button {
+    super::button::Button::icon(id, path, tip).compact()
 }
 
 /// A quiet note in the middle of an empty tab, with an optional action.
@@ -172,11 +251,42 @@ fn empty(t: &Theme, title: &str, body: &str, action: Option<AnyElement>) -> AnyE
         .into_any_element()
 }
 
+/// What the Plan tab knows of its tasks beyond their list: each one's work
+/// (`step_work`), what the one in progress is called while it is done, and
+/// the chat's agents, to name who did a task.
+struct Steps<'a> {
+    work: std::collections::HashMap<String, StepWork>,
+    doing: Option<String>,
+    runs: &'a [crate::state::AgentRun],
+}
+
+impl Steps<'_> {
+    /// Who did a task and how long it took: "KodAct · 1m 04s", "Explore
+    /// agent · 12s", "2 agents". Nothing for a task no work is known for.
+    fn line(&self, text: &str) -> Option<String> {
+        let w = self.work.get(text)?;
+        let who = match w.agents.as_slice() {
+            [] => "KodAct".to_string(),
+            [one] => match self.runs.iter().find(|r| &r.task == one).map(|r| r.kind.as_str()) {
+                Some(k) if !k.is_empty() => format!("{k} agent"),
+                _ => "An agent".to_string(),
+            },
+            many => format!("{} agents", many.len()),
+        };
+        Some(match w.took.filter(|d| !d.is_zero()) {
+            Some(d) => format!("{who} · {}", super::agents_view::elapsed(d)),
+            None => who,
+        })
+    }
+}
+
 /// The Plan tab's task list, as calm as the Session tab: "Tasks" and how
 /// many are done, over a hairline that fills as tasks finish (gliding to its
 /// new share), then each task with the reply's card's mark, rising in one
-/// after another.
-fn tasks(t: &Theme, todos: &[(ToolStatus, String)], hot: bool) -> AnyElement {
+/// after another. Each task done or under way says who did it and how long
+/// it took; the one in progress opens, with what it is doing and its latest
+/// steps.
+fn tasks(t: &Theme, todos: &[(ToolStatus, String)], hot: bool, steps: &Steps) -> AnyElement {
     use gpui::AnimationExt as _;
     let n = todos.len();
     let done = todos.iter().filter(|(s, _)| *s == ToolStatus::Done).count();
@@ -230,10 +340,70 @@ fn tasks(t: &Theme, todos: &[(ToolStatus, String)], hot: bool) -> AnyElement {
         .bg(t.colors.border)
         .child(fill);
     let rows = todos.iter().enumerate().map(|(i, (status, text))| {
+        let current = *status == ToolStatus::Running;
+        let caption = |line: String| {
+            div()
+                .text_size(t.text.caption)
+                .text_color(t.colors.text_muted)
+                .child(line)
+        };
+        let body = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .child(
+                div()
+                    .text_size(t.text.body_sm)
+                    .line_height(relative(1.45))
+                    .text_color(match status {
+                        ToolStatus::Done => t.colors.text_muted,
+                        ToolStatus::Running if hot => t.colors.text_strong,
+                        _ => t.colors.text,
+                    })
+                    .child(text.clone()),
+            )
+            .when(*status != ToolStatus::Declined, |d| {
+                d.children(steps.line(text).map(caption))
+            })
+            // The task in progress, opened: what it is doing now and its
+            // latest steps, each a quiet line.
+            .when(current, |d| {
+                let recent = steps.work.get(text).map(|w| w.recent.clone()).unwrap_or_default();
+                d.children(
+                    steps
+                        .doing
+                        .clone()
+                        .filter(|doing| doing != text)
+                        .map(|doing| caption(doing).text_color(t.colors.text)),
+                )
+                .when(!recent.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .mt(t.space.xs)
+                            .pl(t.space.sm)
+                            .border_l_1()
+                            .border_color(t.colors.border)
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .children(recent.into_iter().map(|line| {
+                                caption(line).truncate()
+                            })),
+                    )
+                })
+            });
         let row = div()
             .flex()
             .items_start()
             .gap(t.space.sm)
+            .when(current, |d| {
+                crate::theme::selected(t, d)
+                    .rounded(t.radius.card)
+                    .mx(-t.space.sm)
+                    .p(t.space.sm)
+            })
             // The reply's card's marks, so the two read alike.
             .child(div().pt(px(2.)).child(super::todo_card::mark(
                 match status {
@@ -245,19 +415,7 @@ fn tasks(t: &Theme, todos: &[(ToolStatus, String)], hot: bool) -> AnyElement {
                 format!("todo-{i}").into(),
                 t,
             )))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(t.text.body_sm)
-                    .line_height(relative(1.45))
-                    .text_color(match status {
-                        ToolStatus::Done => t.colors.text_muted,
-                        ToolStatus::Running if hot => t.colors.text_strong,
-                        _ => t.colors.text,
-                    })
-                    .child(text.clone()),
-            );
+            .child(body);
         super::motion::row_in_full(row, SharedString::from(format!("plan-task-in-{i}")), i, t)
     });
     div()
@@ -311,10 +469,10 @@ pub struct View<'a> {
     pub project_name: String,
     pub project_dir: &'a std::path::Path,
     pub explorer_menu: Option<&'a (crate::state::ExplorerItem, gpui::Point<gpui::Pixels>)>,
-    /// The Session tab's cards, built while it shows, and its Lens readout
-    /// (the context's share, once counted).
+    /// The Session tab's cards, built while it shows. Its tab carries no
+    /// readout: the context's share shows in the composer and in the tab's
+    /// Context card, never a third time.
     pub session: Option<AnyElement>,
-    pub session_readout: Option<(f32, String)>,
     /// The live line while the chat works (`session_panel::live_line`),
     /// pinned under the header on every tab.
     pub live: Option<AnyElement>,
@@ -335,8 +493,8 @@ fn plan_bar(
     let step = |id: &'static str, path: &'static str, tip: &'static str, to: Option<usize>| {
         let state = state.clone();
         let on = to.is_some();
-        icon_button(t, id, path, tip)
-            .when(!on, |d| d.opacity(0.35).cursor_default())
+        icon_button(id, path, tip)
+            .disabled(!on)
             .on_click(move |_, _, cx| {
                 if let Some(to) = to {
                     state.update(cx, |s, cx| s.show_plan_version(to, total, cx));
@@ -429,7 +587,6 @@ fn plan_bar(
         )
         .child(
             icon_button(
-                t,
                 "plan-copy",
                 if copied {
                     "icons/check.svg"
@@ -444,7 +601,7 @@ fn plan_bar(
             }),
         )
         .child(
-            icon_button(t, "plan-download", "icons/download.svg", "Download")
+            icon_button("plan-download", "icons/download.svg", "Download")
                 .on_click(move |_, _, cx| saver.update(cx, |s, cx| s.download(&file, cx))),
         )
         .into_any_element()
@@ -482,8 +639,8 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
     let header = super::panel_chrome::header(
         t,
         {
-            // Each view's one figure: tasks done, agents finished, files made.
-            let done = todos.iter().filter(|(s, _)| *s == ToolStatus::Done).count();
+            // A view's one figure where its own page doesn't already show
+            // it: the agents finished.
             let running = v.agents.iter().filter(|r| r.ended.is_none()).count();
             let of = |a: usize, b: usize| (b > 0).then(|| format!("{a}/{b}"));
             let item = |which, label, icon, readout, live, key| super::lens::Item {
@@ -491,28 +648,26 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                 label,
                 icon,
                 readout,
-                meter: None,
                 live,
                 key,
             };
             super::lens::Lens::new(
                 vec![
-                    super::lens::Item {
-                        meter: v.session_readout.as_ref().map(|(f, _)| *f),
-                        ..item(
-                            PanelTab::Session,
-                            "Session",
-                            "icons/rows-3.svg",
-                            v.session_readout.as_ref().map(|(_, p)| p.clone()),
-                            false,
-                            "",
-                        )
-                    },
+                    item(
+                        PanelTab::Session,
+                        "Session",
+                        "icons/rows-3.svg",
+                        None,
+                        false,
+                        "",
+                    ),
+                    // The Plan's count is in its list's head ("3 of 5"),
+                    // so its tab doesn't say it again.
                     item(
                         PanelTab::Plan,
                         "Plan",
                         "icons/square-check.svg",
-                        of(done, todos.len()),
+                        None,
                         false,
                         "1",
                     ),
@@ -524,11 +679,12 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                         running > 0,
                         "2",
                     ),
+                    // Files counts its own ("In this chat 3"), as Plan does.
                     item(
                         PanelTab::Files,
                         "Files",
                         "icons/file.svg",
-                        (!files.is_empty()).then(|| files.len().to_string()),
+                        None,
                         false,
                         "3",
                     ),
@@ -568,11 +724,8 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                 "No plan yet",
                 "Plans and task lists show here. Switch to Plan mode and ask for something to start.",
                 Some(
-                    crate::theme::ghost_button(t, "Switch to Plan")
-                        .id("plan-empty-switch")
-                        .role(gpui::accesskit::Role::Button)
-                        .aria_label("Switch to Plan")
-                        .map(|d| crate::ui::button::reachable(d, t))
+                    super::button::Button::secondary("plan-empty-switch", "Switch to Plan")
+                        .compact()
                         .on_click(move |_, _, cx| {
                             planner.update(cx, |s, cx| {
                                 s.set_mode(crate::modes::ModeId::Plan, cx)
@@ -583,7 +736,18 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
             )
         }
         PanelTab::Plan => pad(div())
-            .when(!todos.is_empty(), |d| d.child(tasks(t, &todos, hot)))
+            .when(!todos.is_empty(), |d| {
+                let steps = Steps {
+                    work: step_work(v.messages),
+                    doing: super::todo_card::TodoList::latest(v.messages)
+                        .items
+                        .into_iter()
+                        .find(|i| i.state == super::todo_card::TodoState::Active)
+                        .and_then(|i| i.doing),
+                    runs: v.agents,
+                };
+                d.child(tasks(t, &todos, hot, &steps))
+            })
             .when(!todos.is_empty() && plan.is_some(), |d| {
                 d.child(div().h(px(1.)).w_full().bg(t.colors.border))
             })
@@ -641,6 +805,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
         // The explorer: this chat's files in their folders, then the project.
         PanelTab::Files => super::explorer::render(
             super::explorer::View {
+                edited: edited(v.messages, v.project_dir),
                 files,
                 open: v.open_doc,
                 toggles: v.ui_toggles,
@@ -793,6 +958,43 @@ mod tests {
         assert_eq!(t[0], (ToolStatus::Done, "Read".into()));
         assert_eq!(t[1].0, ToolStatus::Running);
         assert_eq!(t[2], (ToolStatus::Declined, "Test".into()));
+    }
+
+    #[test]
+    fn each_task_gets_the_work_done_while_it_was_in_progress() {
+        let list = |a: &str, b: &str| {
+            (
+                "TodoWrite",
+                json!({"todos": [
+                    {"content": "Read", "status": a},
+                    {"content": "Write", "status": b}
+                ]}),
+            )
+        };
+        let mut m = reply(&[
+            list("in_progress", "pending"),
+            ("Edit", json!({"file_path": "src/a/b.rs", "old_string": "x", "new_string": "y"})),
+            ("Task", json!({"description": "look around", "prompt": "x"})),
+            list("completed", "in_progress"),
+            ("Bash", json!({"command": "cargo build", "description": "Build the app"})),
+        ]);
+        if let Message::Assistant { blocks } = &mut m[0] {
+            for (i, secs) in [(1, 2), (2, 3), (4, 1)] {
+                if let Block::Tool(c) = &mut blocks[i] {
+                    c.status = ToolStatus::Done;
+                    c.took = Some(std::time::Duration::from_secs(secs));
+                }
+            }
+        }
+        let w = step_work(&m);
+        let read = &w["Read"];
+        assert_eq!(read.took, Some(std::time::Duration::from_secs(5)));
+        assert_eq!(read.agents, vec!["look around".to_string()]);
+        assert_eq!(read.recent, vec!["Edited b.rs", "Started an agent: look around"]);
+        let write = &w["Write"];
+        assert_eq!(write.took, Some(std::time::Duration::from_secs(1)));
+        assert!(write.agents.is_empty());
+        assert_eq!(write.recent, vec!["Build the app"]);
     }
 
     #[test]
