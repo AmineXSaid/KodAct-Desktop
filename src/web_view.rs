@@ -392,6 +392,9 @@ pub fn guard(args: &[String]) {
     }
 }
 
+/// Where to get a browser for the panel when the computer has none.
+pub const CHROME_URL: &str = "https://www.google.com/chrome/";
+
 /// The Chromium KodAct runs: `KODACT_CHROME`, then Playwright's Chromium,
 /// then Chrome, then Edge (always there on Windows 10 and 11).
 pub fn find_chromium() -> Option<PathBuf> {

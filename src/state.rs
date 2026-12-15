@@ -1056,6 +1056,9 @@ pub struct WebPage {
     pub active: String,
     /// Why there is no browser, when there isn't.
     pub error: Option<String>,
+    /// There is no Chromium, Chrome or Edge on this computer to run: the
+    /// tab shows how to get one instead of a browser.
+    pub missing: bool,
     /// A dialog the page shows, waiting for your answer.
     pub dialog: Option<crate::web_view::PageDialog>,
     /// The pointer the page wants under the mouse (CSS name).
@@ -9932,13 +9935,11 @@ fix everything under 8, render it again to check, then tell me the scores before
             return Some(w.cdp_url.clone());
         }
         let Some(exe) = crate::web_view::find_chromium() else {
-            self.web_page.error = Some(
-                "KodAct needs Chromium, Chrome or Edge for the browser. Install one, or run: npx playwright install chromium"
-                    .into(),
-            );
+            self.web_page.missing = true;
             cx.notify();
             return None;
         };
+        self.web_page.missing = false;
         let profile = crate::profile::dir()
             .unwrap_or_else(std::env::temp_dir)
             .join("browser");
@@ -11414,11 +11415,20 @@ fix everything under 8, render it again to check, then tell me the scores before
         cx.notify();
     }
 
+    /// The Browser tab's one setup button: look again for a browser (one
+    /// installed since starts at once), else open Chrome's download page.
+    pub fn set_up_browser(&mut self, cx: &mut Context<Self>) {
+        self.web_page.error = None;
+        if self.ensure_web(cx).is_none() {
+            cx.open_url(crate::web_view::CHROME_URL);
+        }
+    }
+
     pub fn toggle_browser(&mut self, cx: &mut Context<Self>) {
         let on = !self.browser;
         if on && crate::web_view::find_chromium().is_none() {
             return self.show_toast(
-                "KodAct's browser needs Chromium, Chrome or Edge. Install one (or run: npx playwright install chromium), then turn it on again.",
+                "KodAct's browser needs Chrome, Edge or Chromium. Install one, then turn it on again.",
                 cx,
             );
         }
