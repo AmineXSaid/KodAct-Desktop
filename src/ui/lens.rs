@@ -1,9 +1,10 @@
 //! The side panel's view switcher, "Lens": Session, Plan, Agents, Files and
 //! Browser as tabs in the panel's title row. The open view is wider, with its icon,
-//! its name and one readout ("2/6"); the others are icons. Every tab, open
-//! or not, is named in its tooltip with its shortcut. A dot marks agents at work wherever you are.
-//! A raised pill, the sidebar's selected ground, slides to the open tab. Every
-//! icon is one size, quiet grey until hovered or chosen.
+//! its name and one readout ("2/6"); the others are icons, each named in its
+//! tooltip with its shortcut. A dot marks agents at work wherever you are.
+//! A raised pill, the sidebar's selected ground, slides to the open tab, and
+//! its icon takes the accent: the one mark of colour in the row. Every icon
+//! is one size, quiet grey until hovered.
 
 use std::cell::Cell;
 use std::time::Duration;
@@ -31,9 +32,6 @@ pub struct Item {
     pub icon: &'static str,
     /// Its one figure ("2/4", "3"), shown while it is open.
     pub readout: Option<String>,
-    /// A share of a whole (the context used), drawn as the composer's ring
-    /// before the readout, so the fill reads the same everywhere.
-    pub meter: Option<f32>,
     /// Work going on in it now (agents running): a live dot.
     pub live: bool,
     /// The digit of its shortcut (Ctrl+1 for the Plan); empty for a view
@@ -65,7 +63,7 @@ fn dot(color: Hsla, t: &Theme) -> gpui::Div {
 }
 
 impl RenderOnce for Lens {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
         let open = self.open;
         let (from, to) = SLIDE.with(|s| {
@@ -103,14 +101,9 @@ impl RenderOnce for Lens {
             move |d, k| d.left(px(x0 + (x1 - x0) * k)),
         );
         let hover = t.colors.hover;
-        let edge = t.colors.primary;
         let tabs = self.items.into_iter().enumerate().map(|(i, item)| {
             let on = i == open;
             let id = ElementId::Name(format!("lens-{:?}", item.which).into());
-            let focus = window
-                .use_keyed_state(id.clone(), cx, |_, cx| cx.focus_handle())
-                .read(cx)
-                .clone();
             let (st, key_st, which) = (self.state.clone(), self.state.clone(), item.which);
             let tip: SharedString = if item.key.is_empty() {
                 item.label.into()
@@ -126,11 +119,9 @@ impl RenderOnce for Lens {
                 .flex()
                 .items_center()
                 .rounded(t.radius.button)
-                .border_1()
-                .border_color(gpui::transparent_black())
-                .track_focus(&focus)
-                .tab_index(0)
-                .focus_visible(move |s| s.border_color(edge))
+                // The keyboard's ring, inset, as every control's; a click
+                // leaves the focus where it was, so no ring stays behind.
+                .map(|d| super::button::reachable(d, &t))
                 .cursor_pointer()
                 .map(|d| {
                     if on {
@@ -150,10 +141,10 @@ impl RenderOnce for Lens {
                                         a,
                                         SharedString::from(format!("lens-anim-{:?}-{from}-{to}", item.which)),
                                         TAB_ICON,
-                                        t.colors.text_strong,
+                                        t.extra.accent,
                                         super::anim_icon::Play::Replay { n: 0, first: from != to },
                                     ),
-                                    None => icon(item.icon, TAB_ICON, t.colors.text_strong)
+                                    None => icon(item.icon, TAB_ICON, t.extra.accent)
                                         .into_any_element(),
                                 })
                                 .child(item.label)
@@ -166,15 +157,6 @@ impl RenderOnce for Lens {
                                         .text_size(t.text.caption)
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(t.colors.text_muted)
-                                        .children(item.meter.map(|f| {
-                                            super::context_ring::ring(
-                                                px(12.),
-                                                px(2.),
-                                                f,
-                                                t.colors.border,
-                                                t.colors.primary,
-                                            )
-                                        }))
                                         .children(item.readout.clone())
                                         .when(item.live, |d| d.child(dot(t.extra.live, &t))),
                                 )
@@ -221,9 +203,12 @@ impl RenderOnce for Lens {
                             })
                     }
                 })
-                // Every tab, open or not, names itself and its shortcut.
-                .tooltip(move |w, cx| {
-                    gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
+                // A closed tab names itself and its shortcut; the open one
+                // shows its name, so no tooltip lingers after the click.
+                .when(!on, |d| {
+                    d.tooltip(move |w, cx| {
+                        gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
+                    })
                 })
                 .on_click(move |_, _, cx| st.update(cx, |s, cx| s.show_panel(which, cx)))
                 .on_key_down(move |ev, _, cx| {

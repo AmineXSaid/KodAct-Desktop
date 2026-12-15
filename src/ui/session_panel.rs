@@ -162,17 +162,19 @@ fn used(messages: &[Message]) -> Used {
 
 /// The colour a part of the context takes in the bar and its legend.
 fn part_colour(name: &str, t: &Theme) -> Hsla {
-    // The conversation in body ink, the system prompt quiet, tools blue
-    // (MCP's the deeper), and skills and memory in the hues that mean them
-    // everywhere else. The bar and the legend take the same colour.
+    // Calm, with one colour: the conversation (what you and KodAct wrote)
+    // in the accent, every other part a step of grey, from the quiet system
+    // prompt up to memory. The 1px gaps between the parts keep the steps
+    // apart. The bar and the legend take the same colour.
+    let grey = |k: f32| t.colors.text.opacity(k);
     match name {
-        "Messages" => t.colors.text,
-        n if n.starts_with("System") => t.colors.text_subtle,
-        n if n.starts_with("MCP") => t.extra.ctx_mcp,
-        n if n.contains("tools") || n.starts_with("Tools") => t.extra.ctx_tools,
-        n if n.starts_with("Memory") => t.extra.memory,
-        "Skills" => t.extra.skill,
-        _ => t.colors.text_muted,
+        "Messages" => t.extra.accent,
+        n if n.starts_with("System") => grey(0.30),
+        n if n.starts_with("MCP") => grey(0.55),
+        n if n.contains("tools") || n.starts_with("Tools") => grey(0.42),
+        "Skills" => grey(0.68),
+        n if n.starts_with("Memory") => grey(0.82),
+        _ => grey(0.36),
     }
 }
 
@@ -866,6 +868,20 @@ fn context(t: &Theme, u: &ContextUsage, chat: usize) -> AnyElement {
         .into_any_element()
 }
 
+/// A changed file's mark in the Session panel: code, text, data, or a page.
+fn quiet_kind(name: &str) -> &'static str {
+    let ext = name.rsplit_once('.').map_or("", |(_, e)| e).to_ascii_lowercase();
+    match ext.as_str() {
+        "md" | "txt" | "rst" | "adoc" => "icons/file-text.svg",
+        "json" | "toml" | "yaml" | "yml" | "lock" => "icons/file-json.svg",
+        "png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" => "icons/file-image.svg",
+        "csv" | "xlsx" => "icons/file-spreadsheet.svg",
+        "sh" | "bash" | "ps1" => "icons/file-terminal.svg",
+        "" => "icons/file.svg",
+        _ => "icons/file-code.svg",
+    }
+}
+
 fn changed(t: &Theme, state: &Entity<AppState>, files: &[Changed], pr: bool) -> AnyElement {
     let hover = t.colors.hover;
     if files.is_empty() {
@@ -897,8 +913,9 @@ fn changed(t: &Theme, state: &Entity<AppState>, files: &[Changed], pr: bool) -> 
                 .hover(move |d| d.bg(hover))
                 .text_size(t.text.body_sm)
                 .text_color(t.colors.text)
-                // Its kind's badge (RS, MD), as the change card shows it.
-                .child(super::changed_files::badge(&f.name, &f.name, t))
+                // A quiet Tabler mark for its kind, grey as the rest of
+                // the panel: the names and counts carry the row.
+                .child(super::icon(quiet_kind(&f.name), t.size.icon_sm, t.colors.text_muted))
                 .child(
                     div()
                         .flex_1()
@@ -919,6 +936,7 @@ fn changed(t: &Theme, state: &Entity<AppState>, files: &[Changed], pr: bool) -> 
             d.child(
                 div().pt(t.space.sm).child(
                     super::button::Button::secondary("session-pr", "Create PR")
+                        .compact()
                         .with_icon("icons/git-pull-request.svg")
                         .animated(true)
                         .on_click(move |_, _, cx| {
@@ -1357,16 +1375,6 @@ pub fn live_line(t: &Theme, s: &AppState, chat: usize) -> Option<AnyElement> {
     ))
 }
 
-/// The context's share of the window as the Lens shows it, the composer's
-/// ring and its percent ("61%"), when KodAct CLI has counted it for the chat.
-pub fn context_readout(s: &AppState, chat: usize) -> Option<(f32, String)> {
-    let u = s.context_usage.get(&chat)?;
-    Some((
-        u.used() as f32 / u.window.max(1) as f32,
-        crate::context::percent(u.used(), u.window),
-    ))
-}
-
 #[cfg(test)]
 mod worktree_card_tests {
     use super::*;
@@ -1419,9 +1427,11 @@ mod tests {
                 assert!(!seen.contains(&c), "{p} shares a swatch (dark {dark})");
                 seen.push(c);
             }
-            // Skills and memory keep the hues that mean them elsewhere.
-            assert_eq!(super::part_colour("Skills", &t), t.extra.skill);
-            assert_eq!(super::part_colour("Memory · KODACT.md", &t), t.extra.memory);
+            // One colour: the conversation in the accent, the rest grey.
+            assert_eq!(super::part_colour("Messages", &t), t.extra.accent);
+            for p in &parts[..5] {
+                assert_eq!(super::part_colour(p, &t).s, t.colors.text.s, "{p} is a grey");
+            }
         }
     }
 

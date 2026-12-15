@@ -701,8 +701,6 @@ fn every_hue_means_one_thing() {
             ("blue", "thought", x.thought),
             ("blue", "working", x.working),
             ("green", "ready", x.ready),
-            ("blue", "ctx_tools", x.ctx_tools),
-            ("blue", "ctx_mcp", x.ctx_mcp),
             ("blue", "mode_plan", x.mode_plan),
             ("violet", "skill", x.skill),
             ("violet", "mode_auto", x.mode_auto),

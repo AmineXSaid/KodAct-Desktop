@@ -833,12 +833,6 @@ pub struct ExtraColors {
     pub file_card_edge: Hsla,
     pub file_mark_bg: Hsla,
     pub file_mark_fg: Hsla,
-    /// The Context card's swatches for built-in tools and MCP tools: one
-    /// blue, two weights, so both read as tools and apart. Messages take the
-    /// body ink, the system prompt the quiet ink, skills `skill` and memory
-    /// `memory`, each the hue that means it elsewhere.
-    pub ctx_tools: Hsla,
-    pub ctx_mcp: Hsla,
     /// Signal spec additions (section 1), both themes.
     #[allow(dead_code)] // spec token, taken up by the component steps
     pub press: Hsla,            // a pressed row or the palette's selected item
@@ -966,8 +960,6 @@ impl ExtraColors {
                 file_card_edge: rgb(0x3a2f63).into(),
                 file_mark_bg: rgb(0x6d52d9).into(),
                 file_mark_fg: rgb(0xffffff).into(),
-                ctx_tools: rgb(0x8ab0d6).into(),
-                ctx_mcp: rgb(0x5f7fa3).into(),
                 press: exact(255, 255, 255, 0.06),
                 line3: exact(255, 255, 255, 0.18),
                 perm_bar: rgb(0x000000).into(),
@@ -1091,8 +1083,6 @@ impl ExtraColors {
                 file_card_edge: rgb(0xddd3fb).into(),
                 file_mark_bg: rgb(0x6a4fd0).into(),
                 file_mark_fg: rgb(0xffffff).into(),
-                ctx_tools: rgb(0x8ab0d6).into(),
-                ctx_mcp: rgb(0x4f6f94).into(),
                 press: exact(0, 0, 0, 0.06),
                 line3: exact(0, 0, 0, 0.20),
                 perm_bar: rgb(0xfcfcfc).into(),
@@ -1269,7 +1259,7 @@ pub struct Sizes {
     pub row: Pixels,           // 30: sidebar rows, menu items
     pub menu_row: Pixels,      // 26: a row in a session menu, as Claude Code's
     pub menu_width: Pixels,    // 200: a session menu's width
-    pub session_panel: Pixels, // 420: the side panel's width on its Session tab
+    pub session_panel: Pixels, // 420: the side panel's width on its own tabs (a file open in it takes more)
     pub card_head: Pixels,     // 38: a Session card's header row
     pub quiet_line: Pixels,    // 26: a quiet line in a reply: a call, a thought, a run of work
     pub thumb_w: Pixels,       // 32: a picture a call returned, at its step row's right end
@@ -2049,10 +2039,6 @@ mod signal_spec {
             assert_eq!(solid(e.perm_bar), if dark { 0x000000 } else { 0xfcfcfc });
             assert_eq!(rgba8(t.waiting_edge()), if dark { (207, 155, 208, 450) } else { (122, 61, 120, 450) });
             assert_eq!(rgba8(e.composer_running), if dark { (237, 179, 120, 421) } else { (137, 74, 15, 428) });
-            assert_eq!(
-                (solid(e.ctx_tools), solid(e.ctx_mcp)),
-                (0x8ab0d6, if dark { 0x5f7fa3 } else { 0x4f6f94 })
-            );
             assert_eq!(solid(e.callout_bg), if dark { 0x111111 } else { 0xffffff });
             assert_eq!(solid(e.reply_link), if dark { 0xf5f5f5 } else { 0x18181b });
             assert_eq!((solid(e.close_hover), solid(e.on_fill)), (0xc42b1c, if dark { 0xf5f5f5 } else { 0xffffff }));

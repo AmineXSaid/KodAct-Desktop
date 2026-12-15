@@ -3,8 +3,9 @@
 //! each a chevron for a folder, its VS Code icon and its whole name, set in
 //! from its folder by one step and a faint guide line per level.
 //!
-//! - **In this chat**: what KodAct wrote in this chat, in the folders its
-//!   paths name (every folder open until you fold it).
+//! - **In this chat**: what KodAct made or changed in this chat (the
+//!   documents it showed and the project files it edited or wrote), in the
+//!   folders their paths name (every folder open until you fold it).
 //! - **The project**: the project's own tree (git's view of it, folders
 //!   first), each folder shut until you open it.
 //!
@@ -58,18 +59,54 @@ fn section_folded(name: &str) -> String {
     format!("explorer:section-folded:{name}")
 }
 
+/// A file under "In this chat": a document KodAct showed, or a project
+/// file it edited or wrote (by its path in the project), opened from disk.
+#[derive(Clone)]
+enum Leaf {
+    Made(FileRef),
+    Edited(String),
+}
+
+impl Leaf {
+    fn name(&self) -> String {
+        match self {
+            Leaf::Made(f) => f.name.to_string(),
+            Leaf::Edited(p) => p.rsplit('/').next().unwrap_or(p).to_string(),
+        }
+    }
+}
+
 /// The chat's files as a tree by their paths (a file with no folder sits
-/// at the top). Folders first, then by name, as VS Code sorts.
-fn chat_rows(files: &[FileRef], open: Option<&FileRef>, toggles: &HashSet<String>) -> Vec<Row> {
+/// at the top). Folders first, then by name, as VS Code sorts. `edited`
+/// are the project files the chat changed, by their paths in the project;
+/// one that is also a document it showed is listed once.
+fn chat_rows(
+    files: &[FileRef],
+    edited: &[String],
+    open: Option<&FileRef>,
+    open_rel: Option<&str>,
+    toggles: &HashSet<String>,
+) -> Vec<Row> {
     // Folder path -> (sub-folders, files).
-    let mut dirs: BTreeMap<String, (Vec<String>, Vec<FileRef>)> = BTreeMap::new();
+    let mut dirs: BTreeMap<String, (Vec<String>, Vec<Leaf>)> = BTreeMap::new();
     dirs.entry(String::new()).or_default();
-    for f in files {
-        let path = f
-            .path
-            .as_deref()
-            .map(|p| p.replace('\\', "/"))
-            .unwrap_or_default();
+    let made_paths: Vec<String> = files
+        .iter()
+        .filter_map(|f| f.path.as_deref().map(|p| p.replace('\\', "/")))
+        .collect();
+    let leaves = files
+        .iter()
+        .map(|f| {
+            let path = f.path.as_deref().map(|p| p.replace('\\', "/")).unwrap_or_default();
+            (path, Leaf::Made(f.clone()))
+        })
+        .chain(
+            edited
+                .iter()
+                .filter(|p| !made_paths.iter().any(|m| m == *p || m.ends_with(&format!("/{p}"))))
+                .map(|p| (p.clone(), Leaf::Edited(p.clone()))),
+        );
+    for (path, leaf) in leaves {
         // The folders the path names, under the project (an absolute path
         // keeps only its last folder).
         let parent = path
@@ -97,14 +134,14 @@ fn chat_rows(files: &[FileRef], open: Option<&FileRef>, toggles: &HashSet<String
             dirs.entry(next.clone()).or_default();
             at = next;
         }
-        dirs.entry(at).or_default().1.push(f.clone());
+        dirs.entry(at).or_default().1.push(leaf);
     }
     let mut out = vec![];
     fn walk(
         dir: &str,
         depth: usize,
-        dirs: &BTreeMap<String, (Vec<String>, Vec<FileRef>)>,
-        open: Option<&FileRef>,
+        dirs: &BTreeMap<String, (Vec<String>, Vec<Leaf>)>,
+        open: (Option<&FileRef>, Option<&str>),
         toggles: &HashSet<String>,
         out: &mut Vec<Row>,
     ) {
@@ -128,21 +165,38 @@ fn chat_rows(files: &[FileRef], open: Option<&FileRef>, toggles: &HashSet<String
             }
         }
         let mut files = files.clone();
-        files.sort_by_key(|f| f.name.to_lowercase());
+        files.sort_by_key(|f| f.name().to_lowercase());
         for f in files {
-            let selected = open.is_some_and(|o| crate::doc_versions::same_file(o, &f));
+            let name = f.name();
+            let (selected, target) = match f {
+                Leaf::Made(f) => (
+                    open.0.is_some_and(|o| crate::doc_versions::same_file(o, &f)),
+                    Target::Chat(f),
+                ),
+                Leaf::Edited(p) => (open.1 == Some(p.as_str()), Target::Project(p)),
+            };
             out.push(Row {
-                key: format!("c/{}/{}", dir, f.name),
-                name: f.name.to_string(),
+                key: format!("c/{dir}/{name}"),
+                name,
                 depth,
                 folder: None,
-                target: Some(Target::Chat(f)),
+                target: Some(target),
                 selected,
             });
         }
     }
-    walk("", 0, &dirs, open, toggles, &mut out);
+    walk("", 0, &dirs, (open, open_rel), toggles, &mut out);
     out
+}
+
+/// A path as the project's index writes it: under the project folder, with
+/// forward slashes; None for a file outside the project.
+pub fn in_project(path: &str, project_dir: &std::path::Path) -> Option<String> {
+    let p = std::path::Path::new(path);
+    let rel = if p.is_absolute() { p.strip_prefix(project_dir).ok()? } else { p };
+    let rel = rel.to_string_lossy().replace('\\', "/");
+    let rel = rel.trim_start_matches("./").to_string();
+    (!rel.is_empty() && !rel.starts_with("../")).then_some(rel)
 }
 
 /// The project's tree: its folders shut until opened.
@@ -180,6 +234,9 @@ fn project_rows(
 /// What the Files tab needs.
 pub struct View<'a> {
     pub files: Vec<FileRef>,
+    /// The project files the chat edited or wrote, by their paths in the
+    /// project, newest change last.
+    pub edited: Vec<String>,
     pub open: Option<&'a FileRef>,
     pub toggles: &'a HashSet<String>,
     /// The project's index (None while it is read), its name and folder.
@@ -192,6 +249,12 @@ pub struct View<'a> {
 
 pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
     let chat_shut = v.toggles.contains(&section_folded("chat"));
+    let open_rel = v
+        .open
+        .and_then(|o| o.path.as_deref())
+        .and_then(|p| in_project(p, v.project_dir));
+    let chat = chat_rows(&v.files, &v.edited, v.open, open_rel.as_deref(), v.toggles);
+    let chat_count = chat.iter().filter(|r| r.folder.is_none()).count();
     let project_shut = v.toggles.contains(&section_folded("project"));
     let mut col = div()
         .id("explorer")
@@ -205,21 +268,21 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
     col = col.child(section(
         "chat",
         ("icons/message-square.svg", "In this chat"),
-        Some(v.files.len()),
+        Some(chat_count),
         chat_shut,
         true,
         &state,
         t,
     ));
     if !chat_shut {
-        if v.files.is_empty() {
+        if chat_count == 0 {
             col = col.child(quiet(
-                "Files KodAct writes in this chat show here, in their folders.",
+                "Files KodAct writes or changes in this chat show here, in their folders.",
                 t,
             ));
         }
         // The chat's files rise in as KodAct writes them.
-        for (i, r) in chat_rows(&v.files, v.open, v.toggles).into_iter().enumerate() {
+        for (i, r) in chat.into_iter().enumerate() {
             let id = SharedString::from(format!("explorer-in-{}", r.key));
             col = col.child(super::motion::row_in_full(row(r, &state, t), id, i.min(8), t));
         }
@@ -517,7 +580,7 @@ mod tests {
             f("a.rs", Some("src/ui/a.rs")),
             f("notes.md", None),
         ];
-        let rows = chat_rows(&files, None, &HashSet::new());
+        let rows = chat_rows(&files, &[], None, None, &HashSet::new());
         let shown: Vec<(usize, &str, bool)> = rows
             .iter()
             .map(|r| (r.depth, r.name.as_str(), r.folder.is_some()))
@@ -540,8 +603,29 @@ mod tests {
         let files = vec![f("plan.md", Some("docs/plan.md"))];
         let mut toggles = HashSet::new();
         toggles.insert(chat_folded("docs"));
-        let rows = chat_rows(&files, None, &toggles);
+        let rows = chat_rows(&files, &[], None, None, &toggles);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].folder, Some(false));
+    }
+
+    #[test]
+    fn files_the_chat_edited_join_its_documents_once() {
+        let files = vec![f("plan.md", Some("docs/plan.md"))];
+        let edited = vec!["src/ui/a.rs".to_string(), "docs/plan.md".to_string()];
+        let rows = chat_rows(&files, &edited, None, Some("src/ui/a.rs"), &HashSet::new());
+        let shown: Vec<(&str, bool)> = rows.iter().map(|r| (r.name.as_str(), r.selected)).collect();
+        assert_eq!(
+            shown,
+            vec![("docs", false), ("plan.md", false), ("src", false), ("ui", false), ("a.rs", true)]
+        );
+        assert!(matches!(rows[4].target, Some(Target::Project(ref p)) if p == "src/ui/a.rs"));
+    }
+
+    #[test]
+    fn a_path_outside_the_project_is_not_in_it() {
+        let dir = std::path::Path::new("/home/dev/app");
+        assert_eq!(in_project("/home/dev/app/src/a.rs", dir).as_deref(), Some("src/a.rs"));
+        assert_eq!(in_project("src/a.rs", dir).as_deref(), Some("src/a.rs"));
+        assert_eq!(in_project("/tmp/x.rs", dir), None);
     }
 }

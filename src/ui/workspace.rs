@@ -1237,11 +1237,13 @@ impl Render for Workspace {
             .as_ref()
             .is_some_and(|f| f.is_diagram() || f.office() == Some(crate::office::Kind::Xlsx));
         let panel_share = self.state.read(cx).panel_share;
-        // The Session tab is a glance beside the reply, not a workspace: it
-        // takes its own narrower width (a width you dragged wins), easing
-        // to and from the other tabs' share.
+        // The panel's own tabs (Session, Plan, Agents, Files, Browser) are a
+        // glance beside the reply, not a workspace: they share one narrower
+        // width, so moving between them never squeezes the chat. A file
+        // opened in the panel takes its wider share (a width you dragged
+        // wins), easing to and from it.
         let session_t = self.presence.session_w.value(
-            side_panel == Some(crate::state::PanelTab::Session) && side_doc.is_none(),
+            side_panel.is_some() && side_doc.is_none(),
             t.size.panel_in_ms,
             t.size.panel_out_ms,
             window,
@@ -1528,9 +1530,6 @@ impl Render for Workspace {
                                 })
                             })
                             .flatten(),
-                        session_readout: s
-                            .current
-                            .and_then(|chat| super::session_panel::context_readout(s, chat)),
                         live: s
                             .current
                             .and_then(|chat| super::session_panel::live_line(&t, s, chat)),
@@ -3098,7 +3097,7 @@ struct Presences {
         bool,
     )>,
     doc_full: super::motion::Tween,
-    /// The side panel narrowing to the Session tab's width and back.
+    /// The side panel narrowing to its tabs' one width and back to a file's.
     session_w: super::motion::Tween,
     /// A file pushed over the Files tab's list, and pulled back.
     push: super::motion::Push<crate::state::FileRef>,
