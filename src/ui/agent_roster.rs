@@ -212,18 +212,6 @@ pub fn step_summary(passed: usize, failed: usize, total: usize) -> String {
     format!("{} ({})", steps(total), inner.join(", "))
 }
 
-/// The panel's footer once nothing runs: "Agent 1 of 10 · 1 step · 9s".
-/// With no steps (stopped as it started) the count is left out: "Agent 1 of
-/// 10 · 0s".
-pub fn agent_line(index: usize, total: usize, step_count: usize, took: Duration) -> String {
-    let mut parts = vec![format!("Agent {} of {}", index + 1, total)];
-    if step_count > 0 {
-        parts.push(steps(step_count));
-    }
-    parts.push(super::agents_view::elapsed(took));
-    parts.join(" · ")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -353,11 +341,6 @@ mod tests {
         assert_eq!(steps(1), "1 step");
         assert_eq!(step_summary(1, 0, 1), "1 step (1 passed)");
         assert_eq!(step_summary(3, 1, 4), "4 steps (3 passed, 1 failed)");
-        assert_eq!(
-            agent_line(0, 10, 1, Duration::from_secs(9)),
-            "Agent 1 of 10 · 1 step · 9s"
-        );
-        assert_eq!(agent_line(0, 10, 0, Duration::from_secs(0)), "Agent 1 of 10 · 0s");
         assert_eq!(Counts::of(&[run("a", false, false)]).run_line(), "Running 1 agent");
     }
 }
