@@ -552,8 +552,18 @@ impl Workspace {
         frames: BarFrames,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> gpui::AnyElement {
         let t = cx.theme().clone();
+        // The first run's steps own the window: the bar keeps only the
+        // window's own buttons, on the page's ground with no line under it,
+        // so the step looks the same windowed, maximized and full screen.
+        if bar_kind(self.state.read(cx).onboarding) == BarKind::Bare {
+            return TitleBar::new()
+                .h(t.size.titlebar)
+                .bg(t.extra.stage)
+                .border_color(t.extra.stage)
+                .into_any_element();
+        }
         // Deferred so it paints above the page under the title bar.
         let switcher = frames.switcher.map(|leaving| {
             gpui::deferred(super::motion::unfold(
@@ -826,6 +836,7 @@ impl Workspace {
                 ),
                 ),
         )
+        .into_any_element()
     }
 
     /// A new chat: the greeting in the display serif beside KodAct's mark, a
@@ -3708,9 +3719,39 @@ pub fn switcher_menu(
     )
 }
 
+/// What the title bar holds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum BarKind {
+    /// The brand, the project, the search field and the panel toggles.
+    App,
+    /// Only the window's own buttons: the first run's name and avatar
+    /// steps come before the app, so none of its controls show over them.
+    Bare,
+}
+
+/// The bar for the screen showing. It hangs on the step alone, never on the
+/// window's size: maximizing or going full screen on a first-run step must
+/// not bring the app's controls in.
+fn bar_kind(onboarding: bool) -> BarKind {
+    if onboarding {
+        BarKind::Bare
+    } else {
+        BarKind::App
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::share_out;
+
+    #[test]
+    fn the_first_run_steps_keep_the_bar_bare() {
+        use super::{bar_kind, BarKind};
+        // Asking your name (or avatar): no search field, project or toggles.
+        assert_eq!(bar_kind(true), BarKind::Bare);
+        // Once you're in, the bar has the app's controls.
+        assert_eq!(bar_kind(false), BarKind::App);
+    }
 
     #[test]
     fn only_printable_keys_go_to_the_composer() {
