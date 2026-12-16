@@ -10,12 +10,21 @@
 //!   agents, a file tree, a browser window).
 //! - Sphere: the burgundy dot, as a glossy ball: the opening's dot and the
 //!   welcome's dot after your name, so the hand-over shows no change.
+//!
+//! The empty pictures are rendered at three times the size they are drawn,
+//! and each is drawn from a copy cut down to the window's own pixels
+//! (`fitted`), because the GPU only blends the four nearest pixels when it
+//! shrinks a picture: from a 2x picture on a 1.25x or 1.5x screen that skips
+//! pixels and leaves jagged edges.
 
-use gpui::{img, prelude::*, px, Img};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use gpui::{img, prelude::*, px, Img, RenderImage};
 
 use crate::theme::Theme;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Art {
     Documents,
     Projects,
@@ -63,11 +72,69 @@ impl Art {
     }
 }
 
+#[cfg(test)]
+/// How many times bigger than drawn the empty pictures are rendered.
+pub const MASTER_SCALE: u32 = 3;
+
 /// An empty page's or tab's picture: `empty_art` wide, 10:7, never a hit
-/// target.
+/// target, drawn from a copy at the window's own pixels.
 pub fn empty_picture(t: &Theme, art: Art) -> Img {
     let w = f32::from(t.size.empty_art);
-    art.image(t).flex_none().w(px(w)).h(px((w * 0.7).round()))
+    let h = (w * 0.7).round();
+    let dark = t.is_dark;
+    img(move |window: &mut gpui::Window, _: &mut gpui::App| {
+        let s = window.scale_factor();
+        let size = ((w * s).round().max(1.) as u32, (h * s).round().max(1.) as u32);
+        fitted(art, dark, size).map(Ok)
+    })
+    .flex_none()
+    .w(px(w))
+    .h(px(h))
+}
+
+/// The picture cut down (or, past 3x, grown) to `size` device pixels, made
+/// once for each size and kept.
+fn fitted(art: Art, dark: bool, size: (u32, u32)) -> Option<Arc<RenderImage>> {
+    static MADE: OnceLock<Mutex<HashMap<(Art, bool, u32, u32), Arc<RenderImage>>>> = OnceLock::new();
+    let made = MADE.get_or_init(Default::default);
+    let key = (art, dark, size.0, size.1);
+    if let Some(done) = made.lock().ok()?.get(&key) {
+        return Some(done.clone());
+    }
+    use gpui::AssetSource as _;
+    let bytes = crate::assets::Assets.load(art.asset(dark)).ok()??;
+    let master = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?.into_rgba8();
+    let mut bgra = resize(&master, size);
+    for px in bgra.pixels_mut() {
+        px.0.swap(0, 2);
+    }
+    let done = Arc::new(RenderImage::new(vec![image::Frame::new(bgra)]));
+    made.lock().ok()?.insert(key, done.clone());
+    Some(done)
+}
+
+/// A sharp resize of a picture with see-through edges: Lanczos on the
+/// colours weighted by their cover, so the edges keep their colour and
+/// don't pick up the black of the empty pixels around them.
+fn resize(rgba: &image::RgbaImage, (w, h): (u32, u32)) -> image::RgbaImage {
+    if rgba.dimensions() == (w, h) {
+        return rgba.clone();
+    }
+    let mut pre = image::Rgba32FImage::new(rgba.width(), rgba.height());
+    for (d, s) in pre.pixels_mut().zip(rgba.pixels()) {
+        let a = f32::from(s.0[3]) / 255.;
+        let c = |i: usize| f32::from(s.0[i]) / 255. * a;
+        *d = image::Rgba([c(0), c(1), c(2), a]);
+    }
+    let small = image::imageops::resize(&pre, w, h, image::imageops::FilterType::Lanczos3);
+    let mut out = image::RgbaImage::new(w, h);
+    for (d, s) in out.pixels_mut().zip(small.pixels()) {
+        let a = s.0[3].clamp(0., 1.);
+        let un = |v: f32| if a > 1e-4 { (v / a).clamp(0., 1.) } else { 0. };
+        let b = |v: f32| (v * 255. + 0.5) as u8;
+        *d = image::Rgba([b(un(s.0[0])), b(un(s.0[1])), b(un(s.0[2])), b(a)]);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -98,9 +165,10 @@ mod tests {
         }
     }
 
-    /// The empty pages' pictures keep 10:7 at twice the size they're drawn.
+    /// The empty pages' pictures keep 10:7 at three times the size they're
+    /// drawn.
     #[test]
-    fn empty_pictures_are_drawn_at_half_their_pixels() {
+    fn empty_pictures_are_rendered_at_three_times_their_size() {
         use gpui::AssetSource as _;
         let t = Theme::of(crate::theme::Look::Calm, true);
         let w = f32::from(t.size.empty_art) as u32;
@@ -111,8 +179,34 @@ mod tests {
                     u32::from_be_bytes(bytes[16..20].try_into().unwrap()),
                     u32::from_be_bytes(bytes[20..24].try_into().unwrap()),
                 );
-                assert_eq!((pw, ph), (w * 2, (w as f32 * 0.7).round() as u32 * 2), "{}", art.asset(dark));
+                let k = MASTER_SCALE;
+                assert_eq!((pw, ph), (w * k, (w as f32 * 0.7).round() as u32 * k), "{}", art.asset(dark));
             }
         }
+    }
+
+    /// Fitting a picture to a screen gives exactly its pixels, and keeps
+    /// the colour at its soft edges: no dark rim from the empty pixels.
+    #[test]
+    fn fitting_keeps_size_and_edge_colour() {
+        let mut m = image::RgbaImage::new(30, 21);
+        for (x, _, p) in m.enumerate_pixels_mut() {
+            *p = if x < 15 { image::Rgba([240, 240, 240, 255]) } else { image::Rgba([0, 0, 0, 0]) };
+        }
+        let out = resize(&m, (13, 9));
+        assert_eq!(out.dimensions(), (13, 9));
+        for p in out.pixels().filter(|p| p.0[3] > 8) {
+            assert!(p.0[0] > 200, "edge went dark: {:?}", p.0);
+        }
+    }
+
+    /// Each window scale gets its own copy, made once.
+    #[test]
+    fn a_fitted_copy_is_made_once_per_size() {
+        let a = fitted(Art::Plan, true, (200, 140)).unwrap();
+        let b = fitted(Art::Plan, true, (200, 140)).unwrap();
+        let c = fitted(Art::Plan, true, (240, 168)).unwrap();
+        assert!(Arc::ptr_eq(&a, &b));
+        assert!(!Arc::ptr_eq(&a, &c));
     }
 }

@@ -156,6 +156,6 @@ for mode in ("dark", "light"):
             img = render(sc, mt, 48, 48, cam=(0, 0.6, 7.0), look=(0, 0, 0), fov=17.5, light=(-0.5, 0.8, 0.6), shadow_alpha=0, ss=8)
         else:
             sc, mt = {"docs": docs, "projects": projects, "design": design, "plan": plan, "files": files, "agents": agents, "browser": browser}[name](m)
-            img = render(sc, mt, 320, 224, cam=(2.6, 2.4, 3.6), look=(0, LOOKY.get(name, 0.18), 0), fov=FOV.get(name, 20), shadow_alpha=m["shadow"] or 0.0, ss=2)
+            img = render(sc, mt, 480, 224 * 3 // 2, cam=(2.6, 2.4, 3.6), look=(0, LOOKY.get(name, 0.18), 0), fov=FOV.get(name, 20), shadow_alpha=m["shadow"] or 0.0, ss=2)
         img.save(f"{out}/{name}-{mode}.png")
         print(name, mode, img.size)
