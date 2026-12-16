@@ -281,6 +281,7 @@ fn action_button(
         .justify_center()
         .rounded(t.radius.button)
         .cursor_pointer()
+        .map(crate::ui::button::press)
         .hover(move |s| s.bg(hover))
         .child(icon(path, t.size.icon, color))
         .tooltip(move |window, cx| gpui::component::tooltip::Tooltip::new(tip).build(window, cx))
@@ -496,6 +497,7 @@ fn memory_line(
                 .id(SharedString::from(format!("memory-undo-{chat}")))
                 .map(|d| super::button::reachable(d, t))
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .text_color(t.colors.text)
                 .hover(|st| st.underline())
                 .child("Undo")
@@ -674,6 +676,7 @@ fn event_line(
                         .text_color(accent)
                         .font_weight(FontWeight::MEDIUM)
                         .cursor_pointer()
+                        .map(crate::ui::button::press)
                         .hover(|st| st.underline())
                         .tooltip(|w, cx| {
                             gpui::component::tooltip::Tooltip::new("Continue the reply where it stopped")
@@ -782,6 +785,7 @@ fn notice(text: &SharedString, error: bool, cx: &ItemContext, t: &Theme) -> AnyE
             .h(t.size.control - px(2.))
             .rounded(t.radius.button)
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .text_size(t.text.caption)
             .font_weight(FontWeight::MEDIUM)
             .text_color(fg)
@@ -938,6 +942,7 @@ fn user(
             .justify_center()
             .rounded(t.radius.button)
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .hover(move |s| s.bg(hover))
             .on_hover(track(id))
             .child(glyph)
@@ -1098,6 +1103,20 @@ fn assistant(blocks: &[Block], cx: &ItemContext, t: &Theme) -> AnyElement {
     while b < blocks.len() {
         let (from, before) = (b, rows.len());
         let group = assistant_row(blocks, &mut b, &mut rows, &mut work, cx, t);
+        // Whatever arrives while the reply works (a step, a run of them, a
+        // thought, a result card, a question line) springs into place
+        // (`pop.rs`); an old chat's are simply there. Text writes itself in
+        // and a permission card draws its own arrival.
+        let pops = cx.busy
+            && cx.last
+            && rows.len() > before
+            && !matches!(blocks[from], Block::Text(..) | Block::Permission { .. });
+        if pops {
+            let key = format!("pop-{}-{}-{from}", cx.chat, cx.index);
+            let seen = super::motion::first_seen(&key, t.motion.pop_ms);
+            let row = rows.remove(before);
+            rows.insert(before, super::pop::arrive(SharedString::from(key), seen, row, t));
+        }
         // A benchmark the row ran, measured against its baseline: its card
         // right after it (what the run printed, drawn to one scale).
         let bench = blocks[from..b].iter().enumerate().find_map(|(k, blk)| match blk {
@@ -1146,8 +1165,13 @@ fn assistant(blocks: &[Block], cx: &ItemContext, t: &Theme) -> AnyElement {
     }
     // A finished reply that changed files ends on what it changed.
     let edited = super::changed_files::changed(blocks);
-    if !edited.is_empty() && !(cx.busy && cx.last) {
-        rows.push(super::changed_files::render(&edited, cx.edited_open, cx, t));
+    let shows_edited = !edited.is_empty() && !(cx.busy && cx.last);
+    let edited_key = format!("edited-in-{}-{}", cx.chat, cx.index);
+    let edited_at = super::motion::changed_at(&edited_key, shows_edited as u64, t.motion.pop_ms);
+    if shows_edited {
+        // It springs in as the reply finishes; an old chat's is simply there.
+        let card = super::changed_files::render(&edited, cx.edited_open, cx, t);
+        rows.push(super::pop::arrive(SharedString::from(edited_key), edited_at, card, t));
     }
     // Rows inside a reply sit closer than paragraphs do.
     div()
@@ -1226,18 +1250,7 @@ fn assistant_row(
         rows.push(answer_group(&blocks[at..at + run], blocks, at, cx, t));
         *b += run;
     } else {
-        let el = self::block(blocks, at, cx, t);
-        // A step or a result card arriving while the reply works springs
-        // into place (`pop.rs`); an old chat's are simply there.
-        let pops = matches!(blocks[at], Block::Tool(_) | Block::File(_)) && cx.busy && cx.last;
-        let el = if pops {
-            let key = format!("pop-{}-{}-{at}", cx.chat, cx.index);
-            let seen = super::motion::first_seen(&key, t.motion.pop_ms);
-            super::pop::arrive(SharedString::from(key), seen, el, t)
-        } else {
-            el
-        };
-        rows.push(el);
+        rows.push(self::block(blocks, at, cx, t));
         *b += 1;
     }
     false
@@ -1553,8 +1566,8 @@ fn thinking(
                 st_click.update(app, |s, cx| s.toggle_block(chat, msg, b, cx));
             }),
         )
-        .when(open, |d| {
-            d.child(
+        .children(super::motion::fold(&format!("think-fold-{key}"), open, t, || {
+            Some(
                 div()
                     .id(SharedString::from(format!("think-body-{key}")))
                     .mt(px(2.))
@@ -1580,9 +1593,10 @@ fn thinking(
                             streaming,
                         },
                         markdown::Look::Aside,
-                    )),
+                    ))
+                    .into_any_element(),
             )
-        })
+        }))
         .into_any_element()
 }
 
@@ -1780,6 +1794,7 @@ fn diff_review(
                 .pr(t.space.md)
                 .pl(if start.is_some() { px(0.) } else { t.space.md })
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .when_some(bg, |d, bg| d.bg(bg))
                 .child(
                     div()
@@ -2264,7 +2279,7 @@ pub(super) fn show_more_toggle(
         .text_size(t.text.caption)
         .font_weight(FontWeight::MEDIUM)
         .text_color(accent)
-        .child(super::button::disclosure(expanded, t.size.icon_xs, accent))
+        .child(super::button::disclosure(&id, expanded, t.size.icon_xs, accent, t))
         .child(label.clone());
     super::button::KeyRow::new(
         SharedString::from(id),
@@ -2472,6 +2487,7 @@ pub(super) fn tool_header(
             .items_center()
             .justify_center()
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .rounded(t.radius.small)
             .hover({
                 let bg = t.colors.hover;
@@ -2892,7 +2908,29 @@ pub(super) fn tool_body(
     cx: &ItemContext,
     t: &Theme,
 ) -> Option<AnyElement> {
-    if !(tool_is_open(call, b, blocks, cx) && has_body(call)) {
+    // It folds open and shut under its line, and eases to its new height
+    // when Show more (or less) changes what it shows.
+    let open = tool_is_open(call, b, blocks, cx) && has_body(call);
+    let key = format!("{}-{}-{b}", cx.chat, cx.index);
+    let more = [format!("diff-more-{key}"), format!("out-more-{key}")]
+        .iter()
+        .enumerate()
+        .fold(0u64, |v, (i, k)| v | ((cx.ui_toggles.contains(k) as u64) << i));
+    let fold_key = format!("tool-body-{key}");
+    super::motion::fold(&fold_key, open, t, || {
+        tool_body_now(call, b, blocks, cx, t).map(|el| super::motion::grow(&fold_key, more, el, t))
+    })
+}
+
+/// A tool call's body as it is now, open.
+fn tool_body_now(
+    call: &ToolCall,
+    b: usize,
+    blocks: &[Block],
+    cx: &ItemContext,
+    t: &Theme,
+) -> Option<AnyElement> {
+    if !has_body(call) {
         return None;
     }
     let frame = || {
@@ -3216,6 +3254,7 @@ fn review_controls(call: &ToolCall, b: usize, cx: &ItemContext, t: &Theme) -> Op
         .h(t.size.control - px(4.))
         .rounded(t.radius.button)
         .cursor_pointer()
+        .map(crate::ui::button::press)
         .hover(move |s| s.bg(hover))
         .text_size(t.text.caption)
         .font_weight(FontWeight::MEDIUM)
@@ -3256,6 +3295,7 @@ fn file_review(call: &ToolCall, b: usize, cx: &ItemContext, t: &Theme) -> Option
             .h(t.size.control - px(4.))
             .rounded(t.radius.button)
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .hover(move |s| s.bg(hover))
             .text_size(t.text.caption)
             .font_weight(FontWeight::MEDIUM)
@@ -3760,8 +3800,8 @@ fn answer_group(
         .flex()
         .flex_col()
         .child(header)
-        .when(open, |d| {
-            d.child(
+        .children(super::motion::fold(&format!("{perm_hover_key}-fold"), open, t, || {
+            Some(
                 div()
                     .flex()
                     .flex_col()
@@ -3813,9 +3853,10 @@ fn answer_group(
                                         .child(o)
                                 })),
                         )
-                    })),
+                    }))
+                    .into_any_element(),
             )
-        })
+        }))
         .into_any_element()
 }
 
@@ -4317,6 +4358,10 @@ fn permission_card(
                 .child(diff_review(&c.diff, start, lang, row, cx, t))
                 .into_any_element()
         })
+        // Show all / Show fewer: the change eases to its new height.
+        .map(|el| {
+            super::motion::grow(&format!("ask-diff-{}-{}-{b}", cx.chat, cx.index), folded as u64, el, t)
+        })
     } else {
         // A command reads on one line as it would be typed: it scrolls
         // sideways when long, and never wraps.
@@ -4469,6 +4514,7 @@ fn permission_card(
                 .text_size(t.text.caption)
                 .text_color(t.colors.primary)
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .hover(|d| d.underline())
                 .child(if folded {
                     format!("Show all {n} lines")
