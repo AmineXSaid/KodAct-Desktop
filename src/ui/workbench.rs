@@ -223,8 +223,9 @@ fn icon_button(id: &'static str, path: &'static str, tip: &'static str) -> super
     super::button::Button::icon(id, path, tip).compact()
 }
 
-/// A quiet note in the middle of an empty tab, with an optional action.
-fn empty(t: &Theme, title: &str, body: &str, action: Option<AnyElement>) -> AnyElement {
+/// A quiet note in the middle of an empty tab: its 3D picture, a title, a
+/// line and an optional action.
+fn empty(t: &Theme, art: super::art::Art, title: &str, body: &str, action: Option<AnyElement>) -> AnyElement {
     div()
         .flex()
         .flex_col()
@@ -233,6 +234,7 @@ fn empty(t: &Theme, title: &str, body: &str, action: Option<AnyElement>) -> AnyE
         .px(t.space.xxl)
         .pt(t.space.xxl)
         .text_center()
+        .child(div().pb(t.space.xs).child(super::art::empty_picture(t, art)))
         .child(
             div()
                 .font_weight(FontWeight::MEDIUM)
@@ -726,6 +728,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
             let planner = state.clone();
             empty(
                 t,
+                super::art::Art::Plan,
                 "No plan yet",
                 "Plans and task lists show here. Switch to Plan mode and ask for something to start.",
                 Some(

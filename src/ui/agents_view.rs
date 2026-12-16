@@ -254,13 +254,9 @@ pub fn render(
             .items_center()
             .gap(t.space.sm)
             .px(t.space.xxl)
-            .pt(t.space.xxl * 2.)
+            .pt(t.space.xxl)
             .text_center()
-            .child(icon(
-                "icons/network.svg",
-                t.size.icon_lg,
-                t.colors.text_subtle,
-            ))
+            .child(div().pb(t.space.xs).child(super::art::empty_picture(t, super::art::Art::Agents)))
             .child(
                 div()
                     .font_weight(FontWeight::MEDIUM)
