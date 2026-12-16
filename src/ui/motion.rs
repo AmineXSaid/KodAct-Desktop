@@ -285,7 +285,7 @@ pub fn dialog<E: gpui::Styled + gpui::IntoElement + 'static>(
         el.with_animation(
             SharedString::from(format!("{id}-out")),
             leave(t.size.window_out_ms),
-            |d, k| d.opacity(1. - k).mt(px(6. * k)),
+            |d, k| gone(d.opacity(1. - k), k).mt(px(6. * k)),
         )
         .into_any_element()
     } else {
@@ -376,7 +376,7 @@ pub fn unfold<E: gpui::Styled + gpui::IntoElement + 'static>(
             SharedString::from(format!("{id}-out")),
             menu_leave(t.size.menu_out_ms),
             move |d, k| {
-                let d = d.opacity((1. - k).powf(1.25));
+                let d = gone(d.opacity((1. - k).powf(1.25)), k);
                 if up {
                     d.mb(px(8. * (1. - k)))
                 } else {
@@ -419,6 +419,55 @@ pub fn alert(
     }
 }
 
+/// A leaving element at the end of its way out: hidden, so it neither
+/// paints nor takes a click while it waits to be dropped.
+fn gone<E: gpui::Styled>(d: E, k: f32) -> E {
+    if k >= 1. {
+        d.invisible()
+    } else {
+        d
+    }
+}
+
+/// Keeps something that just closed on screen while it leaves. `now` is
+/// what is open (`None` when shut); the answer is what to draw and whether
+/// it is leaving: the last open value is held for `out_ms` after it shuts,
+/// so its menu, bar or card can play its way out instead of vanishing.
+/// Needs no window: the leaving animation itself asks for the frames.
+pub fn linger<K: Clone + 'static>(key: &str, now: Option<K>, out_ms: u64) -> Option<(K, bool)> {
+    use std::any::Any;
+    thread_local! {
+        static HELD: std::cell::RefCell<std::collections::HashMap<String, (Box<dyn Any>, Option<std::time::Instant>)>> =
+            std::cell::RefCell::new(std::collections::HashMap::new());
+    }
+    HELD.with(|held| {
+        let mut held = held.borrow_mut();
+        if let Some(v) = now {
+            held.insert(key.to_string(), (Box::new(v.clone()), None));
+            return Some((v, false));
+        }
+        if reduced_motion() {
+            held.remove(key);
+            return None;
+        }
+        let (v, since) = held.get_mut(key)?;
+        let since = *since.get_or_insert_with(std::time::Instant::now);
+        let kept = v.downcast_ref::<K>().cloned();
+        match kept {
+            Some(v) if lingers(since.elapsed(), played(out_ms)) => Some((v, true)),
+            _ => {
+                held.remove(key);
+                None
+            }
+        }
+    })
+}
+
+/// Whether something that shut `elapsed` ago is still on its way out.
+pub fn lingers(elapsed: std::time::Duration, out_ms: u64) -> bool {
+    elapsed < std::time::Duration::from_millis(out_ms)
+}
+
 /// A menu that hangs below what opened it (the terminal's shell list, a
 /// right-click menu): it glides cleanly down into place and fades softly out
 /// toward its anchor.
@@ -449,7 +498,7 @@ pub fn composer_menu(
         body.with_animation(
             SharedString::from(format!("{id}-out")),
             menu_leave(t.size.menu_out_ms),
-            move |d, k| d.opacity((1. - k).powf(1.25)).mb(px(lift - 8. * k)),
+            move |d, k| gone(d.opacity((1. - k).powf(1.25)), k).mb(px(lift - 8. * k)),
         )
         .into_any_element()
     } else {
@@ -475,7 +524,7 @@ pub fn notice<E: gpui::Styled + gpui::IntoElement + 'static>(
         el.with_animation(
             SharedString::from(format!("{id}-out")),
             leave(t.size.window_out_ms),
-            |d, k| d.opacity(1. - k).mb(px(-10. * k)),
+            |d, k| gone(d.opacity(1. - k), k).mb(px(-10. * k)),
         )
         .into_any_element()
     } else {
@@ -944,6 +993,160 @@ pub fn float<E: gpui::Styled + gpui::IntoElement + 'static>(
     }
 }
 
+/// A section under a chevron folding open or shut, or a strip that comes
+/// and goes (a question over the composer, the queue): its height eases
+/// from nothing to what it last measured while its content fades in, a
+/// beat behind (`step_expand_ms`, `step_expand`); shutting, the reverse.
+/// Keyed by `key`. Seen open before it has ever been measured (its first
+/// open), it fades in as it rises 4px instead. `body` draws what is inside,
+/// only while it shows; None (its data already gone) leaves the space to
+/// ease shut, empty. Returns None once it is shut. Under reduced motion it
+/// simply shows or not.
+pub fn fold(
+    key: &str,
+    open: bool,
+    t: &crate::theme::Theme,
+    body: impl FnOnce() -> Option<gpui::AnyElement>,
+) -> Option<gpui::AnyElement> {
+    use gpui::{div, prelude::*, px, AnimationExt as _, SharedString};
+    if reduced_motion() {
+        return if open { body() } else { None };
+    }
+    let ms = played(t.motion.step_expand_ms);
+    let frame = super::step_state::group_expand_frame(key, open, ms);
+    let just_opened = changed_at(&format!("{key}-open"), open as u64, t.motion.step_expand_ms).is_some();
+    if !(frame.open || frame.animating) {
+        return None;
+    }
+    let inner = match body() {
+        Some(content) => {
+            let k = key.to_string();
+            div()
+                .flex_none()
+                .relative()
+                .child(
+                    gpui::canvas(
+                        move |b, _, _| {
+                            super::step_state::set_measured_height(&k, f32::from(b.size.height))
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
+                .child(content)
+        }
+        None => div(),
+    };
+    let fade_start = t.motion.step_expand_fade_start;
+    if frame.animating {
+        let left = frame.remaining_ms.max(1);
+        let (from_h, to_h) = (frame.from_height, frame.to_height);
+        let opening = to_h > from_h;
+        // Where it is comes from the clock, not the animation's own start:
+        // a frame drawn again mid-fold carries on rather than restart.
+        let began = std::time::Instant::now()
+            - std::time::Duration::from_secs_f32(frame.progress * ms.max(1) as f32 / 1000.);
+        let total = ms.max(1) as f32 / 1000.;
+        return Some(
+            div()
+                .overflow_hidden()
+                .child(inner)
+                .with_animation(
+                    SharedString::from(format!("{key}-fold-{open}")),
+                    gpui::Animation::new(std::time::Duration::from_millis(left)),
+                    move |d, _| {
+                        let p = began.elapsed().as_secs_f32() / total;
+                        let (h, alpha) = fold_at(p, from_h, to_h, opening, fade_start);
+                        d.h(px(h)).opacity(alpha)
+                    },
+                )
+                .into_any_element(),
+        );
+    }
+    // Opened before it was ever measured: no height to grow to yet, so it
+    // fades in as it rises. Drawn open from the start, it is simply there.
+    if open && just_opened {
+        return Some(rise_in(inner, SharedString::from(format!("{key}-rise")), 4., t));
+    }
+    Some(inner.into_any_element())
+}
+
+/// A fold at progress `p` (0 to 1) of its change: its height, and its
+/// content's opacity (which waits for `fade_start` of the way opening and
+/// is gone by `1 - fade_start` shutting).
+pub fn fold_at(p: f32, from_h: f32, to_h: f32, opening: bool, fade_start: f32) -> (f32, f32) {
+    let e = crate::theme::easing::step_expand(p.clamp(0., 1.));
+    let h = (from_h + (to_h - from_h) * e).max(0.);
+    let alpha = if opening {
+        super::step_state::expand_content_opacity(e, fade_start)
+    } else {
+        super::step_state::expand_content_opacity(1. - e, fade_start)
+    };
+    (h, alpha)
+}
+
+/// Content that changes its own height in place (Show more lines, Show
+/// less, a list growing to all its rows): while `value` has just changed,
+/// its box eases from the height it had to the height it has now, over
+/// `step_expand_ms`, clipping what is past the edge, rather than jump.
+/// `value` names the state (which toggles are on); a change in it starts
+/// the glide. Its first sight is no change. Keyed by `key`.
+pub fn grow(key: &str, value: u64, el: gpui::AnyElement, t: &crate::theme::Theme) -> gpui::AnyElement {
+    use gpui::{div, prelude::*, px, AnimationExt as _, SharedString};
+    let inner_key = format!("{key}-grow");
+    let inner = div().flex_none().relative().child(measure(inner_key.clone())).child(el);
+    if reduced_motion() {
+        return inner.into_any_element();
+    }
+    let ms = played(t.motion.step_expand_ms).max(1);
+    let Some(at) = changed_at(&format!("{key}-grow-v"), value, t.motion.step_expand_ms) else {
+        return inner.into_any_element();
+    };
+    // The height it had: noted when the change was first seen, before the
+    // new content lays out.
+    let from = GROW_FROM.with(|m| {
+        let mut m = m.borrow_mut();
+        match m.get(&inner_key) {
+            Some((when, h)) if *when == at => *h,
+            _ => {
+                let h = measured(&inner_key).unwrap_or(0.);
+                m.insert(inner_key.clone(), (at, h));
+                h
+            }
+        }
+    });
+    let total = ms as f32 / 1000.;
+    div()
+        .overflow_hidden()
+        .child(inner)
+        .with_animation(
+            SharedString::from(format!("{key}-grow-{value}")),
+            gpui::Animation::new(std::time::Duration::from_millis(ms)),
+            move |d, _| {
+                let p = (at.elapsed().as_secs_f32() / total).min(1.);
+                if p >= 1. || from <= 0. {
+                    return d;
+                }
+                let to = measured(&inner_key).unwrap_or(from);
+                d.h(px(grow_at(p, from, to)))
+            },
+        )
+        .into_any_element()
+}
+
+thread_local! {
+    static GROW_FROM: std::cell::RefCell<std::collections::HashMap<String, (std::time::Instant, f32)>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// A growing box's height at progress `p` (0 to 1) from `from` to `to`.
+pub fn grow_at(p: f32, from: f32, to: f32) -> f32 {
+    from + (to - from) * crate::theme::easing::step_expand(p.clamp(0., 1.))
+}
+
 /// A screen arriving on the session's sheet (Projects, Documents, Design,
 /// Rules, back to the chat): it fades in while it rises 10px, over
 /// `panel_in_ms`, as a chat's transcript does. Keyed by the screen, so each
@@ -1089,6 +1292,50 @@ pub fn gliding(
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_fold_eases_between_heights_and_fades_its_content() {
+        let fade = 0.6;
+        // Opening: from nothing to its full height, content arriving late.
+        assert_eq!(fold_at(0., 0., 120., true, fade), (0., 0.));
+        let (h, a) = fold_at(1., 0., 120., true, fade);
+        assert!((h - 120.).abs() < 0.01 && (a - 1.).abs() < 0.01);
+        let (mid, _) = fold_at(0.5, 0., 120., true, fade);
+        assert!(mid > 60. && mid < 120., "eases out: {mid}");
+        // Closing: back to nothing, the content gone before the box is.
+        let (h, a) = fold_at(1., 120., 0., false, fade);
+        assert!(h.abs() < 0.01 && a.abs() < 0.01);
+        assert!(fold_at(0.9, 120., 0., false, fade).1 < 0.5);
+        // Never a negative height, and out-of-range time is clamped.
+        assert!(fold_at(2., 120., 0., false, fade).0 >= 0.);
+    }
+
+    #[test]
+    fn show_more_glides_from_the_old_height_to_the_new() {
+        assert_eq!(grow_at(0., 80., 200.), 80.);
+        assert!((grow_at(1., 80., 200.) - 200.).abs() < 0.01);
+        let mid = grow_at(0.5, 200., 80.);
+        assert!(mid < 200. && mid > 80.);
+    }
+
+    #[test]
+    fn something_that_shuts_lingers_only_while_it_leaves() {
+        assert!(lingers(Duration::from_millis(50), 140));
+        assert!(!lingers(Duration::from_millis(140), 140));
+        let key = "test-linger-menu";
+        // Open: drawn as it is, not leaving.
+        assert_eq!(linger(key, Some(3u8), 10_000), Some((3, false)));
+        // Shut: the last open value stays on screen, leaving.
+        assert_eq!(linger(key, None::<u8>, 10_000), Some((3, true)));
+        assert_eq!(linger(key, None::<u8>, 10_000), Some((3, true)));
+        // Opened again before it was gone: back, not leaving.
+        assert_eq!(linger(key, Some(4u8), 10_000), Some((4, false)));
+        // With no time to leave, it is dropped at once and stays dropped.
+        assert_eq!(linger(key, None::<u8>, 0), None);
+        assert_eq!(linger(key, None::<u8>, 10_000), None);
+        // Never shown: nothing to keep.
+        assert_eq!(linger("test-linger-never", None::<u8>, 10_000), None);
+    }
 
     #[test]
     fn a_value_glides_from_where_it_was() {
