@@ -265,6 +265,18 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
         .pt(t.space.xs)
         .pb(t.space.xxl);
 
+    // Nothing in the chat and nothing in its folder: the tab's picture
+    // first, above the two sections and their quiet lines.
+    if chat_count == 0 && v.index.as_ref().is_some_and(|i| i.is_empty()) {
+        col = col.child(
+            div()
+                .flex()
+                .justify_center()
+                .pt(t.space.xxl)
+                .pb(t.space.lg)
+                .child(super::art::empty_picture(t, super::art::Art::Files)),
+        );
+    }
     col = col.child(section(
         "chat",
         ("icons/message-square.svg", "In this chat"),

@@ -1085,7 +1085,7 @@ impl Render for BrowserView {
                         .gap(t.space.sm)
                         // On the panel's one ground, as every tab's empty state.
                         .bg(t.extra.panel)
-                        .child(icon("icons/globe.svg", t.size.icon_lg, t.colors.text_subtle))
+                        .child(div().pb(t.space.xs).child(super::art::empty_picture(&t, super::art::Art::Browser)))
                         .child(
                             div()
                                 .font_weight(FontWeight::MEDIUM)
@@ -1122,7 +1122,7 @@ impl Render for BrowserView {
                         .gap(t.space.sm)
                         .p(t.space.xxl)
                         .bg(t.extra.panel)
-                        .child(icon("icons/globe.svg", t.size.icon_lg, t.colors.text_subtle))
+                        .child(div().pb(t.space.xs).child(super::art::empty_picture(&t, super::art::Art::Browser)))
                         .child(
                             div()
                                 .pt(t.space.xs)
