@@ -15,7 +15,7 @@ use super::AgentKind;
 pub type Version = (u64, u64, u64);
 
 /// Where a CLI stands on this computer.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     /// Found and new enough.
     Ready,
@@ -174,6 +174,10 @@ fn candidates(dir: &Path, name: &str) -> Vec<PathBuf> {
 
 /// Where the CLI is, if anywhere.
 pub fn find(kind: AgentKind) -> Option<PathBuf> {
+    // KodAct CLI ships beside the app (or KODACT_CLI names it).
+    if kind == AgentKind::Kodact {
+        return crate::backend::find_cli();
+    }
     if let Some(var) = env_override(kind) {
         if let Some(p) = std::env::var_os(var)
             .map(PathBuf::from)

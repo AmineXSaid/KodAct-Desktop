@@ -1818,6 +1818,8 @@ pub enum SettingsTab {
     General,
     Models,
     Profiles,
+    /// The coding CLIs a chat can run on (`ui/clis_view.rs`).
+    Clis,
     Commands,
     Agents,
     Skills,
@@ -2900,6 +2902,13 @@ pub struct AppState {
     agent_modes: std::collections::HashMap<usize, (Vec<(String, String)>, Option<String>)>,
     /// Each ACP chat's slash commands, as its agent lists them.
     agent_commands: std::collections::HashMap<usize, Vec<(String, String)>>,
+    /// The coding CLI the next new chat runs on (the setup chip's menu).
+    pub agent_next: crate::agents::AgentKind,
+    /// What was found of each CLI (`agents/detect.rs`), filled off the UI
+    /// thread; missing until the first look.
+    pub clis: std::collections::HashMap<crate::agents::AgentKind, crate::agents::detect::Found>,
+    /// A look for the CLIs is under way.
+    pub clis_checking: bool,
     /// Turn results still to come from interrupted turns, by chat: until
     /// they arrive, what the process says belongs to the stopped turn.
     stale_turns: std::collections::HashMap<usize, u32>,
@@ -3413,6 +3422,9 @@ impl AppState {
             sessions: Default::default(),
             agent_modes: Default::default(),
             agent_commands: Default::default(),
+            agent_next: crate::agents::AgentKind::Kodact,
+            clis: Default::default(),
+            clis_checking: false,
             stale_turns: Default::default(),
             tool_rows: Default::default(),
             command_started: Default::default(),
@@ -5665,15 +5677,33 @@ impl AppState {
     /// Run the reply to one of your messages again: the conversation goes
     /// back to that message, and KodAct answers it afresh.
     pub fn retry(&mut self, chat: usize, msg: usize, cx: &mut Context<Self>) {
+        if let Some(why) = self.no_rewind(chat) {
+            return self.show_toast(why, cx);
+        }
         let Some(text) = self.take_from(chat, msg, cx) else {
             return;
         };
         self.send(text, cx);
     }
 
+    /// Why a chat can't go back to an earlier message: its CLI keeps the
+    /// conversation itself and has no way back (`Capabilities::rewind`).
+    fn no_rewind(&self, chat: usize) -> Option<String> {
+        let agent = self.chats.iter().find(|c| c.id == chat)?.agent;
+        (!agent.capabilities().rewind).then(|| {
+            format!(
+                "{} chats can't go back to an earlier message. Send a new message instead.",
+                agent.label()
+            )
+        })
+    }
+
     /// Edit one of your messages: the conversation goes back to before it,
     /// and its text waits in the composer to be changed and sent.
     pub fn edit(&mut self, chat: usize, msg: usize, cx: &mut Context<Self>) {
+        if let Some(why) = self.no_rewind(chat) {
+            return self.show_toast(why, cx);
+        }
         // Its pasted texts and pictures go back in the box with its words.
         let kept: Vec<crate::attach::Attachment> = match self
             .chats
@@ -5808,7 +5838,66 @@ impl AppState {
             self.reload_engine(cx);
             self.watch_engine(cx);
         }
+        if tab == SettingsTab::Clis {
+            self.check_clis(true, cx);
+        }
         cx.notify();
+    }
+
+    /// Look for OpenCode and OMP (and KodAct CLI) off the UI thread.
+    /// `fresh` skips the minute-long cache, as Check again does.
+    pub fn check_clis(&mut self, fresh: bool, cx: &mut Context<Self>) {
+        if self.clis_checking {
+            return;
+        }
+        self.clis_checking = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_spawn(async move {
+                    crate::agents::AgentKind::ALL
+                        .into_iter()
+                        .map(|k| crate::agents::detect::detect(k, fresh))
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                s.clis_checking = false;
+                for f in found {
+                    s.clis.insert(f.kind, f);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Pick the coding CLI for the next new chat. A chat keeps the one it
+    /// began on.
+    pub fn set_agent_next(&mut self, kind: crate::agents::AgentKind, cx: &mut Context<Self>) {
+        self.agent_next = kind;
+        cx.notify();
+    }
+
+    /// The CLI the open chat runs on, or the next chat's before it begins.
+    pub fn chat_agent(&self) -> crate::agents::AgentKind {
+        match self.chat() {
+            Some(c) if !c.messages.is_empty() => c.agent,
+            _ => self.agent_next,
+        }
+    }
+
+    /// What the open chat's CLI can do (`agents.rs`): the UI hides the rest.
+    pub fn chat_caps(&self) -> crate::agents::Capabilities {
+        self.chat_agent().capabilities()
+    }
+
+    /// The slash commands the open chat's agent listed itself (ACP chats).
+    pub fn agent_slash_commands(&self) -> &[(String, String)] {
+        self.current
+            .and_then(|id| self.agent_commands.get(&id))
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
     }
 
     /// Read KodAct CLI's files again (off the UI thread).
@@ -10382,8 +10471,31 @@ fix everything under 8, render it again to check, then tell me the scores before
         .detach();
     }
 
-    /// The commands `/` offers: the project's own, then KodAct CLI's.
+    /// The commands `/` offers: the project's own, then KodAct CLI's. A
+    /// chat on another CLI offers that CLI's own list instead (it sends it
+    /// over ACP), and KodAct's side question.
     pub fn completion_commands(&self) -> Vec<CompletionCommand> {
+        let agent = self.chat_agent();
+        if agent != crate::agents::AgentKind::Kodact {
+            return self
+                .agent_slash_commands()
+                .iter()
+                .map(|(name, description)| CompletionCommand {
+                    name: name.clone(),
+                    args: String::new(),
+                    description: description.clone(),
+                    group: agent.label(),
+                    kind: crate::commands::CommandKind::Prompt,
+                })
+                .chain([CompletionCommand {
+                    name: "btw".into(),
+                    args: "<question>".into(),
+                    description: "Ask a side question; the answer floats over the chat".into(),
+                    group: "KodAct",
+                    kind: crate::commands::CommandKind::Action,
+                }])
+                .collect();
+        }
         let custom = self
             .custom_commands
             .as_ref()
@@ -11572,6 +11684,9 @@ fix everything under 8, render it again to check, then tell me the scores before
     /// checkpoints say which files that touches (a dry run), and the confirm
     /// window lists them before anything is put back.
     pub fn ask_revert(&mut self, chat: usize, msg: usize, cx: &mut Context<Self>) {
+        if let Some(why) = self.no_rewind(chat) {
+            return self.show_toast(why, cx);
+        }
         if demo_mode() {
             return self.stub(crate::stubs::REVERT_DEMO, cx);
         }
@@ -13975,6 +14090,10 @@ fix everything under 8, render it again to check, then tell me the scores before
             self.show_toast("Usage: /btw <question>", cx);
             return true;
         }
+        // Another CLI's slash commands are its own: they go to it as typed.
+        if self.chat_agent() != crate::agents::AgentKind::Kodact {
+            return false;
+        }
         let Some((cmd_raw, args)) = crate::commands::parse_slash(trimmed) else {
             return false;
         };
@@ -14422,6 +14541,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                     Chat {
                         design: self.design_next.take(),
                         worktree_wanted: self.worktree_next(),
+                        agent: self.agent_next,
                         ..Chat::new(id, self.current_project, title.clone().into())
                     },
                 );

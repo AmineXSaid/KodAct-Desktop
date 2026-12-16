@@ -24,6 +24,9 @@ pub enum AgentKind {
 }
 
 impl AgentKind {
+    /// Every CLI, in the order the app lists them.
+    pub const ALL: [AgentKind; 3] = [AgentKind::Kodact, AgentKind::Opencode, AgentKind::Omp];
+
     /// Its name as shown in the app.
     pub fn label(self) -> &'static str {
         match self {
@@ -43,10 +46,27 @@ impl AgentKind {
         }
     }
 
-    /// Whether the app can start a chat on it yet. Only KodAct until the
-    /// ACP client lands.
+    /// Whether the app can start a chat on it (the ACP client drives
+    /// OpenCode and OMP; another CLI is listed only once it can).
     pub fn available(self) -> bool {
-        matches!(self, AgentKind::Kodact)
+        matches!(self, AgentKind::Kodact | AgentKind::Opencode | AgentKind::Omp)
+    }
+
+    /// What it is, in a line, for the picker and Settings.
+    pub fn blurb(self) -> &'static str {
+        match self {
+            AgentKind::Kodact => "KodAct's own CLI, with every feature",
+            AgentKind::Opencode => "OpenCode, over ACP, on your profile",
+            AgentKind::Omp => "oh-my-pi, over ACP, on your profile",
+        }
+    }
+
+    /// The icon it's shown with.
+    pub fn icon(self) -> &'static str {
+        match self {
+            AgentKind::Kodact => "icons/code-xml.svg",
+            AgentKind::Opencode | AgentKind::Omp => "icons/terminal.svg",
+        }
     }
 }
 
@@ -144,10 +164,10 @@ mod tests {
     }
 
     #[test]
-    fn only_kodact_can_start_a_chat_yet() {
-        assert!(AgentKind::Kodact.available());
-        assert!(!AgentKind::Opencode.available());
-        assert!(!AgentKind::Omp.available());
+    fn every_listed_cli_can_start_a_chat() {
+        for kind in AgentKind::ALL {
+            assert!(kind.available(), "{kind:?}");
+        }
     }
 
     #[test]

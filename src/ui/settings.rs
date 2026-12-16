@@ -94,6 +94,7 @@ const SECTIONS: &[Section] = &[
             ),
             (SettingsTab::Models, "icons/model.svg", "Models"),
             (SettingsTab::Profiles, "icons/layers.svg", "Profiles"),
+            (SettingsTab::Clis, "icons/terminal.svg", "Coding CLIs"),
         ],
     ),
     (
@@ -2477,6 +2478,9 @@ impl Render for Settings {
                 SettingsTab::Memory => self.memory.clone().into_any_element(),
                 SettingsTab::Plugins => self.plugins.clone().into_any_element(),
                 SettingsTab::Profiles => self.profiles.clone().into_any_element(),
+                SettingsTab::Clis => {
+                    super::clis_view::render(&t, &self.state, cx).into_any_element()
+                }
                 SettingsTab::Guide => super::guide::render(&t).into_any_element(),
                 SettingsTab::About => {
                     let engine = self.state.read(cx).engine_info.clone();

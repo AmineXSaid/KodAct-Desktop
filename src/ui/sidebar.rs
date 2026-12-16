@@ -554,10 +554,17 @@ impl Sidebar {
             .project(c.project)
             .filter(|p| card && !p.scratch)
             .map(|p| (p.name.clone(), crate::remote::Remote::parse(&p.path).map(|r| r.target.kind())));
+        let other_cli = (card && c.agent != crate::agents::AgentKind::Kodact)
+            .then(|| c.agent.label());
         let (state_menu, state_right) = (self.state.clone(), self.state.clone());
         let said = format!(
-            "{}{}{}",
+            "{}{}{}{}",
             c.title,
+            if c.agent != crate::agents::AgentKind::Kodact {
+                format!(", on {}", c.agent.label())
+            } else {
+                String::new()
+            },
             match status {
                 ChatStatus::Working => ", working",
                 ChatStatus::NeedsYou => ", needs you",
@@ -759,6 +766,15 @@ impl Sidebar {
                                                 div().ml(t.space.xs).opacity(0.8).child(m)
                                             })),
                                     )
+                            }))
+                            // A chat on another coding CLI says which.
+                            .children(other_cli.map(|a| {
+                                div()
+                                    .flex_none()
+                                    .whitespace_nowrap()
+                                    .text_size(t.size.text_tiny)
+                                    .text_color(t.extra.side_meta)
+                                    .child(a)
                             })),
                     )
                 } else {

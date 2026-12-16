@@ -1533,6 +1533,7 @@ impl Render for Workspace {
                         live: s
                             .current
                             .and_then(|chat| super::session_panel::live_line(&t, s, chat)),
+                        subagents: s.chat_caps().subagents,
                     },
                     self.state.clone(),
                     &t,

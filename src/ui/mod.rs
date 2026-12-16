@@ -23,6 +23,8 @@ pub mod autocomplete;
 pub mod browser_view;
 pub mod button;
 pub mod changed_files;
+pub mod cli_menu;
+pub mod clis_view;
 pub mod chat_menu;
 pub mod chat_view;
 pub mod code_pick;

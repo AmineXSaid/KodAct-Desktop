@@ -476,6 +476,8 @@ pub struct View<'a> {
     /// The live line while the chat works (`session_panel::live_line`),
     /// pinned under the header on every tab.
     pub live: Option<AnyElement>,
+    /// The chat's CLI has sub-agents (`agents.rs`): else no Agents tab.
+    pub subagents: bool,
 }
 
 /// The bar over a plan, as over a document in Claude's panel: what it is,
@@ -696,7 +698,10 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                         false,
                         "4",
                     ),
-                ],
+                ]
+                .into_iter()
+                .filter(|i| v.subagents || i.which != PanelTab::Agents)
+                .collect(),
                 v.tab,
                 state.clone(),
             )
