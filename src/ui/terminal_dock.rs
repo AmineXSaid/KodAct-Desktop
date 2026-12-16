@@ -640,6 +640,7 @@ impl TerminalDock {
                     .max_w(px(180.))
                     .rounded(t.radius.button)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .when(on, |d| {
                         d.bg(t.colors.surface)
                             .border_1()
@@ -709,6 +710,7 @@ impl TerminalDock {
                 .justify_center()
                 .rounded(t.radius.button)
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .hover(move |st| st.bg(hover))
                 .child(icon(path, t.size.icon_sm, t.colors.text_muted))
         };
@@ -803,6 +805,7 @@ impl TerminalDock {
                     .px(t.space.md)
                     .rounded(t.radius.small)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .hover(move |st| st.bg(hover))
                     .child(icon(
                         "icons/terminal.svg",

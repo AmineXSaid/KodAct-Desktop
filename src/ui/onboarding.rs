@@ -463,6 +463,7 @@ impl Onboarding {
             .text_size(t.text.body_sm)
             .text_color(t.colors.text_muted)
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .hover(move |st| st.bg(hover))
             .child("Back")
             .on_click(cx.listener(|this, _, window, cx| this.go(Step::Name, window, cx)));

@@ -143,6 +143,7 @@ fn worktree_row(t: &Theme, state: &Entity<AppState>, on: bool) -> impl IntoEleme
         .gap(px(10.))
         .rounded(t.radius.button)
         .cursor_pointer()
+        .map(crate::ui::button::press)
         .hover(move |d| d.bg(hover))
         .child(icon("icons/git-branch.svg", t.size.icon_lg, t.colors.text))
         .child(

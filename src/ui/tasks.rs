@@ -215,6 +215,7 @@ pub fn render(
         .bg(t.colors.surface)
         .shadow(lift)
         .cursor_pointer()
+        .map(crate::ui::button::press)
         .hover(move |d| d.bg(raised))
         .text_size(t.text.caption)
         .text_color(if failed > 0 {
@@ -258,6 +259,7 @@ pub fn render(
                     .px(t.space.sm)
                     .rounded(t.radius.button)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .hover(move |d| d.bg(hover))
                     .child(status_icon(
                         task.status,

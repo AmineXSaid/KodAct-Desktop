@@ -244,6 +244,7 @@ pub fn render(
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(t.colors.text_muted)
                                 .cursor_pointer()
+                                .map(crate::ui::button::press)
                                 .hover(move |s| s.bg(btn_hover))
                                 .child(icon(
                                     "icons/square.svg",

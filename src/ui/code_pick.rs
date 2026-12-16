@@ -85,6 +85,7 @@ pub fn bar(at: Point<Pixels>, on: OnAct, t: &Theme) -> AnyElement {
             .px(t.space.sm)
             .rounded(t.radius.small)
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .whitespace_nowrap()
             .text_color(t.colors.text)
             .hover(move |s| s.bg(hover))

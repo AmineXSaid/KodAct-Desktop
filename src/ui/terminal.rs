@@ -310,6 +310,7 @@ pub fn block(call: &ToolCall, at: &Where, t: &Theme) -> AnyElement {
         .p(px(2.))
         .rounded(t.radius.small)
         .cursor_pointer()
+        .map(crate::ui::button::press)
         .when(!copied, |d| {
             d.invisible().group_hover(group.clone(), |s| s.visible())
         })
@@ -589,6 +590,7 @@ pub fn block(call: &ToolCall, at: &Where, t: &Theme) -> AnyElement {
                         .items_center()
                         .rounded(t.radius.compact)
                         .cursor_pointer()
+                        .map(crate::ui::button::press)
                         .hover(move |s| s.text_color(fg_hover).bg(bg_hover))
                         .child(if call.full {
                             "Show less".to_string()
@@ -639,6 +641,7 @@ fn footer_button(
         .gap(px(4.))
         .rounded(t.radius.compact)
         .cursor_pointer()
+        .map(crate::ui::button::press)
         .hover(move |s| s.text_color(fg_hover).bg(bg_hover))
         .child(icon(path, t.size.icon_xs, muted))
         .child(label)

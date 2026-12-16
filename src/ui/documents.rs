@@ -104,6 +104,7 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, scale: f32) -> 
             .border_color(t.colors.border)
             .bg(t.colors.surface)
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .when(is_open, |d| crate::theme::selected(t, d))
             .when(!is_open, |d| d.hover(move |st| st.bg(hover)))
             .child(
@@ -156,6 +157,7 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, scale: f32) -> 
                                     .whitespace_nowrap()
                                     .text_ellipsis()
                                     .cursor_pointer()
+                                    .map(crate::ui::button::press)
                                     .hover(|d| d.underline())
                                     .child(format!("From \u{201c}{title}\u{201d}"))
                                     .on_click(move |_, _, cx| {

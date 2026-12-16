@@ -67,6 +67,7 @@ pub fn render(
                 .px(t.space.snug)
                 .rounded(t.radius.button)
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .text_size(t.text.body_sm)
                 .text_color(if danger {
                     t.extra.danger

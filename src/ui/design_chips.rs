@@ -135,6 +135,7 @@ pub fn menu(
             .gap(t.space.snug)
             .rounded(t.radius.button)
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .when(picked, |d| d.bg(hover))
             .hover(move |d| d.bg(hover))
             .child(
@@ -291,6 +292,7 @@ pub fn menu(
             .h(t.size.control)
             .rounded(t.radius.compact)
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .text_color(t.colors.text_muted)
             .hover(move |d| d.bg(hover))
             .child(icon("icons/x.svg", t.size.icon_xs, t.colors.text_muted))

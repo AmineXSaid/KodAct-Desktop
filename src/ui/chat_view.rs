@@ -770,6 +770,7 @@ impl ChatView {
                             .text_size(t.size.text_small)
                             .text_color(t.colors.text_strong)
                             .cursor_pointer()
+                            .map(crate::ui::button::press)
                             .hover(move |d| d.bg(hover))
                             .child(icon_arrow(&t))
                             .child("Jump to latest")

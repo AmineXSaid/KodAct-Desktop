@@ -1382,6 +1382,7 @@ impl Settings {
                             .justify_center()
                             .rounded(t.radius.button)
                             .cursor_pointer()
+                            .map(crate::ui::button::press)
                             .hover({
                                 let h = t.extra.danger_tint;
                                 move |s| s.bg(h)
@@ -1878,6 +1879,7 @@ impl Settings {
                     .px(t.space.sm)
                     .rounded(t.radius.button)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .hover(move |st| st.bg(hover))
                     .text_size(t.text.body_sm)
                     .text_color(t.colors.text)
@@ -1960,6 +1962,7 @@ impl Settings {
                     .py(px(3.))
                     .rounded(t.radius.button)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .when(on, |d| d.bg(t.colors.primary_tint))
                     .when(!on, |d| d.hover(move |st| st.bg(hover)))
                     .child(
@@ -2434,6 +2437,7 @@ impl Render for Settings {
                         .px(px(10.))
                         .rounded(t.radius.button)
                         .cursor_pointer()
+                        .map(crate::ui::button::press)
                         .text_size(t.text.body_sm)
                         .text_color(if on {
                             t.colors.text_strong

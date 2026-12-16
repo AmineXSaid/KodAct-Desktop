@@ -1910,6 +1910,7 @@ fn code_block(lang: &str, code: String, key: &str, t: &Theme, copy: &CopyContext
                         .py(px(2.))
                         .rounded(t.radius.small)
                         .cursor_pointer()
+                        .map(crate::ui::button::press)
                         .hover(move |s| s.bg(hover))
                         .text_color(if copied {
                             t.extra.success
@@ -2065,6 +2066,7 @@ fn diagram_block(
                 .justify_center()
                 .rounded(t.radius.button)
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .text_size(t.text.caption)
                 .text_color(t.colors.text_muted)
                 .hover({
@@ -2183,6 +2185,7 @@ fn tool_button(
         .justify_center()
         .rounded(t.radius.button)
         .cursor_pointer()
+        .map(crate::ui::button::press)
         .hover(move |d| d.bg(hover))
         .tooltip(move |window, cx| gpui::component::tooltip::Tooltip::new(tip).build(window, cx))
         .child(icon(path, t.size.icon_sm, t.colors.text_muted))
@@ -2211,6 +2214,7 @@ fn header_button(
         .py(px(2.))
         .rounded(t.radius.small)
         .cursor_pointer()
+        .map(crate::ui::button::press)
         .hover(move |s| s.bg(hover))
         .text_size(t.text.caption)
         .text_color(color)

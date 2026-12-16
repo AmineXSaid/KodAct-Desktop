@@ -53,6 +53,7 @@ fn small_button(
         .text_size(t.text.caption)
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
+        .map(crate::ui::button::press)
         .map(|d| match fill {
             Some(c) => d
                 .bg(c)
@@ -93,6 +94,7 @@ pub fn section(t: &Theme, state: &Entity<AppState>, cx: &App) -> gpui::Div {
                 .gap(px(10.))
                 .rounded(t.radius.button)
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .when(picked, |d| crate::theme::selected(t, d))
                 .when(!picked, |d| d.hover(move |d| d.bg(active_bg)))
                 .child(icon(mode.icon(), t.size.icon, row_fg))

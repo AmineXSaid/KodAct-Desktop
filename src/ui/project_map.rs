@@ -200,6 +200,7 @@ pub fn render(
                 .px(t.space.xs)
                 .rounded(t.radius.button)
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .hover(move |st| st.bg(hover))
                 .child(
                     gpui::img(super::file_icon::asset(

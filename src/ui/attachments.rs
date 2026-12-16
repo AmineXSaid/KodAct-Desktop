@@ -204,6 +204,7 @@ fn chip(a: &Attachment, id: SharedString, t: &Theme, remove: Option<OnRemove>) -
                 .p(px(2.))
                 .rounded(t.radius.small)
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .hover(move |d| d.bg(hover))
                 .child(icon("icons/x.svg", t.size.icon_xs, t.colors.text_muted))
                 .on_click(move |_, _, cx| {
@@ -295,6 +296,7 @@ fn tile(
             .border_1()
             .border_color(t.colors.border)
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .hover(move |d| d.bg(hover))
             .when(!quiet, |d| {
                 d.tooltip(move |window, cx| {
@@ -332,6 +334,7 @@ fn tile(
             .border_1()
             .border_color(t.colors.border)
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .invisible()
             .group_hover(group.clone(), |d| d.visible())
             .child(icon("icons/x.svg", t.size.icon_xs, t.colors.text_muted))

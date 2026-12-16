@@ -250,6 +250,7 @@ pub fn render(
                             .border_1()
                             .border_color(t.colors.border)
                             .cursor_pointer()
+                            .map(crate::ui::button::press)
                             .hover(move |d| d.bg(hover))
                             .text_size(t.text.body_sm)
                             .font_weight(FontWeight::MEDIUM)

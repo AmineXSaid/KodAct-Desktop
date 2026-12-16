@@ -622,6 +622,7 @@ impl Render for RemotePicker {
                     .h(t.size.row)
                     .rounded(t.radius.button)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .hover(move |st| st.bg(hover))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.colors.text_strong)
@@ -847,6 +848,7 @@ impl Render for RemotePicker {
                                         .size(t.size.control)
                                         .rounded(t.radius.button)
                                         .cursor_pointer()
+                                        .map(crate::ui::button::press)
                                         .hover(move |st| st.bg(danger_tint))
                                         .child(icon(
                                             "icons/unplug.svg",
@@ -1015,6 +1017,7 @@ pub fn indicator(s: &AppState, state: Entity<AppState>, t: &Theme) -> AnyElement
         .text_size(t.text.caption)
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
+        .map(crate::ui::button::press)
         .when(!local, |d| d.hover(|st| st.opacity(0.88)))
         .when(local, |d| d.hover(move |st| st.bg(wash)))
         .when(open && local, |d| d.bg(wash))
