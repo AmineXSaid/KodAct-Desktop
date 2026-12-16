@@ -74,6 +74,17 @@ pub struct SavedChat {
     /// (`design::store`), filled in by the app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub design_pages: Option<crate::design::store::SavedDesign>,
+    /// The coding CLI that runs it (`agents.rs`). Left out for KodAct, so
+    /// files from before agents existed read back the same.
+    #[serde(default, skip_serializing_if = "is_kodact")]
+    pub agent: crate::agents::AgentKind,
+    /// An ACP agent's own id for the conversation (`acp/`), to reopen it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_session: Option<String>,
+}
+
+fn is_kodact(a: &crate::agents::AgentKind) -> bool {
+    *a == crate::agents::AgentKind::Kodact
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -421,6 +432,8 @@ fn save_messages(chat: &Chat, project: &Path) -> SavedChat {
         versions: vec![],
         design: chat.design.clone(),
         design_pages: None,
+        agent: chat.agent,
+        agent_session: chat.agent_session.clone(),
         messages: chat
             .messages
             .iter()
@@ -927,6 +940,25 @@ mod tests {
         assert!(
             matches!(&m[0], Message::User { sent, attachments, turn, .. } if secs(*sent) == 1_700_000_000 && attachments[0].name.as_ref() == "r.pdf" && attachments[0].kind == crate::attach::Kind::Pdf && attachments[0].saved_at.as_deref() == Some(".forge/attachments/1/r.pdf") && turn.as_deref() == Some("turn-1"))
         );
+    }
+
+    #[test]
+    fn a_chat_keeps_its_agent_and_old_files_read_as_kodact() {
+        use crate::agents::AgentKind;
+        // KodAct chats write no agent, so their files stay as before.
+        let saved = save_form(&sample(), Path::new("/work/app"));
+        let json = serde_json::to_string(&saved).unwrap();
+        assert!(!json.contains("\"agent\""), "{json}");
+        let back: SavedChat = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.agent, AgentKind::Kodact);
+
+        let mut c = sample();
+        c.agent = AgentKind::Omp;
+        let saved = save_form(&c, Path::new("/work/app"));
+        let json = serde_json::to_string(&saved).unwrap();
+        assert!(json.contains("\"agent\":\"omp\""), "{json}");
+        let back: SavedChat = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.agent, AgentKind::Omp);
     }
 
     #[test]

@@ -25,6 +25,8 @@ enum Target {
     Mode(ModeId),
     /// A thinking budget (tokens; None is the model's default).
     Thinking(Option<u32>),
+    /// The coding CLI for new chats; None opens Settings → Coding CLIs.
+    Cli(Option<crate::agents::AgentKind>),
     /// A project file, by its path in the project.
     File(String),
     /// A chat where the query was said: it opens with the find bar on it.
@@ -1319,6 +1321,27 @@ impl CommandPalette {
                 target: Target::Mode(m),
             });
         }
+        for kind in crate::agents::AgentKind::ALL
+            .into_iter()
+            .filter(|k| k.available())
+        {
+            out.push(Command {
+                label: format!("New chats on {}", kind.label()).into(),
+                group: "Coding CLI",
+                icon: kind.icon(),
+                hint: (s.agent_next == kind).then(|| "current".into()),
+                detail: None,
+                target: Target::Cli(Some(kind)),
+            });
+        }
+        out.push(Command {
+            label: "Open Coding CLIs…".into(),
+            group: "Coding CLI",
+            icon: "icons/terminal.svg",
+            hint: None,
+            detail: None,
+            target: Target::Cli(None),
+        });
         for (tokens, label) in super::session_panel::BUDGETS {
             out.push(Command {
                 label: format!("Thinking budget: {label}").into(),
@@ -1581,6 +1604,10 @@ impl CommandPalette {
                 }),
             Target::Mode(m) => self.state.update(cx, |s, cx| s.set_mode(m, cx)),
             Target::Thinking(n) => self.state.update(cx, |s, cx| s.set_thinking_budget(n, cx)),
+            Target::Cli(Some(kind)) => self.state.update(cx, |s, cx| s.set_agent_next(kind, cx)),
+            Target::Cli(None) => self
+                .state
+                .update(cx, |s, cx| s.open_settings(crate::state::SettingsTab::Clis, cx)),
             Target::File(rel) => self.state.update(cx, |s, cx| s.open_project_file(rel, cx)),
             Target::Message(id, q) => {
                 self.state.update(cx, |s, cx| {

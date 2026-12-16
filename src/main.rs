@@ -10,6 +10,8 @@
 // rules). Called when a chat's CLI asks for permission (state.rs); the
 // Edit-automatically hook (`edit_mode_asks`) is KodAct CLI's job now.
 #[cfg_attr(not(test), allow(dead_code))]
+mod acp;
+mod agents;
 mod approve;
 mod assets;
 mod attach;

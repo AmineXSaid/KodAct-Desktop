@@ -1358,6 +1358,11 @@ pub struct Chat {
     pub chat_rules: Vec<String>,
     /// What its turns have cost, in US dollars, as KodAct reported it.
     pub cost_usd: f64,
+    /// The coding CLI that runs it (`agents.rs`): KodAct unless chosen.
+    pub agent: crate::agents::AgentKind,
+    /// The ACP agent's own id for this conversation, once it opened one:
+    /// the next process reopens it (`acp/`).
+    pub agent_session: Option<String>,
 }
 
 /// The width a web page previews at in the file view: the panel's own, a
@@ -1657,6 +1662,8 @@ impl Chat {
             worktree_wanted: false,
             chat_rules: vec![],
             cost_usd: 0.,
+            agent: crate::agents::AgentKind::Kodact,
+            agent_session: None,
         }
     }
 
@@ -1811,6 +1818,8 @@ pub enum SettingsTab {
     General,
     Models,
     Profiles,
+    /// The coding CLIs a chat can run on (`ui/clis_view.rs`).
+    Clis,
     Commands,
     Agents,
     Skills,
@@ -2092,7 +2101,7 @@ fn now_secs() -> u64 {
 /// A chat's KodAct CLI process, the task applying its events, and the
 /// profile it was started on.
 struct Live {
-    session: crate::backend::Session,
+    session: Box<dyn crate::backend::ChatBackend>,
     _pump: Task<()>,
     profile: crate::endpoints::Profile,
     /// Effective `--effort` passed when this process started (`None` = Auto).
@@ -2888,6 +2897,18 @@ pub struct AppState {
     /// Each chat's KodAct CLI process (`backend.rs`), kept between turns, and
     /// the task that applies its events.
     sessions: std::collections::HashMap<usize, Live>,
+    /// Each ACP chat's modes as its agent offers them (id, name), and the
+    /// one it is in.
+    agent_modes: std::collections::HashMap<usize, (Vec<(String, String)>, Option<String>)>,
+    /// Each ACP chat's slash commands, as its agent lists them.
+    agent_commands: std::collections::HashMap<usize, Vec<(String, String)>>,
+    /// The coding CLI the next new chat runs on (the setup chip's menu).
+    pub agent_next: crate::agents::AgentKind,
+    /// What was found of each CLI (`agents/detect.rs`), filled off the UI
+    /// thread; missing until the first look.
+    pub clis: std::collections::HashMap<crate::agents::AgentKind, crate::agents::detect::Found>,
+    /// A look for the CLIs is under way.
+    pub clis_checking: bool,
     /// Turn results still to come from interrupted turns, by chat: until
     /// they arrive, what the process says belongs to the stopped turn.
     stale_turns: std::collections::HashMap<usize, u32>,
@@ -3176,6 +3197,7 @@ impl AppState {
                     let provisioned = crate::remote::Provisioned {
                         forge: String::new(),
                         plugin: String::new(),
+                        home: String::new(),
                     };
                     std::collections::HashMap::from([(
                         crate::remote::Target::Wsl("Ubuntu-24.04".into()),
@@ -3398,6 +3420,11 @@ impl AppState {
             toast_reset: None,
             replies: Default::default(),
             sessions: Default::default(),
+            agent_modes: Default::default(),
+            agent_commands: Default::default(),
+            agent_next: crate::agents::AgentKind::Kodact,
+            clis: Default::default(),
+            clis_checking: false,
             stale_turns: Default::default(),
             tool_rows: Default::default(),
             command_started: Default::default(),
@@ -4235,6 +4262,8 @@ impl AppState {
                 worktree: c.worktree,
                 chat_rules: c.chat_rules,
                 cost_usd: c.cost_usd,
+                agent: c.agent,
+                agent_session: c.agent_session.clone(),
                 ..Chat::new(id, project, c.title.into())
             });
             if let Some(d) = c.design_pages {
@@ -5648,15 +5677,33 @@ impl AppState {
     /// Run the reply to one of your messages again: the conversation goes
     /// back to that message, and KodAct answers it afresh.
     pub fn retry(&mut self, chat: usize, msg: usize, cx: &mut Context<Self>) {
+        if let Some(why) = self.no_rewind(chat) {
+            return self.show_toast(why, cx);
+        }
         let Some(text) = self.take_from(chat, msg, cx) else {
             return;
         };
         self.send(text, cx);
     }
 
+    /// Why a chat can't go back to an earlier message: its CLI keeps the
+    /// conversation itself and has no way back (`Capabilities::rewind`).
+    fn no_rewind(&self, chat: usize) -> Option<String> {
+        let agent = self.chats.iter().find(|c| c.id == chat)?.agent;
+        (!agent.capabilities().rewind).then(|| {
+            format!(
+                "{} chats can't go back to an earlier message. Send a new message instead.",
+                agent.label()
+            )
+        })
+    }
+
     /// Edit one of your messages: the conversation goes back to before it,
     /// and its text waits in the composer to be changed and sent.
     pub fn edit(&mut self, chat: usize, msg: usize, cx: &mut Context<Self>) {
+        if let Some(why) = self.no_rewind(chat) {
+            return self.show_toast(why, cx);
+        }
         // Its pasted texts and pictures go back in the box with its words.
         let kept: Vec<crate::attach::Attachment> = match self
             .chats
@@ -5791,7 +5838,66 @@ impl AppState {
             self.reload_engine(cx);
             self.watch_engine(cx);
         }
+        if tab == SettingsTab::Clis {
+            self.check_clis(true, cx);
+        }
         cx.notify();
+    }
+
+    /// Look for OpenCode and OMP (and KodAct CLI) off the UI thread.
+    /// `fresh` skips the minute-long cache, as Check again does.
+    pub fn check_clis(&mut self, fresh: bool, cx: &mut Context<Self>) {
+        if self.clis_checking {
+            return;
+        }
+        self.clis_checking = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_spawn(async move {
+                    crate::agents::AgentKind::ALL
+                        .into_iter()
+                        .map(|k| crate::agents::detect::detect(k, fresh))
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                s.clis_checking = false;
+                for f in found {
+                    s.clis.insert(f.kind, f);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Pick the coding CLI for the next new chat. A chat keeps the one it
+    /// began on.
+    pub fn set_agent_next(&mut self, kind: crate::agents::AgentKind, cx: &mut Context<Self>) {
+        self.agent_next = kind;
+        cx.notify();
+    }
+
+    /// The CLI the open chat runs on, or the next chat's before it begins.
+    pub fn chat_agent(&self) -> crate::agents::AgentKind {
+        match self.chat() {
+            Some(c) if !c.messages.is_empty() => c.agent,
+            _ => self.agent_next,
+        }
+    }
+
+    /// What the open chat's CLI can do (`agents.rs`): the UI hides the rest.
+    pub fn chat_caps(&self) -> crate::agents::Capabilities {
+        self.chat_agent().capabilities()
+    }
+
+    /// The slash commands the open chat's agent listed itself (ACP chats).
+    pub fn agent_slash_commands(&self) -> &[(String, String)] {
+        self.current
+            .and_then(|id| self.agent_commands.get(&id))
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
     }
 
     /// Read KodAct CLI's files again (off the UI thread).
@@ -10365,8 +10471,31 @@ fix everything under 8, render it again to check, then tell me the scores before
         .detach();
     }
 
-    /// The commands `/` offers: the project's own, then KodAct CLI's.
+    /// The commands `/` offers: the project's own, then KodAct CLI's. A
+    /// chat on another CLI offers that CLI's own list instead (it sends it
+    /// over ACP), and KodAct's side question.
     pub fn completion_commands(&self) -> Vec<CompletionCommand> {
+        let agent = self.chat_agent();
+        if agent != crate::agents::AgentKind::Kodact {
+            return self
+                .agent_slash_commands()
+                .iter()
+                .map(|(name, description)| CompletionCommand {
+                    name: name.clone(),
+                    args: String::new(),
+                    description: description.clone(),
+                    group: agent.label(),
+                    kind: crate::commands::CommandKind::Prompt,
+                })
+                .chain([CompletionCommand {
+                    name: "btw".into(),
+                    args: "<question>".into(),
+                    description: "Ask a side question; the answer floats over the chat".into(),
+                    group: "KodAct",
+                    kind: crate::commands::CommandKind::Action,
+                }])
+                .collect();
+        }
         let custom = self
             .custom_commands
             .as_ref()
@@ -11555,6 +11684,9 @@ fix everything under 8, render it again to check, then tell me the scores before
     /// checkpoints say which files that touches (a dry run), and the confirm
     /// window lists them before anything is put back.
     pub fn ask_revert(&mut self, chat: usize, msg: usize, cx: &mut Context<Self>) {
+        if let Some(why) = self.no_rewind(chat) {
+            return self.show_toast(why, cx);
+        }
         if demo_mode() {
             return self.stub(crate::stubs::REVERT_DEMO, cx);
         }
@@ -13958,6 +14090,10 @@ fix everything under 8, render it again to check, then tell me the scores before
             self.show_toast("Usage: /btw <question>", cx);
             return true;
         }
+        // Another CLI's slash commands are its own: they go to it as typed.
+        if self.chat_agent() != crate::agents::AgentKind::Kodact {
+            return false;
+        }
         let Some((cmd_raw, args)) = crate::commands::parse_slash(trimmed) else {
             return false;
         };
@@ -14405,6 +14541,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                     Chat {
                         design: self.design_next.take(),
                         worktree_wanted: self.worktree_next(),
+                        agent: self.agent_next,
                         ..Chat::new(id, self.current_project, title.clone().into())
                     },
                 );
@@ -14806,6 +14943,14 @@ fix everything under 8, render it again to check, then tell me the scores before
         profile: crate::endpoints::Profile,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        let agent = self
+            .chats
+            .iter()
+            .find(|c| c.id == id)
+            .map_or(crate::agents::AgentKind::Kodact, |c| c.agent);
+        if agent != crate::agents::AgentKind::Kodact {
+            return self.start_acp_session(id, agent, profile, cx);
+        }
         let remote = self.chat_remote(id);
         let (session_id, resumable) = self
             .chats
@@ -15029,7 +15174,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                     }
                 }
             }
-            crate::backend::Session::spawn_remote(remote, &ready.forge, &launch, &extra)?
+            Box::new(crate::backend::Session::spawn_remote(remote, &ready.forge, &launch, &extra)?)
         } else {
             let exe = crate::backend::find_cli().ok_or("KodAct CLI wasn't found. Reinstall KodAct (it puts kodact.exe in the bin folder beside the app), or set KODACT_CLI to its path.")?;
             // A plain chat works in a folder of its own (made now, on its
@@ -15044,13 +15189,199 @@ fix everything under 8, render it again to check, then tell me the scores before
             if self.current == Some(id) {
                 self.follow_chat_folder(id);
             }
-            crate::backend::Session::spawn(&exe, &launch, &dir)?
+            Box::new(crate::backend::Session::spawn(&exe, &launch, &dir)?)
         };
-        let events = session.events.clone();
+        let session: Box<dyn crate::backend::ChatBackend> = session;
         // The thinking budget you set reaches each chat's KodAct CLI.
         if self.thinking_budget.is_some() {
             let _ = session.set_thinking_budget(self.thinking_budget);
         }
+        self.adopt_session(id, session, profile, effective_effort, relays, cx);
+        Ok(())
+    }
+
+    /// A chat on OpenCode or OMP (`acp/`): the CLI found and checked, the
+    /// profile handed to it its own way (`agents/profile_map.rs`), and the
+    /// agent's own conversation reopened when it has one. KodAct's extras
+    /// (its plugin, system prompt, browser and design tools, settings
+    /// profile) are KodAct CLI's flags, so they don't apply here.
+    fn start_acp_session(
+        &mut self,
+        id: usize,
+        agent: crate::agents::AgentKind,
+        profile: crate::endpoints::Profile,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        use crate::agents::AgentKind;
+        let resume = self
+            .chats
+            .iter()
+            .find(|c| c.id == id)
+            .and_then(|c| c.agent_session.clone());
+        let token = crate::health::token(&profile.auth)?;
+        let remote = self.chat_remote(id);
+        let mut relays: Vec<std::sync::Arc<crate::relay::Relay>> = vec![];
+        let session: Box<dyn crate::backend::ChatBackend> = if let Some(remote) = &remote {
+            self.spawn_remote_acp(id, agent, &profile, token, resume, remote, &mut relays)?
+        } else {
+            let found = crate::agents::detect::detect(agent, false);
+            let exe = found.ready()?;
+            let (args, env) = match agent {
+                AgentKind::Opencode => crate::acp::dialects::opencode::launch(
+                    &profile,
+                    token,
+                    found.version,
+                    std::env::var("OPENCODE_CONFIG_CONTENT").ok().as_deref(),
+                )?,
+                AgentKind::Omp => {
+                    crate::agents::profile_map::write_omp_models(&profile)?;
+                    crate::acp::dialects::omp::launch(&profile, token)
+                }
+                AgentKind::Kodact => return Err("KodAct chats don't run over ACP".into()),
+            };
+            let dir = self
+                .chat_project_dir(id)
+                .inspect(|d| {
+                    let _ = std::fs::create_dir_all(d);
+                })
+                .filter(|p| p.is_dir())
+                .unwrap_or_else(|| self.project_dir.clone());
+            if self.current == Some(id) {
+                self.follow_chat_folder(id);
+            }
+            let mut cmd = std::process::Command::new(&exe);
+            cmd.args(&args).envs(env).current_dir(&dir);
+            Box::new(crate::acp::AcpSession::spawn(
+                cmd,
+                crate::acp::dialects::dialect(agent),
+                dir.to_string_lossy().into_owned(),
+                resume,
+                &[],
+                agent.label(),
+            )?)
+        };
+        self.resuming.remove(&id);
+        self.adopt_session(id, session, profile, None, relays, cx);
+        // The chip's mode reaches the agent as its own (Plan is its plan mode).
+        let mode = self.mode;
+        if let Some(l) = self.sessions.get(&id) {
+            if let Ok(rid) = l.session.set_mode(mode) {
+                self.requests.insert(
+                    rid,
+                    Request::SetMode {
+                        chat: id,
+                        from: mode,
+                        mode,
+                    },
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// An OpenCode or OMP chat on WSL, SSH or a dev container. The CLI is
+    /// the one on that machine (on its PATH); its model calls come back
+    /// here through `model_proxy`, so the key, the real address and the
+    /// profile's headers stay on this computer, as for KodAct chats.
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_remote_acp(
+        &mut self,
+        id: usize,
+        agent: crate::agents::AgentKind,
+        profile: &crate::endpoints::Profile,
+        token: Option<String>,
+        resume: Option<String>,
+        remote: &crate::remote::Remote,
+        relays: &mut Vec<std::sync::Arc<crate::relay::Relay>>,
+    ) -> Result<Box<dyn crate::backend::ChatBackend>, String> {
+        use crate::agents::{profile_map, AgentKind};
+        let ready = self
+            .remote_ready
+            .get(&remote.target)
+            .cloned()
+            .ok_or_else(|| format!("Not connected to {} yet.", remote.target.label()))?;
+        let mut extra = crate::remote::Extra::default();
+        let session_key = format!("acp-{id}");
+        let port = crate::model_proxy::start()
+            .map_err(|e| format!("KodAct couldn't start its model proxy: {e}"))?;
+        if let Some(old) = self.model_routes.remove(&id) {
+            crate::model_proxy::remove(&old);
+        }
+        let (base, headers) = profile_map::proxy_route(profile, token.as_deref());
+        let route_token = crate::model_proxy::add(crate::model_proxy::Route { base, headers });
+        let there = crate::remote::forward_port(&session_key, port);
+        let proxied = profile_map::through_proxy(
+            profile,
+            &format!("http://127.0.0.1:{there}/p/{route_token}"),
+        );
+        self.model_routes.insert(id, route_token);
+        let placeholder = Some(crate::model_proxy::PLACEHOLDER_KEY.to_string());
+        let (program, args, env) = match agent {
+            AgentKind::Opencode => {
+                // The version there isn't known before it starts, so it
+                // gets 1.x's switch (an unknown variable to 2.x).
+                let (args, env) = crate::acp::dialects::opencode::launch(
+                    &proxied,
+                    placeholder,
+                    Some((1, 0, 0)),
+                    None,
+                )?;
+                ("opencode", args, env)
+            }
+            AgentKind::Omp => {
+                if !crate::app_settings::get().omp_write_remote_models {
+                    return Err(format!(
+                        "OMP on {} reads its models from its own models.yml there. Turn on \"agents.omp.writeRemoteModels\" in Settings to let KodAct add its block there.",
+                        remote.target.label()
+                    ));
+                }
+                profile_map::write_remote_omp_models(&remote.target, &proxied, &extra)?;
+                let (args, env) = crate::acp::dialects::omp::launch(&proxied, placeholder);
+                ("omp", args, env)
+            }
+            AgentKind::Kodact => return Err("KodAct chats don't run over ACP".into()),
+        };
+        // SSH carries the way back as a -R forward; WSL and containers
+        // through KodAct CLI's relay beside the session.
+        if let crate::remote::Target::Ssh(host) = &remote.target {
+            extra.accept_new_host_key = self.trusted_hosts.contains(host);
+            extra.reverse.push(format!("{there}:127.0.0.1:{port}"));
+        } else {
+            let r = crate::relay::start(&remote.target, &ready.forge, there, port, &extra)
+                .map_err(|e| e.to_string())?;
+            let r = std::sync::Arc::new(r);
+            relays.push(r.clone());
+            let label = remote.target.label();
+            let tx = self.relay_errors.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = r.wait_ready(std::time::Duration::from_secs(30)) {
+                    let _ = tx.send_blocking(format!("{label}: {e}"));
+                }
+            });
+        }
+        let (cmd, prelude) = crate::remote::launch(remote, program, &args, &env, &extra);
+        Ok(Box::new(crate::acp::AcpSession::spawn(
+            cmd,
+            crate::acp::dialects::dialect(agent),
+            ready.full_path(&remote.path),
+            resume,
+            &prelude,
+            &format!("{} on {}", agent.label(), remote.target.label()),
+        )?))
+    }
+
+    /// Starts reading a chat's new process and keeps it as the chat's live
+    /// session.
+    fn adopt_session(
+        &mut self,
+        id: usize,
+        session: Box<dyn crate::backend::ChatBackend>,
+        profile: crate::endpoints::Profile,
+        effective_effort: Option<crate::endpoints::Effort>,
+        relays: Vec<std::sync::Arc<crate::relay::Relay>>,
+        cx: &mut Context<Self>,
+    ) {
+        let events = session.events();
         self.generations += 1;
         let generation = self.generations;
         let pump = cx.spawn(async move |this, cx| {
@@ -15084,7 +15415,6 @@ fix everything under 8, render it again to check, then tell me the scores before
         if self.session_open() {
             self.refresh_session(id, cx);
         }
-        Ok(())
     }
 
     fn on_event(
@@ -15336,6 +15666,34 @@ fix everything under 8, render it again to check, then tell me the scores before
             Event::Status(line) => {
                 self.notice(chat, line, false);
                 self.fresh_block.insert(chat);
+                cx.notify();
+            }
+            Event::AgentSession { id, modes, mode } => {
+                if let Some(c) = self.chat_mut(chat) {
+                    if c.agent_session.as_deref() != Some(id.as_str()) {
+                        c.agent_session = Some(id);
+                        self.mark_dirty(chat, cx);
+                    }
+                }
+                self.agent_modes.insert(chat, (modes, mode));
+                cx.notify();
+            }
+            Event::AgentMode(m) => {
+                if let Some(entry) = self.agent_modes.get_mut(&chat) {
+                    entry.1 = Some(m.clone());
+                }
+                // The agent's plan mode is the Plan chip; leaving it, the
+                // chip goes back to the one used before.
+                let plan = m.eq_ignore_ascii_case("plan");
+                if plan && self.chat_mode(chat) != ModeId::Plan {
+                    self.mode_reported(chat, ModeId::Plan);
+                } else if !plan && self.chat_mode(chat) == ModeId::Plan {
+                    self.mode_reported(chat, ModeId::Manual);
+                }
+                cx.notify();
+            }
+            Event::AgentCommands(list) => {
+                self.agent_commands.insert(chat, list);
                 cx.notify();
             }
             Event::ModeChanged(m) => {

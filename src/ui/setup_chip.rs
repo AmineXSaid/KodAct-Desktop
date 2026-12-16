@@ -35,7 +35,11 @@ pub fn trigger(
 ) -> impl IntoElement {
     let s = state.read(cx);
     let (mode, open) = (s.mode, s.modes_open);
-    let effort = super::reasoning_menu::chip_label(s);
+    let caps = s.chat_caps();
+    // The CLI, named when it isn't KodAct's own.
+    let agent = s.chat_agent();
+    let other = (agent != crate::agents::AgentKind::Kodact).then(|| agent.label());
+    let effort = super::reasoning_menu::chip_label(s).filter(|_| caps.thinking_budget);
     // Narrow, the mode alone: the level is in the menu.
     let words: SharedString =
         summary(mode, effort.as_deref().filter(|_| !narrow)).into();
@@ -46,7 +50,8 @@ pub fn trigger(
         _ => super::mode_menu::tint(t, mode).unwrap_or(t.colors.text_muted),
     };
     let named: SharedString = format!(
-        "Setup: {}{}{}",
+        "Setup: {}{}{}{}",
+        other.map(|a| format!("{a}, ")).unwrap_or_default(),
         mode.label(),
         effort.as_ref().map(|e| format!(", reasoning {e}")).unwrap_or_default(),
         if worktree { ", in its own worktree" } else { "" }
@@ -57,6 +62,13 @@ pub fn trigger(
         .flex_none()
         .aria_label(named)
         .text_color(fg)
+        .children(other.map(|a| {
+            div()
+                .flex_none()
+                .whitespace_nowrap()
+                .text_color(t.colors.text)
+                .child(a)
+        }))
         .child(icon(mode.icon(), t.size.icon_sm, fg))
         .child(div().whitespace_nowrap().child(words))
         // On, the worktree is a tag of its own: a branch on the selected
@@ -81,9 +93,9 @@ pub fn trigger(
         // Not over its own open menu.
         .when(!open, |d| {
             let tip: SharedString = if worktree {
-                "Mode, reasoning and worktree. In its own worktree. Shift+Tab cycles the mode."
+                "Coding CLI, mode, reasoning and worktree. In its own worktree. Shift+Tab cycles the mode."
             } else {
-                "Mode, reasoning and worktree. Shift+Tab cycles the mode."
+                "Coding CLI, mode, reasoning and worktree. Shift+Tab cycles the mode."
             }
             .into();
             d.tooltip(move |window, cx| {
@@ -96,6 +108,10 @@ pub fn trigger(
             }
             state.update(cx, |s, cx| {
                 s.modes_open = !s.modes_open;
+                // What's installed, for the menu's Coding CLI rows.
+                if s.modes_open && !started {
+                    s.check_clis(false, cx);
+                }
                 s.reasoning_open = false;
                 s.bypass_warning = false;
                 s.picker_open = false;
@@ -179,6 +195,7 @@ pub fn menu(
 ) -> impl IntoElement {
     let s = state.read(cx);
     let worktree = (!started && s.can_worktree(s.current_project)).then(|| s.worktree_next());
+    let reasoning = s.chat_caps().thinking_budget;
     let rule = || div().mx(px(12.)).my(px(6.)).h(px(1.)).bg(t.colors.border);
     // It opens upward from its chip and is kept inside the window: moved
     // down when the chip sits high, and scrolling when the window is short.
@@ -195,9 +212,12 @@ pub fn menu(
         .shadow(t.elevation_popover())
         .occlude()
         .text_size(t.text.body_sm)
+        // Before a chat begins, which CLI runs it; fixed after.
+        .when(!started, |d| d.child(super::cli_menu::section(t, state, cx)).child(rule()))
         .child(super::mode_menu::section(t, state, cx))
-        .child(rule())
-        .child(super::reasoning_menu::section(t, state, cx))
+        .when(reasoning, |d| {
+            d.child(rule()).child(super::reasoning_menu::section(t, state, cx))
+        })
         .when_some(worktree, |d, on| d.child(rule()).child(worktree_row(t, state, on)));
     // Above its chip, opening from the chip's left edge as the composer's
     // other menus do, so it never spills over the sidebar.

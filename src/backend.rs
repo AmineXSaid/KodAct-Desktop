@@ -113,6 +113,18 @@ pub enum Event {
         request_id: String,
         result: Result<Value, String>,
     },
+    /// An ACP agent opened its session (`acp/`): the agent's own id, kept
+    /// to reopen the conversation later, and the modes it offers as (id,
+    /// name) with the one it is in.
+    AgentSession {
+        id: String,
+        modes: Vec<(String, String)>,
+        mode: Option<String>,
+    },
+    /// An ACP agent switched mode itself.
+    AgentMode(String),
+    /// The slash commands an ACP agent offers, as (name, description).
+    AgentCommands(Vec<(String, String)>),
 }
 
 // ---------------------------------------------------------------- launching
@@ -824,6 +836,181 @@ impl Session {
         self.control(
             json!({ "subtype": "set_permission_mode", "mode": mode.permission().cli_name() }),
         )
+    }
+}
+
+// ---------------------------------------------------------------- the agent layer
+
+/// What a chat needs from the coding CLI that runs it (`agents.rs`). Every
+/// agent turns its own wire into `Event`s and takes these calls. KodAct CLI
+/// (`Session`) is the only one so far; the ones only KodAct has default to
+/// an error, and the UI checks `kind().capabilities()` before offering them.
+pub trait ChatBackend: Send + Sync {
+    /// Which CLI this is.
+    fn kind(&self) -> crate::agents::AgentKind;
+
+    /// Its events, in order, ending with `Event::Exited`.
+    fn events(&self) -> async_channel::Receiver<Event>;
+
+    /// Your message, as plain text.
+    fn send(&self, text: &str) -> Result<(), String>;
+
+    /// Your message with its attachments (`attach::content_blocks`).
+    fn send_content(&self, content: Value) -> Result<(), String>;
+
+    /// Stop the reply that is running.
+    fn interrupt(&self) -> Result<(), String>;
+
+    /// Answer a permission card.
+    fn answer(
+        &self,
+        request_id: &str,
+        allow: bool,
+        scope: Scope,
+        input: &Value,
+        suggestions: &Value,
+        note: Option<&str>,
+    ) -> Result<(), String>;
+
+    fn set_model(&self, model: &str) -> Result<(), String>;
+
+    /// Returns the request's id: its answer says whether the agent switched.
+    fn set_mode(&self, mode: ModeId) -> Result<String, String>;
+
+    // What only some agents can do.
+
+    fn queue_content(&self, _content: Value, _uuid: &str) -> Result<(), String> {
+        Err(not_supported(self.kind(), "sending while a reply runs"))
+    }
+    fn cancel_queued(&self, _uuid: &str) -> Result<String, String> {
+        Err(not_supported(self.kind(), "taking back a queued message"))
+    }
+    fn context_usage(&self) -> Result<String, String> {
+        Err(not_supported(self.kind(), "the context breakdown"))
+    }
+    fn set_thinking_budget(&self, _tokens: Option<u32>) -> Result<(), String> {
+        Err(not_supported(self.kind(), "a thinking budget"))
+    }
+    fn mcp_status(&self) -> Result<String, String> {
+        Err(not_supported(self.kind(), "MCP server status"))
+    }
+    fn mcp_reconnect(&self, _server: &str) -> Result<String, String> {
+        Err(not_supported(self.kind(), "restarting an MCP server"))
+    }
+    fn mcp_toggle(&self, _server: &str, _enabled: bool) -> Result<String, String> {
+        Err(not_supported(self.kind(), "switching an MCP server"))
+    }
+    fn request(&self, _request: Value) -> Result<String, String> {
+        Err(not_supported(self.kind(), "KodAct control requests"))
+    }
+    fn answer_questions(
+        &self,
+        _request_id: &str,
+        _input: &Value,
+        _questions: &[Question],
+    ) -> Result<(), String> {
+        Err(not_supported(self.kind(), "question cards"))
+    }
+    fn skip_questions(&self, _request_id: &str) -> Result<(), String> {
+        Err(not_supported(self.kind(), "question cards"))
+    }
+    fn answer_plan(
+        &self,
+        _request_id: &str,
+        _choice: PlanChoice,
+        _input: &Value,
+    ) -> Result<(), String> {
+        Err(not_supported(self.kind(), "plan cards"))
+    }
+    fn stop_agent(&self, _id: &str) -> Result<String, String> {
+        Err(not_supported(self.kind(), "stopping a sub-agent"))
+    }
+    fn stop_agents(&self) -> Result<String, String> {
+        Err(not_supported(self.kind(), "stopping sub-agents"))
+    }
+}
+
+/// The error for something an agent can't do.
+pub fn not_supported(kind: crate::agents::AgentKind, what: &str) -> String {
+    format!("{} doesn't support {what}", kind.label())
+}
+
+impl ChatBackend for Session {
+    fn kind(&self) -> crate::agents::AgentKind {
+        crate::agents::AgentKind::Kodact
+    }
+    fn events(&self) -> async_channel::Receiver<Event> {
+        self.events.clone()
+    }
+    fn send(&self, text: &str) -> Result<(), String> {
+        Session::send(self, text)
+    }
+    fn send_content(&self, content: Value) -> Result<(), String> {
+        Session::send_content(self, content)
+    }
+    fn interrupt(&self) -> Result<(), String> {
+        Session::interrupt(self)
+    }
+    fn answer(
+        &self,
+        request_id: &str,
+        allow: bool,
+        scope: Scope,
+        input: &Value,
+        suggestions: &Value,
+        note: Option<&str>,
+    ) -> Result<(), String> {
+        Session::answer(self, request_id, allow, scope, input, suggestions, note)
+    }
+    fn set_model(&self, model: &str) -> Result<(), String> {
+        Session::set_model(self, model)
+    }
+    fn set_mode(&self, mode: ModeId) -> Result<String, String> {
+        Session::set_mode(self, mode)
+    }
+    fn queue_content(&self, content: Value, uuid: &str) -> Result<(), String> {
+        Session::queue_content(self, content, uuid)
+    }
+    fn cancel_queued(&self, uuid: &str) -> Result<String, String> {
+        Session::cancel_queued(self, uuid)
+    }
+    fn context_usage(&self) -> Result<String, String> {
+        Session::context_usage(self)
+    }
+    fn set_thinking_budget(&self, tokens: Option<u32>) -> Result<(), String> {
+        Session::set_thinking_budget(self, tokens)
+    }
+    fn mcp_status(&self) -> Result<String, String> {
+        Session::mcp_status(self)
+    }
+    fn mcp_reconnect(&self, server: &str) -> Result<String, String> {
+        Session::mcp_reconnect(self, server)
+    }
+    fn mcp_toggle(&self, server: &str, enabled: bool) -> Result<String, String> {
+        Session::mcp_toggle(self, server, enabled)
+    }
+    fn request(&self, request: Value) -> Result<String, String> {
+        Session::request(self, request)
+    }
+    fn answer_questions(
+        &self,
+        request_id: &str,
+        input: &Value,
+        questions: &[Question],
+    ) -> Result<(), String> {
+        Session::answer_questions(self, request_id, input, questions)
+    }
+    fn skip_questions(&self, request_id: &str) -> Result<(), String> {
+        Session::skip_questions(self, request_id)
+    }
+    fn answer_plan(&self, request_id: &str, choice: PlanChoice, input: &Value) -> Result<(), String> {
+        Session::answer_plan(self, request_id, choice, input)
+    }
+    fn stop_agent(&self, id: &str) -> Result<String, String> {
+        Session::stop_agent(self, id)
+    }
+    fn stop_agents(&self) -> Result<String, String> {
+        Session::stop_agents(self)
     }
 }
 
