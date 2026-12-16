@@ -2367,18 +2367,14 @@ impl Render for Settings {
             return div().into_any_element();
         }
         let hover = t.colors.hover;
-        let mut side = div()
-            .id("settings-nav")
-            .role(gpui::accesskit::Role::TabList)
-            .aria_label("Settings sections")
+        // The title row stays put; only the list of sections under it
+        // scrolls, so the title is never left half cut at the top.
+        let side = div()
             .w(t.size.settings_nav)
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
-            .gap(px(2.))
-            .p(px(12.))
-            .overflow_y_scroll()
             // GPUI clips children to a rectangle, not the panel's rounded
             // corners: the pane rounds its own, inside the panel's border.
             .rounded_tl(PANEL_RADIUS - t.size.hairline)
@@ -2389,16 +2385,29 @@ impl Render for Settings {
             // The window's title row, as every sheet's: `panel_header` tall,
             // the title 14 semibold.
             .child(
-                div()
-                    .flex_none()
-                    .h(t.size.panel_header - px(12.))
-                    .px(px(10.))
-                    .flex()
-                    .items_center()
-                    .child(super::panel_chrome::title(&t, "Settings")),
+                div().flex_none().px(px(12.)).pt(px(12.)).child(
+                    div()
+                        .h(t.size.panel_header - px(12.))
+                        .px(px(10.))
+                        .flex()
+                        .items_center()
+                        .child(super::panel_chrome::title(&t, "Settings")),
+                ),
             );
+        let mut list = div()
+            .id("settings-nav")
+            .role(gpui::accesskit::Role::TabList)
+            .aria_label("Settings sections")
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .px(px(12.))
+            .pb(px(12.))
+            .overflow_y_scroll();
         for (group, items) in SECTIONS {
-            side = side.child(
+            list = list.child(
                 div()
                     .px(px(10.))
                     .pt(px(10.))
@@ -2410,7 +2419,7 @@ impl Render for Settings {
             for (this_tab, path, label) in items.iter().copied() {
                 let on = tab == this_tab;
                 let state = self.state.clone();
-                side = side.child(
+                list = list.child(
                     div()
                         .id(SharedString::from(format!("tab-{label}")))
                         .role(gpui::accesskit::Role::Tab)
@@ -2451,6 +2460,7 @@ impl Render for Settings {
                 );
             }
         }
+        let side = side.child(list);
         let body =
             match tab {
                 SettingsTab::General => self.general(&t, cx),

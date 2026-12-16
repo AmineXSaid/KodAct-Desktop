@@ -1163,6 +1163,14 @@ pub enum CommentSent {
     Sent,
 }
 
+/// Whether the side panel's `tab` shows on `screen`. Session, Plan, Files
+/// and Agents are about the chat, so they show beside the chat only, never
+/// beside Documents, the board or Design; the browser also shows a design's
+/// preview, so it shows anywhere.
+pub fn chat_tab_shows(tab: PanelTab, screen: Screen) -> bool {
+    tab == PanelTab::Browser || screen == Screen::Chat
+}
+
 /// What the side panel shows when no file is open in it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PanelTab {
@@ -10018,6 +10026,11 @@ fix everything under 8, render it again to check, then tell me the scores before
     }
 
     pub fn show_panel(&mut self, tab: PanelTab, cx: &mut Context<Self>) {
+        // A chat's tab asked for from another page (Documents, the board…)
+        // brings you back to the chat it is about, where it shows.
+        if !chat_tab_shows(tab, self.screen) {
+            self.screen = Screen::Chat;
+        }
         self.doc = None;
         self.panel = Some(tab);
         if tab != PanelTab::Agents {
@@ -10225,7 +10238,7 @@ fix everything under 8, render it again to check, then tell me the scores before
 
     /// Show the side panel on `tab`, or close it when that tab is showing.
     pub fn toggle_panel_tab(&mut self, tab: PanelTab, cx: &mut Context<Self>) {
-        if self.doc.is_none() && self.panel == Some(tab) {
+        if self.doc.is_none() && self.panel == Some(tab) && chat_tab_shows(tab, self.screen) {
             self.panel = None;
             self.panel_full = false;
             cx.notify();
@@ -10237,7 +10250,8 @@ fix everything under 8, render it again to check, then tell me the scores before
     /// Open or close the side panel: it opens on the Session tab (the Lens's
     /// first) when a chat is showing, else on the plan.
     pub fn toggle_panel(&mut self, cx: &mut Context<Self>) {
-        if self.doc.is_some() || self.panel.is_some() {
+        let showing = self.panel.is_some_and(|p| chat_tab_shows(p, self.screen));
+        if self.doc.is_some() || showing {
             self.doc = None;
             self.panel = None;
             self.panel_full = false;
