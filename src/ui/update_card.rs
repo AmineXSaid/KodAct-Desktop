@@ -21,6 +21,7 @@ use crate::theme::Theme;
 use crate::update::{News, Status};
 
 /// What the card says this frame.
+#[derive(Clone)]
 enum Says {
     Ready { version: String, notes: String, working: usize },
     Updated { version: String, notes: String },
@@ -46,7 +47,9 @@ fn says(s: &AppState) -> Option<Says> {
 }
 
 pub fn render(t: &Theme, state: &Entity<AppState>, cx: &App) -> Option<AnyElement> {
-    let says = says(state.read(cx))?;
+    // Put away, it drops and fades instead of vanishing.
+    let (says, leaving) =
+        super::motion::linger("update-card", says(state.read(cx)), t.size.window_out_ms)?;
     let (path, tint, wash) = match &says {
         Says::Ready { .. } => ("icons/refresh-cw.svg", t.colors.primary, t.colors.primary_tint),
         Says::Updated { .. } => ("icons/check.svg", t.extra.success, t.extra.success_tint),
@@ -155,7 +158,7 @@ pub fn render(t: &Theme, state: &Entity<AppState>, cx: &App) -> Option<AnyElemen
 
     let card = super::super::theme::popover(t)
         .id(SharedString::from(format!("update-card-{key}")))
-        .occlude()
+        .when(!leaving, |c| c.occlude())
         .w(px(360.))
         .p(t.space.lg)
         .flex()
@@ -246,7 +249,7 @@ pub fn render(t: &Theme, state: &Entity<AppState>, cx: &App) -> Option<AnyElemen
         .child(actions),
         );
 
-    Some(super::motion::notice(card, &format!("update-card-in-{key}"), false, t))
+    Some(super::motion::notice(card, &format!("update-card-in-{key}"), leaving, t))
 }
 
 /// The card's mark: its glyph on a wash of its colour, a control's corners.

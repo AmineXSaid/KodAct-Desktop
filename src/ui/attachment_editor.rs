@@ -585,6 +585,7 @@ impl AttachmentEditor {
                     .justify_center()
                     .rounded_full()
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .when(on, |d| d.bg(t.colors.primary_tint))
                     .when(!on, move |d| d.hover(move |d| d.bg(hover)))
                     .tooltip(move |w, cx| gpui::component::tooltip::Tooltip::new(name).build(w, cx))
@@ -664,6 +665,7 @@ impl AttachmentEditor {
                         .rounded_full()
                         .when(on, |d| d.bg(t.colors.primary_tint))
                         .cursor_pointer()
+                        .map(crate::ui::button::press)
                         .hover(move |d| d.bg(hover))
                         .child(div().w(px(16.)).h(px(*wpx)).rounded_full().bg(if on {
                             t.colors.primary

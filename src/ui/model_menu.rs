@@ -299,6 +299,7 @@ pub fn render(
             .justify_center()
             .rounded(t.radius.button)
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .hover(move |d| d.bg(active_bg))
             .tooltip(move |window, cx| {
                 gpui::component::tooltip::Tooltip::new(if checking {
@@ -366,6 +367,7 @@ pub fn render(
                         .px(px(4.))
                         .rounded(t.radius.button)
                         .cursor_pointer()
+                        .map(crate::ui::button::press)
                         .text_color(t.colors.text_muted)
                         .hover(move |d| d.bg(active_bg))
                         .child(if s.show_failed_models {
@@ -539,6 +541,7 @@ pub fn render(
                         .gap(px(8.))
                         .rounded(t.radius.button)
                         .cursor_pointer()
+                        .map(crate::ui::button::press)
                         .when(is_active, |d| d.bg(active_bg))
                         .on_mouse_move(move |_, _, cx| hover(EFFORT_ROW.to_string(), cx))
                         .child(icon("icons/gauge.svg", t.size.icon_sm, t.colors.text_muted))
@@ -642,6 +645,7 @@ fn setup_links(t: &Theme) -> impl IntoElement {
             .px(px(8.))
             .rounded(t.radius.button)
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .text_size(t.text.caption)
             .text_color(t.colors.text_muted)
             .hover(move |st| st.bg(hover))
@@ -703,6 +707,7 @@ fn slider(
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .child(
                     div()
                         .size(px(4.))

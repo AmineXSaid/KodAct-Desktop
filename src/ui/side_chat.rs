@@ -162,6 +162,7 @@ impl Render for SideChat {
                 .justify_center()
                 .rounded(t.radius.button)
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .hover(move |st| st.bg(hover))
                 .child(icon(path, t.size.icon_sm, t.colors.text_muted))
                 .tooltip(move |window, cx| {

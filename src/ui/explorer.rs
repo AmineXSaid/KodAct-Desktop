@@ -296,18 +296,26 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
         &state,
         t,
     ));
-    if !project_shut {
-        match &v.index {
-            None => col = col.child(quiet("Reading the project…", t)),
-            Some(index) if index.is_empty() => col = col.child(quiet("This folder is empty.", t)),
-            Some(index) => {
-                for r in project_rows(index, v.open, v.toggles, v.project_dir) {
-                    col = col.child(row(r, &state, t));
-                }
-            }
-        }
-    }
-    let menu = v.menu.map(|(item, at)| context_menu(item, *at, &state, t));
+    // The project's tree folds open and shut under its header; a folder's
+    // rows rise in as it opens.
+    col = col.children(super::motion::fold("explorer-project", !project_shut, t, || {
+        let body = match &v.index {
+            None => quiet("Reading the project…", t),
+            Some(index) if index.is_empty() => quiet("This folder is empty.", t),
+            Some(index) => div()
+                .flex()
+                .flex_col()
+                .children(project_rows(index, v.open, v.toggles, v.project_dir).into_iter().map(|r| {
+                    let id = SharedString::from(format!("explorer-tree-in-{}", r.key));
+                    super::motion::row_in_full(row(r, &state, t), id, 0, t)
+                }))
+                .into_any_element(),
+        };
+        Some(body)
+    }));
+    // A closed menu plays its way out instead of vanishing.
+    let menu = super::motion::linger("explorer-menu", v.menu.cloned(), t.size.menu_out_ms)
+        .map(|((item, at), leaving)| context_menu(&item, at, leaving, &state, t));
     div()
         .size_full()
         .child(col)
@@ -320,6 +328,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
 fn context_menu(
     item: &crate::state::ExplorerItem,
     at: gpui::Point<gpui::Pixels>,
+    leaving: bool,
     state: &Entity<AppState>,
     t: &Theme,
 ) -> AnyElement {
@@ -356,7 +365,8 @@ fn context_menu(
         .border_color(t.colors.border)
         .rounded(t.radius.card)
         .shadow(t.elevation_popover())
-        .occlude();
+        // Leaving, it lets clicks through to what is under it.
+        .when(!leaving, |m| m.occlude());
     for (g, group) in groups.into_iter().enumerate() {
         if g > 0 {
             menu = menu.child(div().h(px(1.)).my(t.space.xs).bg(t.colors.border));
@@ -390,8 +400,9 @@ fn context_menu(
         }
     }
     let st = state.clone();
-    let menu =
-        menu.on_mouse_down_out(move |_, _, cx| st.update(cx, |s, cx| s.close_explorer_menu(cx)));
+    let menu = menu.when(!leaving, |m| {
+        m.on_mouse_down_out(move |_, _, cx| st.update(cx, |s, cx| s.close_explorer_menu(cx)))
+    });
     gpui::deferred(
         gpui::anchored()
             .position(at)
@@ -400,7 +411,7 @@ fn context_menu(
                 menu,
                 "explorer-menu",
                 false,
-                false,
+                leaving,
                 t,
             )),
     )
@@ -436,7 +447,13 @@ fn section(
         .font_weight(FontWeight::MEDIUM)
         .text_color(if shut { t.colors.text_muted } else { strong })
         .hover(move |d| d.text_color(strong))
-        .child(super::button::disclosure(!shut, t.size.chevron, t.colors.text_subtle))
+        .child(super::button::disclosure(
+            &format!("explorer-section-{id}"),
+            !shut,
+            t.size.chevron,
+            t.colors.text_subtle,
+            t,
+        ))
         .child(icon(glyph, t.size.icon_sm, t.colors.text_subtle))
         .child(
             div()
@@ -510,7 +527,13 @@ fn row(r: Row, state: &Entity<AppState>, t: &Theme) -> AnyElement {
                 .flex()
                 .justify_center()
                 .children(folder.map(|shown| {
-                    super::button::disclosure(shown, t.size.chevron, t.colors.text_muted)
+                    super::button::disclosure(
+                        &format!("explorer-{key}"),
+                        shown,
+                        t.size.chevron,
+                        t.colors.text_muted,
+                        t,
+                    )
                 })),
         )
         .child(gpui::img(glyph).flex_none().size(px(16.)).mr(px(6.)))

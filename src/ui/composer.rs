@@ -1521,6 +1521,19 @@ impl Render for Composer {
             // about it. It lifts off the page; the mode tints its edge, as it
             // tints the extension's focus ring, and the keyboard deepens it.
             .child({
+                // Each strip over the box (the goal, comments waiting, the
+                // queue) and inside it (a question, files to send) folds
+                // open as it comes and shut as it goes, so the box glides
+                // rather than jump.
+                let cur = self.state.read(cx).current.unwrap_or(usize::MAX);
+                let strip = |name: &str, el: Option<gpui::AnyElement>| {
+                    super::motion::fold(&format!("composer-{name}-{cur}"), el.is_some(), &t, || el)
+                };
+                let goal = strip("goal", goal);
+                let review = strip("review", review);
+                let queued_dock = strip("queued", queued_dock);
+                let ask = strip("ask", ask);
+                let pending = strip("pending", pending);
                 let has_top_strip = goal.is_some() || review.is_some() || queued_dock.is_some();
                 let composer_box = div()
                     .flex()

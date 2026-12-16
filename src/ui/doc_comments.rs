@@ -226,6 +226,7 @@ impl Render for DocComments {
                                 div()
                                     .id("comment-cancel")
                                     .cursor_pointer()
+                                    .map(crate::ui::button::press)
                                     .rounded(t.radius.small)
                                     .hover(move |st| st.bg(hover))
                                     .child(icon("icons/x.svg", t.size.icon_sm, t.colors.text_muted))
@@ -374,6 +375,7 @@ impl Render for DocComments {
                                 div()
                                     .id(SharedString::from(format!("comment-remove-{id}")))
                                     .cursor_pointer()
+                                    .map(crate::ui::button::press)
                                     .rounded(t.radius.small)
                                     .hover(move |st| st.bg(hover))
                                     .child(icon("icons/x.svg", t.size.icon_xs, t.colors.text_muted))
@@ -401,6 +403,7 @@ impl Render for DocComments {
                                     .items_center()
                                     .gap(t.space.xs)
                                     .cursor_pointer()
+                                    .map(crate::ui::button::press)
                                     .text_size(t.text.caption)
                                     .text_color(t.colors.text_muted)
                                     .child(icon(

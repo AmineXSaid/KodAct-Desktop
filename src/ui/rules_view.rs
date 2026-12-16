@@ -311,6 +311,7 @@ impl RulesView {
                     .px(t.space.md)
                     .rounded(t.radius.button)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .text_color(t.colors.text_muted)
                     .hover(move |st| st.bg(hover))
                     .child(icon("icons/refresh-cw.svg", t.size.icon_sm, t.colors.text_muted))
@@ -474,6 +475,7 @@ impl RulesView {
                         .py(t.space.xs + px(2.))
                         .rounded(t.radius.button)
                         .cursor_pointer()
+                        .map(crate::ui::button::press)
                         .when(dim, |d| d.opacity(0.45))
                         .when(selected, |d| {
                             d.bg(t.extra.selected)

@@ -11,10 +11,9 @@ use crate::theme::Theme;
 
 pub fn render(t: &Theme, state: &Entity<AppState>, cx: &App) -> Option<AnyElement> {
     let s = state.read(cx);
-    if !s.crash_card {
-        return None;
-    }
-    let when = s.last_crash.as_ref()?.when();
+    let now = s.crash_card.then(|| s.last_crash.as_ref().map(|c| c.when())).flatten();
+    // Put away, it drops and fades instead of vanishing.
+    let (when, leaving) = super::motion::linger("crash-card", now, t.size.window_out_ms)?;
     let dismiss = {
         let st = state.clone();
         move |_: &gpui::ClickEvent, _: &mut gpui::Window, cx: &mut App| {
@@ -23,7 +22,7 @@ pub fn render(t: &Theme, state: &Entity<AppState>, cx: &App) -> Option<AnyElemen
     };
     let card = crate::theme::popover(t)
         .id("crash-card")
-        .occlude()
+        .when(!leaving, |c| c.occlude())
         .w(px(360.))
         .p(t.space.lg)
         .flex()
@@ -97,5 +96,5 @@ pub fn render(t: &Theme, state: &Entity<AppState>, cx: &App) -> Option<AnyElemen
                         .child(Button::ghost("crash-dismiss", "Dismiss").on_click(dismiss)),
                 ),
         );
-    Some(super::motion::notice(card, "crash-card-in", false, t))
+    Some(super::motion::notice(card, "crash-card-in", leaving, t))
 }

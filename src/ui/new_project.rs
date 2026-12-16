@@ -119,6 +119,8 @@ fn field_label(t: &Theme, label: &str) -> gpui::Div {
 impl Render for NewProject {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme().clone();
+        // Drawn while shut only to play its way out.
+        let leaving = !self.state.read(cx).new_project_open;
         let picker = self.state.clone();
         let close_scrim = self.state.clone();
         let close_btn = self.state.clone();
@@ -526,7 +528,7 @@ impl Render for NewProject {
         super::motion::backdrop(
             div()
                 .id("np-scrim")
-                .occlude()
+                .when(!leaving, |d| d.occlude())
                 .absolute()
                 .inset_0()
                 .flex()
@@ -537,21 +539,23 @@ impl Render for NewProject {
                 .p(t.space.xl)
                 .pt(relative(0.14))
                 .bg(t.extra.scrim)
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
-                    close_scrim.update(cx, |s, cx| {
-                        s.new_project_open = false;
-                        cx.notify();
+                .when(!leaving, |d| {
+                    d.on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                        close_scrim.update(cx, |s, cx| {
+                            s.new_project_open = false;
+                            cx.notify();
+                        })
                     })
                 })
                 .child(super::motion::dialog(
                     modal,
                     "new-project-dialog",
-                    false,
+                    leaving,
                     &t,
                 )),
             "np-scrim",
             t.extra.scrim,
-            false,
+            leaving,
             &t,
         )
     }

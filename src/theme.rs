@@ -1875,6 +1875,7 @@ pub fn menu_row(
         .px(t.space.snug)
         .rounded(t.radius.button)
         .cursor_pointer()
+        .map(crate::ui::button::press)
         .whitespace_nowrap()
         .text_size(t.text.body_sm)
         .text_color(t.colors.text);

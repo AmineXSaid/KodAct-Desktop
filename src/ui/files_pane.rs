@@ -198,6 +198,7 @@ impl FilesPane {
                 let glyph = super::file_icon::asset(&r.name, r.dir, &r.path);
                 let chevron_open = r.open;
                 let (path, dir) = (r.path.clone(), r.dir);
+                let rise_id = SharedString::from(format!("files-in-{}", r.path));
                 let row = div()
                     .id(("files-row", i))
                     .flex()
@@ -212,7 +213,13 @@ impl FilesPane {
                     .text_size(t.text.body_sm)
                     .text_color(t.colors.text)
                     .child(div().flex_none().w(t.size.chevron).when(r.dir, |d| {
-                        d.child(super::button::disclosure(chevron_open, t.size.chevron, t.colors.text_subtle))
+                        d.child(super::button::disclosure(
+                            &format!("files-dir-{}", r.path),
+                            chevron_open,
+                            t.size.chevron,
+                            t.colors.text_subtle,
+                            &t,
+                        ))
                     }))
                     .child(gpui::img(glyph).flex_none().size(t.size.icon))
                     .child(
@@ -234,11 +241,13 @@ impl FilesPane {
                             this.state.update(cx, |s, cx| s.open_in_files(rel, cx));
                         }
                     }));
-                if picked {
+                // A folder's rows rise in as it opens.
+                let row = if picked {
                     crate::theme::selected(&t, row).into_any_element()
                 } else {
                     row.hover(move |d| d.bg(hover)).into_any_element()
-                }
+                };
+                super::motion::row_in_full(row, rise_id, 0, &t)
             })
             .collect()
     }

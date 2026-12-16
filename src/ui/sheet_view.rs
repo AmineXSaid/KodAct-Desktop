@@ -718,6 +718,7 @@ pub fn render(
                 .items_center()
                 .rounded(t.radius.card)
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .text_size(t.text.body_sm)
                 .map(|d| {
                     if on {

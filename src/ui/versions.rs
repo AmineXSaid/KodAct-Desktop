@@ -53,6 +53,7 @@ pub fn render(
         .h(t.size.control - px(4.))
         .rounded(t.radius.button)
         .cursor_pointer()
+        .map(crate::ui::button::press)
         .hover(move |s| s.bg(hover))
         .when(open, |d| d.bg(hover))
         .text_size(t.text.caption)

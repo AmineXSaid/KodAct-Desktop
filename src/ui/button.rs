@@ -461,7 +461,7 @@ impl RenderOnce for Button {
                         if lifted {
                             s.bg(hover_bg).shadow(vec![])
                         } else {
-                            s.opacity(0.85)
+                            s.opacity(PRESS_OPACITY)
                         }
                     })
             })
@@ -832,47 +832,55 @@ pub fn selector_mark(size: gpui::Pixels, color: gpui::Hsla) -> gpui::Svg {
 }
 
 /// A section's expander: one chevron, pointing right while folded and
-/// turned a quarter to point down while open.
-pub fn disclosure(open: bool, size: gpui::Pixels, color: gpui::Hsla) -> gpui::Svg {
-    icon(DISCLOSURE, size, color)
-        .with_transformation(gpui::Transformation::rotate(gpui::percentage(disclosure_turn(open))))
+/// turned a quarter to point down while open. It turns (over
+/// `step_chevron_ms`) when `open` changes in view, keyed by `key`; drawn
+/// for the first time, it is simply at rest.
+pub fn disclosure(
+    key: &str,
+    open: bool,
+    size: gpui::Pixels,
+    color: gpui::Hsla,
+    t: &Theme,
+) -> gpui::AnyElement {
+    use gpui::AnimationExt as _;
+    let to = disclosure_turn(open);
+    let base = icon(DISCLOSURE, size, color);
+    let at_rest = |s: gpui::Svg| {
+        s.with_transformation(gpui::Transformation::rotate(gpui::percentage(to)))
+            .into_any_element()
+    };
+    if super::motion::reduced_motion() {
+        return at_rest(base);
+    }
+    let key = format!("chev-{key}");
+    match super::motion::changed_at(&key, open as u64, t.motion.step_chevron_ms) {
+        Some(_) => {
+            let from = 0.25 - to;
+            let ms = super::motion::played(t.motion.step_chevron_ms).max(1);
+            base.with_animation(
+                SharedString::from(format!("{key}-{open}")),
+                gpui::Animation::new(std::time::Duration::from_millis(ms)),
+                move |s, k| {
+                    let p = crate::theme::easing::step_expand(k);
+                    s.with_transformation(gpui::Transformation::rotate(gpui::percentage(
+                        from + (to - from) * p,
+                    )))
+                },
+            )
+            .into_any_element()
+        }
+        None => at_rest(base),
+    }
 }
 
-/// Animated leading chevron (`t.size.chevron`, rotating 90 deg over `t.motion.step_chevron_ms`).
+/// `disclosure` at the chevron size (`t.size.chevron`).
 pub fn animated_disclosure(
     key: &str,
     open: bool,
     color: gpui::Hsla,
     t: &Theme,
 ) -> gpui::AnyElement {
-    use gpui::AnimationExt as _;
-    let to = disclosure_turn(open);
-    let base = icon(DISCLOSURE, t.size.chevron, color);
-    if super::motion::reduced_motion() {
-        return base
-            .with_transformation(gpui::Transformation::rotate(gpui::percentage(to)))
-            .into_any_element();
-    }
-    match super::motion::changed_at(key, open as u64, t.motion.step_chevron_ms) {
-        Some(_) => {
-            let from = 0.25 - to;
-            let ms = super::motion::played(t.motion.step_chevron_ms).max(1);
-            base.with_animation(
-                SharedString::from(format!("{key}-{open}")),
-                gpui::Animation::new(std::time::Duration::from_millis(ms))
-                    .with_easing(crate::theme::easing::step_expand),
-                move |s, k| {
-                    s.with_transformation(gpui::Transformation::rotate(gpui::percentage(
-                        from + (to - from) * k,
-                    )))
-                },
-            )
-            .into_any_element()
-        }
-        None => base
-            .with_transformation(gpui::Transformation::rotate(gpui::percentage(to)))
-            .into_any_element(),
-    }
+    disclosure(key, open, t.size.chevron, color, t)
 }
 
 const SELECTOR: &str = "icons/chevrons-up-down.svg";
@@ -1103,4 +1111,13 @@ mod tests {
             assert!(f32::from(r.pill) >= 999., "{name}");
         }
     }
+}
+
+/// How far a clickable dips while held, as a Button with no lift does.
+pub const PRESS_OPACITY: f32 = 0.85;
+
+/// Pressed, a plain clickable (a row, a tab, an icon) dips a shade while
+/// held, so every click answers the moment it lands, as a Button does.
+pub fn press<E: gpui::StatefulInteractiveElement + gpui::Styled>(d: E) -> E {
+    d.active(|s| s.opacity(PRESS_OPACITY))
 }

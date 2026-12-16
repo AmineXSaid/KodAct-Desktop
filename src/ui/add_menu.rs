@@ -171,6 +171,7 @@ fn frame(t: &Theme, id: (&'static str, usize)) -> gpui::Stateful<gpui::Div> {
         .items_center()
         .rounded(t.radius.button.min(px(10.)))
         .cursor_pointer()
+        .map(crate::ui::button::press)
         .hover(move |d| d.bg(hover))
 }
 

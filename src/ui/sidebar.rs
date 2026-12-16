@@ -139,6 +139,7 @@ impl Sidebar {
                 .py(t.space.sm)
                 .rounded(t.radius.button)
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .font_weight(FontWeight::NORMAL)
                 .text_size(t.text.body_sm)
                 .text_color(t.colors.text)
@@ -205,6 +206,7 @@ impl Sidebar {
                     .py(t.space.sm)
                     .rounded(t.radius.button)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .text_size(t.text.body_sm)
                     .text_color(t.colors.text)
                     .hover(move |d| d.bg(hover))
@@ -240,6 +242,7 @@ impl Sidebar {
                     .p(px(3.))
                     .rounded(t.radius.small)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .hover(move |st| st.bg(hover))
                     .when(open, |d| d.bg(hover))
                     // All projects is the default; only a narrowed list is marked.
@@ -326,7 +329,13 @@ impl Sidebar {
                 }
                 cx.notify();
             }))
-            .child(super::button::disclosure(!folded, t.size.side_chevron, t.extra.side_mark))
+            .child(super::button::disclosure(
+                &format!("side-head-{key}"),
+                !folded,
+                t.size.side_chevron,
+                t.extra.side_mark,
+                t,
+            ))
             .child(
                 div()
                     .min_w_0()
@@ -432,7 +441,13 @@ impl Sidebar {
                     .justify_center()
                     .rounded(t.radius.small)
                     .hover(move |st| st.bg(hover))
-                    .child(super::button::disclosure(open, t.size.side_chevron, t.extra.side_mark))
+                    .child(super::button::disclosure(
+                        &format!("side-project-{}", p.id),
+                        open,
+                        t.size.side_chevron,
+                        t.extra.side_mark,
+                        t,
+                    ))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         if !this.folded.remove(&key) {
@@ -628,6 +643,7 @@ impl Sidebar {
             .group("row")
             .relative()
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .map(|d| {
                 if card {
                     // A card (the mock's): its title and time, then what it
@@ -1128,7 +1144,8 @@ impl Render for Sidebar {
                 narrowed,
                 cx,
             ));
-            if !folded {
+            let sec_body = super::motion::fold("side-sec-pinned", !folded, &t, || {
+                let mut list = div().flex().flex_col().w_full();
                 for p in &pinned_projects {
                     let (state, id) = (self.state.clone(), p.id);
                     let active = s.screen == Screen::Project(p.id);
@@ -1146,6 +1163,7 @@ impl Render for Sidebar {
                             .px(t.space.sm)
                             .rounded(t.size.radius_row)
                             .cursor_pointer()
+                            .map(crate::ui::button::press)
                             .text_size(t.size.text_ui_plus)
                             .text_color(if active {
                                 t.colors.text_strong
@@ -1178,7 +1196,9 @@ impl Render for Sidebar {
                 for c in pinned_rows {
                     list = list.children(self.chat_row(s, c, RowKind::Pinned, &mut place, row_hover, &t, cx));
                 }
-            }
+                Some(list.into_any_element())
+            });
+            list = list.children(sec_body);
         }
 
         // Projects: each with its folder in its own colour; the chevron
@@ -1211,7 +1231,8 @@ impl Render for Sidebar {
                 narrowed,
                 cx,
             ));
-            if !folded {
+            let sec_body = super::motion::fold("side-sec-projects", !folded, &t, || {
+                let mut list = div().flex().flex_col().w_full();
                 for p in projects {
                     let mut rows: Vec<_> = visible
                         .iter()
@@ -1224,7 +1245,9 @@ impl Render for Sidebar {
                         self.folded.contains(&format!("project-{}", p.id)),
                     );
                     list = list.child(self.project_head(s, p, &rows, open, &t, cx));
-                    if open {
+                    let chats_key = format!("side-project-chats-{}", p.id);
+                    let sec_body = super::motion::fold(&chats_key, open, &t, || {
+                        let mut list = div().flex().flex_col().w_full();
                         // Its chats, set in under the folder on a hairline;
                         // an id of its own, as the same chats show in Recents.
                         let mut nest = div()
@@ -1252,6 +1275,7 @@ impl Render for Sidebar {
                                 .pb(px(5.))
                                 .mb(t.space.xs)
                                 .cursor_pointer()
+                                .map(crate::ui::button::press)
                                 .line_height(gpui::relative(t.size.side_leading))
                                 .text_size(t.size.text_meta)
                                 .text_color(page_ink)
@@ -1262,9 +1286,13 @@ impl Render for Sidebar {
                                 }),
                         );
                         list = list.child(nest);
-                    }
+                        Some(list.into_any_element())
+                    });
+                    list = list.children(sec_body);
                 }
-            }
+                Some(list.into_any_element())
+            });
+            list = list.children(sec_body);
         }
 
         // Active: every chat that runs, waits on you, failed or has a reply
@@ -1290,11 +1318,14 @@ impl Render for Sidebar {
                 narrowed,
                 cx,
             ));
-            if !folded {
+            let sec_body = super::motion::fold("side-sec-active", !folded, &t, || {
+                let mut list = div().flex().flex_col().w_full();
                 for c in active {
                     list = list.children(self.chat_row(s, c, RowKind::Card, &mut place, row_hover, &t, cx));
                 }
-            }
+                Some(list.into_any_element())
+            });
+            list = list.children(sec_body);
         }
 
         // Recents: every other chat, newest first, one quiet line each.
@@ -1318,11 +1349,14 @@ impl Render for Sidebar {
                 narrowed,
                 cx,
             ));
-            if !folded {
+            let sec_body = super::motion::fold("side-sec-plain", !folded, &t, || {
+                let mut list = div().flex().flex_col().w_full();
                 for c in recents {
                     list = list.children(self.chat_row(s, c, RowKind::Recent, &mut place, row_hover, &t, cx));
                 }
-            }
+                Some(list.into_any_element())
+            });
+            list = list.children(sec_body);
         }
         if !any {
             // Headed like the groups that replace it, then what to do.
@@ -1432,6 +1466,7 @@ impl Render for Sidebar {
                 .px(t.space.sm)
                 .rounded(t.radius.button)
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .text_size(t.text.body)
                 .text_color(if on {
                     t.colors.text_strong
@@ -1523,6 +1558,7 @@ impl Render for Sidebar {
                             .px(t.space.sm)
                             .rounded(t.radius.button)
                             .cursor_pointer()
+                            .map(crate::ui::button::press)
                             .text_size(t.text.body)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(t.colors.text_strong)
@@ -1612,6 +1648,7 @@ impl Render for Sidebar {
                             .gap(t.space.sm)
                             .rounded(t.size.radius_row)
                             .cursor_pointer()
+                            .map(crate::ui::button::press)
                             .hover(move |st| st.opacity(0.85))
                             .when(account_open, |d| d.opacity(0.85))
                             // Your picture, as you chose it on first run (or
@@ -1660,6 +1697,7 @@ impl Render for Sidebar {
                             .justify_center()
                             .rounded(t.radius.button)
                             .cursor_pointer()
+                            .map(crate::ui::button::press)
                             .hover(move |st| st.bg(hover))
                             .tooltip(|w, cx| {
                                 gpui::component::tooltip::Tooltip::new("Settings (Ctrl+,)")
@@ -1734,6 +1772,7 @@ pub fn rail(
                 .justify_center()
                 .rounded(t.radius.button)
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .hover({
                     let h = t.colors.hover;
                     move |st| st.bg(h)

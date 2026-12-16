@@ -68,6 +68,7 @@ pub fn version_controls(
                     .px(t.space.sm)
                     .rounded(t.radius.compact)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .border_1()
                     .border_color(if showing_changes {
                         t.colors.primary

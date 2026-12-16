@@ -279,6 +279,7 @@ fn frame_cell(
         .flex_col()
         .gap(px(6.))
         .cursor_pointer()
+        .map(crate::ui::button::press)
         .child(framed(art(frame, shape, t), ratio, first, t))
         .when(!frame.caption.is_empty(), |d| {
             d.child(caption(frame.caption.clone(), t))
@@ -351,6 +352,7 @@ fn strip_view(
             .map(|d| super::button::reachable(d, t))
             .w_full()
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .child(body)
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();
@@ -388,6 +390,7 @@ fn strip_view(
                     .flex_col()
                     .gap(px(6.))
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .child(framed(
                         div()
                             .size_full()

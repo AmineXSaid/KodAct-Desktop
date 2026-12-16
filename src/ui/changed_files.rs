@@ -160,6 +160,7 @@ pub fn render(files: &[Changed], open: bool, cx: &ItemContext, t: &Theme) -> Any
             .min_h(t.size.hit_sm + gpui::px(2.))
             .px(t.space.md)
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .hover(move |d| d.bg(hover))
             .text_size(t.text.body_sm)
             .child(badge(&f.path, name, t))
@@ -238,7 +239,13 @@ pub fn render(files: &[Changed], open: bool, cx: &ItemContext, t: &Theme) -> Any
                 .child(div().flex_1().min_w_0().child(header))
                 .child(counts(adds, dels, t)),
         )
-        .child(div().flex().flex_col().py(t.space.xs).children(rows))
+        // Show all / Show less: the list eases to its new height.
+        .child(super::motion::grow(
+            &format!("edited-rows-{chat}-{msg}"),
+            open as u64,
+            div().flex().flex_col().py(t.space.xs).children(rows).into_any_element(),
+            t,
+        ))
         .when(n > FIRST, |d| {
             d.child(
                 div()
@@ -251,6 +258,7 @@ pub fn render(files: &[Changed], open: bool, cx: &ItemContext, t: &Theme) -> Any
                     .border_t_1()
                     .border_color(t.colors.border)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .hover(move |d| d.bg(hover))
                     .text_size(t.text.body_sm)
                     .text_color(t.colors.text)

@@ -879,6 +879,7 @@ fn block(
                     .gap(px(4.))
                     .rounded(t.radius.small)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .text_size(t.text.caption)
                     .text_color(t.colors.text_muted)
                     .hover(|s| s.bg(t.colors.hover))
@@ -1032,6 +1033,7 @@ fn toolbar(
                     .gap(px(4.))
                     .rounded(t.radius.pill)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .text_size(t.text.body_sm)
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.colors.text)
@@ -1084,6 +1086,7 @@ fn toolbar(
                 .gap(t.space.sm)
                 .rounded(t.radius.small)
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .text_size(t.text.body_sm)
                 .text_color(t.colors.text)
                 .when(on, |d| crate::theme::selected(t, d))
@@ -1110,6 +1113,12 @@ fn toolbar(
             .rounded(t.radius.card)
             .shadow(t.elevation_popover())
     };
+    // A closed menu plays its way out instead of vanishing.
+    let (menu, menu_leaving) =
+        match super::motion::linger("md-menu", menu, t.size.menu_out_ms) {
+            Some((m, leaving)) => (Some(m), leaving),
+            None => (None, false),
+        };
     let menu_el: Option<gpui::Div> = match menu {
         Some(DocMenu::TextStyle) => {
             let mut m = popover(220.);
@@ -1194,7 +1203,7 @@ fn toolbar(
         .flex()
         .flex_col()
         .items_center()
-        .children(menu_el.map(|m| super::motion::unfold(m, "md-menu", true, false, t)))
+        .children(menu_el.map(|m| super::motion::unfold(m, "md-menu", true, menu_leaving, t)))
         .child(bar)
         .into_any_element()
 }

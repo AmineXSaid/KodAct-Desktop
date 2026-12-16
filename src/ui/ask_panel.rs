@@ -76,6 +76,7 @@ pub fn render(t: &Theme, state: &Entity<AppState>, cx: &gpui::App) -> Option<Any
                     .rounded(t.radius.button)
                     .text_size(t.text.caption)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .child(if question.answered() && i != step {
                         icon("icons/check.svg", t.size.icon_xs, t.extra.success).into_any_element()
                     } else {

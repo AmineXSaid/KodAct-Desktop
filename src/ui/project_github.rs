@@ -291,6 +291,7 @@ impl Render for ProjectGithub {
                     .rounded(t.radius.pill)
                     .bg(t.colors.hover)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .font_family(t.font_mono.clone())
                     .text_size(t.text.caption)
                     .text_color(t.colors.text)
@@ -376,6 +377,7 @@ impl Render for ProjectGithub {
                         .gap(t.space.xs)
                         .min_w_0()
                         .cursor_pointer()
+                        .map(crate::ui::button::press)
                         .text_size(t.text.caption)
                         .text_color(t.colors.text_muted)
                         .hover(|st| st.underline())
@@ -418,6 +420,7 @@ impl Render for ProjectGithub {
                         .py(px(3.))
                         .rounded(t.radius.compact)
                         .cursor_pointer()
+                        .map(crate::ui::button::press)
                         .font_family(t.font_mono.clone())
                         .text_size(t.text.caption)
                         .text_color(if on {

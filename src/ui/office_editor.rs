@@ -479,6 +479,7 @@ impl OfficeEditor {
                     .gap(px(4.))
                     .rounded(t.radius.pill)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .text_size(t.text.body_sm)
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if para.is_some() { t.colors.text } else { t.colors.text_subtle })
@@ -522,7 +523,10 @@ impl OfficeEditor {
                     });
                 },
             )));
-        let menu = self.size_menu.then(|| {
+        // A closed menu plays its way out instead of vanishing.
+        let held =
+            super::motion::linger("deck-size-menu", self.size_menu.then_some(()), t.size.menu_out_ms);
+        let menu = held.map(|((), leaving)| {
             let mut m = div()
                 .w(px(200.))
                 .mb(t.space.xs)
@@ -545,6 +549,7 @@ impl OfficeEditor {
                         .justify_between()
                         .rounded(t.radius.small)
                         .cursor_pointer()
+                        .map(crate::ui::button::press)
                         .hover(|s| s.bg(t.colors.hover))
                         .text_size(t.text.body_sm)
                         .text_color(t.colors.text)
@@ -558,7 +563,7 @@ impl OfficeEditor {
                         .on_click(fmt(Format::Size(*pt))),
                 );
             }
-            super::motion::unfold(m, "deck-size-menu", true, false, t)
+            super::motion::unfold(m, "deck-size-menu", true, leaving, t)
         });
         div()
             .absolute()

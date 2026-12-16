@@ -140,12 +140,19 @@ impl Render for DocFind {
         let open = self.state.read(cx).doc_finding;
         if !open {
             self.was_open = false;
-            return div().into_any_element();
-        }
-        if !self.was_open {
+        } else if !self.was_open {
             self.was_open = true;
             self.input.update(cx, |i, cx| i.focus(window, cx));
         }
+        // It eases open under the toolbar and folds away when put away.
+        super::motion::fold("doc-find-bar", open, &t, || Some(self.bar(&t, cx)))
+            .unwrap_or_else(|| div().into_any_element())
+    }
+}
+
+impl DocFind {
+    fn bar(&mut self, t: &crate::theme::Theme, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let t = t.clone();
         let (hits, total) = self.hits(cx);
         let query = self.input.read(cx).value().to_string();
         let hover = t.colors.hover;

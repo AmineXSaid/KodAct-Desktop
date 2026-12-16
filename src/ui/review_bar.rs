@@ -3,9 +3,8 @@
 //! and that they go with your next message; Send now sends them on their
 //! own, Discard drops them. It rises 4px as it first shows (200ms, out).
 
-use std::time::Duration;
 
-use gpui::{div, prelude::*, px, AnimationExt as _, AnyElement, Entity, FontWeight, SharedString};
+use gpui::{div, prelude::*, px, AnyElement, Entity, FontWeight};
 
 use super::button::Button;
 use super::icon;
@@ -67,24 +66,9 @@ pub fn render(t: &Theme, state: &Entity<AppState>, chat: usize, comments: &[&Lin
                 .compact()
                 .on_click(move |_, _, app| drop.update(app, |s, cx| s.discard_comments(chat, cx))),
         );
-    let key = format!("review-bar-{chat}");
-    let rise = super::motion::played(t.motion_ms);
-    match super::motion::first_seen(&key, rise) {
-        Some(at) if !super::motion::reduced_motion() => {
-            let gone = (at.elapsed().as_millis() as u64).min(rise);
-            let start = gone as f32 / rise.max(1) as f32;
-            bar.with_animation(
-                SharedString::from(key),
-                gpui::Animation::new(Duration::from_millis((rise - gone).max(1))),
-                move |d, k| {
-                    let e = super::motion::ease_out(start + (1. - start) * k);
-                    d.opacity(e).top(px(4. * (1. - e)))
-                },
-            )
-            .into_any_element()
-        }
-        _ => bar.into_any_element(),
-    }
+    // It folds open over the composer as the first comment lands, and shut
+    // as they go (`motion::fold`, in `composer.rs`).
+    bar.into_any_element()
 }
 
 #[cfg(test)]

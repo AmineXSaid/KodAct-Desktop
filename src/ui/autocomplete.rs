@@ -618,6 +618,7 @@ pub fn render(
             .items_center()
             .rounded(t.radius.button)
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .when(on, |d| d.bg(t.colors.hover))
             .on_mouse_move(move |_, _, cx| hover(i, cx))
             .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {

@@ -110,6 +110,7 @@ impl Render for DesignCommentBox {
             .px(t.space.sm)
             .rounded(t.radius.button)
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .text_size(t.text.caption)
             .font_weight(FontWeight::MEDIUM)
             .map(|d| {
@@ -150,6 +151,7 @@ impl Render for DesignCommentBox {
                 .items_center()
                 .gap(t.space.xs)
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .text_size(t.text.caption)
                 .text_color(t.colors.text)
                 .child(icon(
@@ -248,6 +250,7 @@ impl Render for DesignCommentBox {
                             .justify_center()
                             .rounded(t.radius.small)
                             .cursor_pointer()
+                            .map(crate::ui::button::press)
                             .hover(move |s| s.bg(hover))
                             .child(icon("icons/x.svg", t.size.icon_xs, t.colors.text_subtle))
                             .on_click(cx.listener(|this, _, _, cx| {
