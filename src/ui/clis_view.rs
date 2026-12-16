@@ -23,6 +23,7 @@ pub fn badge(kind: AgentKind, found: Option<&Found>) -> (&'static str, Option<bo
         Some(State::Ready) => ("Ready", Some(true)),
         Some(State::Unknown) => ("Found", Some(true)),
         Some(State::TooOld) => ("Update needed", Some(false)),
+        Some(State::Missing) if kind == AgentKind::Kodact => ("Not found", Some(false)),
         Some(State::Missing) => ("Not installed", Some(false)),
     }
 }
@@ -35,6 +36,10 @@ fn advice(kind: AgentKind, found: &Found) -> Option<String> {
         AgentKind::Kodact => "KODACT_CLI",
     };
     match found.state {
+        // KodAct CLI comes with the app.
+        State::Missing if kind == AgentKind::Kodact => Some(
+            "It comes with KodAct, in the bin folder beside the app. Reinstall KodAct, or set KODACT_CLI to its full path.".into(),
+        ),
         State::Missing => Some(format!(
             "Install it so it's on your PATH, or set {var} to its full path, then press Check again."
         )),
