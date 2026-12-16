@@ -1320,7 +1320,10 @@ impl Render for Workspace {
             - if terminal_open { dock_w } else { 0. };
         let narrow = chat_w < NARROW_CHAT;
         if self.composer.read(cx).narrow != narrow {
-            self.composer.update(cx, |c, _| c.narrow = narrow);
+            self.composer.update(cx, |c, cx| {
+                c.narrow = narrow;
+                cx.notify();
+            });
         }
 
         // The stage runs flush, as the mock's: the sidebar (or its rail)

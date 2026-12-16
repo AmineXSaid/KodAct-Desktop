@@ -20,9 +20,19 @@ use crate::theme::ActiveTheme;
 /// typing does then; else a project's, or a plain chat's.
 /// `asking`: a question card (`Some(true)`) or a permission card waits;
 /// `in_chat`: the conversation has begun, so the box replies.
-fn placeholder(in_folder: bool, asking: Option<bool>, busy: bool, in_chat: bool) -> &'static str {
+/// `narrow`: the box is narrow (a panel beside it), so the reply line drops
+/// its tips rather than show them cut off mid-word.
+fn placeholder(
+    in_folder: bool,
+    asking: Option<bool>,
+    busy: bool,
+    in_chat: bool,
+    narrow: bool,
+) -> &'static str {
     if asking == Some(true) {
         "Type your own answer…"
+    } else if (asking.is_some() || busy || in_chat) && narrow {
+        "Reply to KodAct…"
     } else if asking.is_some() || busy || in_chat {
         "Reply to KodAct…  @ for files, / for commands"
     } else if in_folder {
@@ -102,6 +112,8 @@ pub struct Composer {
     ac_anchor: Option<(usize, gpui::Point<gpui::Pixels>, gpui::Pixels)>,
     /// The placeholder shown: (a project's, a question waits, a reply runs).
     placeholder_now: (bool, Option<bool>, bool, bool, Option<SharedString>),
+    /// Whether the line shown was chosen for a narrow box.
+    placeholder_narrow: bool,
     /// The chat last looked at: arriving on one whose question waits puts
     /// the keyboard here, where its number keys answer it.
     chat_seen: Option<usize>,
@@ -113,6 +125,19 @@ pub struct Composer {
 }
 
 impl Composer {
+    /// Put the empty box's line for where things stand now, and for how
+    /// wide the box is.
+    fn show_placeholder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = &self.placeholder_now;
+        let line: SharedString = match &now.4 {
+            Some(name) if !now.3 => format!("New session in {name}").into(),
+            _ => placeholder(now.0, now.1, now.2, now.3, self.narrow).into(),
+        };
+        self.placeholder_narrow = self.narrow;
+        self.input
+            .update(cx, |i, cx| i.set_placeholder(line, window, cx));
+    }
+
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let t = cx.theme().clone();
         // The tallest the input grows, in lines of chat text.
@@ -129,7 +154,7 @@ impl Composer {
                 .folding(false)
                 .auto_close(false)
                 .soft_wrap(true)
-                .placeholder(placeholder(in_folder, None, false, false))
+                .placeholder(placeholder(in_folder, None, false, false, false))
                 .submit_on_enter(true)
         });
         let styling = input.update(cx, |i, cx| i.create_decorations_collection(vec![], cx));
@@ -173,13 +198,8 @@ impl Composer {
                     page,
                 );
                 if now != this.placeholder_now {
-                    let line: SharedString = match &now.4 {
-                        Some(name) if !now.3 => format!("New session in {name}").into(),
-                        _ => placeholder(now.0, now.1, now.2, now.3).into(),
-                    };
                     this.placeholder_now = now;
-                    this.input
-                        .update(cx, |i, cx| i.set_placeholder(line, window, cx));
+                    this.show_placeholder(window, cx);
                 }
                 // The model window opening: an empty search, the current row active.
                 let s = state.read(cx);
@@ -293,6 +313,7 @@ impl Composer {
             ac_anchor: None,
             narrow: false,
             placeholder_now: (in_folder, None, false, false, None),
+            placeholder_narrow: false,
             chat_seen: None,
             _subs: subs,
         }
@@ -758,6 +779,10 @@ impl Render for Composer {
         // Light or dark changed: the styling's inks follow.
         if self.styled_in.is_some_and(|ink| ink != cx.theme().colors.text) {
             self.restyle(cx);
+        }
+        // The box went narrow or wide: its empty line follows.
+        if self.narrow != self.placeholder_narrow {
+            self.show_placeholder(window, cx);
         }
         // The box grows with what you write, up to `max_rows` lines, then
         // scrolls. An editor takes the height it is given, so count the
@@ -1692,6 +1717,19 @@ mod tests {
         assert_eq!(waiting_key("n", false), Some(Verdict::Denied));
         assert_eq!(waiting_key("a", false), None);
         assert_eq!(waiting_key("y", true), None);
+    }
+
+    #[test]
+    fn a_narrow_box_drops_the_tips_rather_than_cut_them() {
+        use super::placeholder;
+        // Wide: the reply line keeps its tips.
+        assert!(placeholder(true, None, false, true, false).contains("@ for files"));
+        // Narrow: just the reply, never cut mid-word.
+        assert_eq!(placeholder(true, None, false, true, true), "Reply to KodAct…");
+        assert_eq!(placeholder(true, Some(false), false, false, true), "Reply to KodAct…");
+        // The other lines are short already and stay the same.
+        assert_eq!(placeholder(true, Some(true), false, true, true), "Type your own answer…");
+        assert_eq!(placeholder(true, None, false, false, true), "What should we build today?");
     }
 
     #[test]
