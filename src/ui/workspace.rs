@@ -547,6 +547,26 @@ impl Workspace {
         Some(title.into_any_element())
     }
 
+    /// The window while the first run's name and avatar steps show: the
+    /// bare bar and the steps, with only Quit listening. The app's actions
+    /// have no handler here, so their shortcuts do nothing until you're in.
+    fn first_run_root(&self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let t = cx.theme().clone();
+        let bar = self.title_bar(BarFrames::default(), window, cx);
+        theme::app_root(&t)
+            .id("workspace")
+            .key_context("Workspace")
+            .track_focus(&self.focus)
+            .relative()
+            .flex()
+            .flex_col()
+            .on_action(cx.listener(|_, _: &Quit, _, cx| cx.quit()))
+            .child(bar)
+            .child(self.onboarding.clone())
+            .child(self.announcer.clone())
+            .into_any_element()
+    }
+
     fn title_bar(
         &self,
         frames: BarFrames,
@@ -1075,6 +1095,12 @@ impl Render for Workspace {
         // frame is drawn, check that the keyboard is still somewhere on it.
         self.frames += 1;
         cx.on_next_frame(window, |this, window, cx| this.keep_keys_in_view(window, cx));
+        // The first run's steps own the window: none of the app's layers or
+        // shortcuts (the palette, Settings, the shortcuts sheet, the project
+        // map…) can open over them and take the name field's keyboard.
+        if bar_kind(self.state.read(cx).onboarding) == BarKind::Bare {
+            return self.first_run_root(window, cx);
+        }
         // A zoom just changed the pages' scale: once laid out, the reader's
         // place goes back to the top of the view.
         if self.state.read(cx).doc_zoom_anchor.is_some() {
@@ -3086,6 +3112,7 @@ impl Render for Workspace {
                 }
                 d
             })
+            .into_any_element()
     }
 }
 
@@ -3116,7 +3143,7 @@ struct Presences {
 }
 
 /// The title bar's popovers: Some(leaving) while each shows or leaves.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct BarFrames {
     switcher: Option<bool>,
     tasks: Option<bool>,
