@@ -600,9 +600,11 @@ impl Render for DesignHome {
                 .cursor_pointer()
                 .hover(move |s| s.bg(btn_hover))
                 .child(super::button::disclosure(
+                    "gallery-routines",
                     self.routines_open,
                     t.size.chevron,
                     t.colors.text_muted,
+                    &t,
                 ))
                 .child(format!(
                     "{} · {}",
@@ -618,7 +620,8 @@ impl Render for DesignHome {
                     cx.notify();
                 }))
         };
-        let routines_list = self.routines_open.then(|| {
+        let routines_open = self.routines_open;
+        let routines_list = super::motion::fold("gallery-routines-list", routines_open, &t, || Some({
             let hover = t.colors.hover;
             let rows = routines.iter().map(|r| {
                 let (run, flip, del) = (state.clone(), state.clone(), state.clone());
@@ -708,7 +711,8 @@ impl Render for DesignHome {
                 )
                 .children(form)
                 .children(rows)
-        });
+                .into_any_element()
+        }));
         // A design system of your own, from a website.
         let from_site = (tab == GalleryTab::Systems).then(|| {
             let st = state.clone();

@@ -849,7 +849,9 @@ pub fn render(
         crumbs.map(|c| (div().max_w(px(crumbs_w)).child(c).into_any_element(), crumbs_w)),
     );
     // The zoom menu hangs under the scale button.
-    let zoom_menu = (zoomable && fit.menu == Some(crate::state::DocMenu::Zoom)).then(|| {
+    // A closed menu plays its way out instead of vanishing.
+    let zoom_open = (zoomable && fit.menu == Some(crate::state::DocMenu::Zoom)).then_some(());
+    let zoom_menu = super::motion::linger("doc-zoom-menu", zoom_open, t.size.menu_out_ms).map(|((), leaving)| {
         let item = |id: SharedString, label: String, on: bool, z: crate::doc_zoom::Zoom| {
             let st = state.clone();
             div()
@@ -901,15 +903,14 @@ pub fn render(
                 fit.zoom == crate::doc_zoom::Zoom::FitPage,
                 crate::doc_zoom::Zoom::FitPage,
             ));
-        gpui::deferred(super::motion::unfold(menu, "doc-zoom-menu", false, false, t))
+        gpui::deferred(super::motion::unfold(menu, "doc-zoom-menu", false, leaving, t))
             .with_priority(3)
     });
     // A Markdown file's menus: its title's (Rename, Versions), the outline
     // and the mode, hanging under the title row.
-    let md_menu = md_tools
-        .then_some(fit.menu)
-        .flatten()
-        .and_then(|m| md_menu(m, file, md_mode, md_rename, (at, total), &state, t));
+    let md_open = md_tools.then_some(fit.menu).flatten();
+    let md_menu = super::motion::linger("md-head-menu", md_open, t.size.menu_out_ms)
+        .and_then(|(m, leaving)| md_menu(m, file, md_mode, md_rename, (at, total), leaving, &state, t));
     // The find bar sits under the toolbar.
     let header = div()
         .relative()
@@ -1429,6 +1430,7 @@ fn md_menu(
     mode: crate::state::MdMode,
     rename: AnyElement,
     (at, total): (usize, usize),
+    leaving: bool,
     state: &Entity<AppState>,
     t: &Theme,
 ) -> Option<gpui::Deferred> {
@@ -1644,7 +1646,10 @@ fn md_menu(
         }
         _ => return None,
     };
-    Some(gpui::deferred(super::motion::unfold(menu, "md-head-menu", false, false, t)).with_priority(3))
+    Some(
+        gpui::deferred(super::motion::unfold(menu, "md-head-menu", false, leaving, t))
+            .with_priority(3),
+    )
 }
 
 /// The key a Markdown document's passages are selected under (`select.rs`):

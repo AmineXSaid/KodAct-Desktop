@@ -369,6 +369,7 @@ impl ProjectsView {
                     .border_1()
                     .border_color(t.colors.border)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .hover(move |st| st.bg(hover_bg))
                     .tooltip(move |w, cx| {
                         gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
@@ -506,6 +507,7 @@ impl ProjectsView {
                 .py(t.space.sm)
                 .rounded(t.radius.button)
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .hover(move |st| st.bg(hover_bg))
                 .child(tile(t, &p.path))
                 .child(
@@ -587,6 +589,7 @@ impl ProjectsView {
                 .px(t.space.sm)
                 .rounded(t.radius.button)
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .text_color(t.colors.text)
                 .hover(move |st| st.bg(hover_bg))
                 .child(div().flex_1().child(label))
@@ -795,7 +798,12 @@ impl ProjectsView {
                             }),
                     ),
             )
-            .when(sheet_open, |d| d.child(self.new_project.clone()))
+            // Closed, the sheet stays a moment to sink away and clear.
+            .when(
+                super::motion::linger("new-project-sheet", sheet_open.then_some(()), t.size.window_out_ms)
+                    .is_some(),
+                |d| d.child(self.new_project.clone()),
+            )
             .into_any_element()
     }
 
@@ -837,6 +845,7 @@ impl ProjectsView {
                     .px(t.space.md)
                     .rounded(t.radius.button)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .hover(move |st| st.bg(hover))
                     .child(status_mark(s.status(c), c.id, t))
                     .child(
@@ -966,6 +975,7 @@ impl ProjectsView {
                             .text_size(t.text.caption)
                             .text_color(t.colors.text_subtle)
                             .cursor_pointer()
+                            .map(crate::ui::button::press)
                             .hover(|st| st.underline())
                             .child("Projects")
                             .child(icon(
@@ -1035,6 +1045,7 @@ impl ProjectsView {
                                                 .px(t.space.sm)
                                                 .rounded(t.radius.button)
                                                 .cursor_pointer()
+                                                .map(crate::ui::button::press)
                                                 .text_color(t.colors.text)
                                                 .hover(move |st| st.bg(hover))
                                                 .child(icon(glyph, t.size.icon_sm, t.colors.text_muted))

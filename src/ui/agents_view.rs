@@ -308,17 +308,25 @@ pub fn render(
             .relative()
             .flex_none()
             .child(super::agent_jumper::button(active_idx, v.runs, jumper_open, &state, t))
-            .children(jumper_open.then(|| {
-                super::agent_jumper::popover(
-                    v.runs,
-                    active_idx,
-                    ui_toggles,
-                    compact_split,
-                    v.jumper_focus.take(),
-                    &state,
-                    t,
+            .children(
+                super::motion::linger(
+                    "agent-jumper",
+                    jumper_open.then_some(()),
+                    t.size.menu_out_ms,
                 )
-            }))
+                .map(|((), leaving)| {
+                    super::agent_jumper::popover(
+                        v.runs,
+                        active_idx,
+                        ui_toggles,
+                        compact_split,
+                        if leaving { None } else { v.jumper_focus.take() },
+                        leaving,
+                        &state,
+                        t,
+                    )
+                }),
+            )
     });
 
     let full_button = super::button::Button::icon(
@@ -665,7 +673,13 @@ pub fn render(
                     )
                 })
                 .when(prompt_open, |d| d.child(div().flex_1()))
-                .child(super::button::disclosure(prompt_open, t.size.icon_xs, t.colors.text_subtle)),
+                .child(super::button::disclosure(
+                    &format!("agent-prompt-{}", run.id),
+                    prompt_open,
+                    t.size.icon_xs,
+                    t.colors.text_subtle,
+                    t,
+                )),
         )
         .w_full()
         .expanded(prompt_open)
@@ -677,16 +691,22 @@ pub fn render(
             .border_t_1()
             .border_color(t.colors.border)
             .child(header)
-            .when(prompt_open, |d| {
-                d.child(
-                    div()
-                        .pb(t.space.sm)
-                        .text_size(t.text.body_sm)
-                        .line_height(relative(1.5))
-                        .text_color(t.colors.text)
-                        .child(run.prompt.trim().to_string()),
-                )
-            })
+            .children(super::motion::fold(
+                &format!("agent-prompt-fold-{}", run.id),
+                prompt_open,
+                t,
+                || {
+                    Some(
+                        div()
+                            .pb(t.space.sm)
+                            .text_size(t.text.body_sm)
+                            .line_height(relative(1.5))
+                            .text_color(t.colors.text)
+                            .child(run.prompt.trim().to_string())
+                            .into_any_element(),
+                    )
+                },
+            ))
     });
 
     // ---- 5. Grouped Activity Stream (Every Failure Always Exposed) ----
@@ -755,7 +775,7 @@ pub fn render(
                         .min_h(px(28.))
                         .px(t.space.sm)
                         .hover(move |s| s.bg(notes_hover))
-                        .child(super::button::disclosure(notes_open, t.size.chevron, t.colors.text_subtle))
+                        .child(super::button::disclosure(&note_key, notes_open, t.size.chevron, t.colors.text_subtle, t))
                         .child(icon("icons/bubble-text.svg", t.size.icon_xs, t.colors.text_subtle))
                         .child(
                             div()
@@ -775,8 +795,8 @@ pub fn render(
                 stream_items.push(
                     div()
                         .child(note_header)
-                        .when(notes_open, |d| {
-                            d.child(
+                        .children(super::motion::fold(&format!("{note_key}-fold"), notes_open, t, || {
+                            Some(
                                 div()
                                     .ml(t.space.md)
                                     .border_l_1()
@@ -804,9 +824,10 @@ pub fn render(
                                             },
                                             Look::Aside,
                                         ))
-                                    })),
+                                    }))
+                                    .into_any_element(),
                             )
-                        })
+                        }))
                         .into_any_element(),
                 );
             }
@@ -852,7 +873,7 @@ pub fn render(
                         .px(t.space.sm)
                         .py(px(4.))
                         .hover(move |s| s.bg(grp_hover))
-                        .child(super::button::disclosure(grp_open, t.size.chevron, t.colors.text_subtle))
+                        .child(super::button::disclosure(&grp_key, grp_open, t.size.chevron, t.colors.text_subtle, t))
                         .child(icon(kind.icon(), t.size.icon_xs, t.colors.text_muted))
                         .child(
                             div()
@@ -886,8 +907,8 @@ pub fn render(
                 stream_items.push(
                     div()
                         .child(grp_header)
-                        .when(grp_open, |d| {
-                            d.child(
+                        .children(super::motion::fold(&format!("{grp_key}-fold"), grp_open, t, || {
+                            Some(
                                 div()
                                     .ml(t.space.md)
                                     .border_l_1()
@@ -907,9 +928,10 @@ pub fn render(
                                             state.clone(),
                                             t,
                                         ))
-                                    })),
+                                    }))
+                                    .into_any_element(),
                             )
-                        })
+                        }))
                         .into_any_element(),
                 );
             }
@@ -1231,9 +1253,11 @@ fn render_step(
         .when(has_detail, |d| d.hover(move |s| s.bg(step_hover)))
         .when(has_detail, |d| {
             d.child(super::button::disclosure(
+                &format!("agent-{}-step-{step_idx}", run.id),
                 shown_open,
                 t.size.chevron,
                 t.colors.text_subtle,
+                t,
             ))
         })
         .child(left_icon)
@@ -1305,7 +1329,8 @@ fn render_step(
     }
 
     const AGENT_FOLD_LINES: usize = 10;
-    let detail_block = (shown_open && has_detail).then(|| {
+    let detail_block = super::motion::fold(&format!("{fold_key}-body"), shown_open && has_detail, t, || {
+        Some({
         let has_det = !step.detail.trim().is_empty();
         let has_out = !step.output.trim().is_empty();
         let det_key = format!("agent-step-det-{}-{step_idx}", run.id);
@@ -1397,6 +1422,8 @@ fn render_step(
                     ))
                 })
             })
+        .into_any_element()
+        })
     });
 
     div()

@@ -549,6 +549,7 @@ fn inline_diagram(
                         .justify_center()
                         .rounded(t.radius.pill)
                         .cursor_pointer()
+                        .map(crate::ui::button::press)
                         .font_family(t.font_mono.clone())
                         .text_size(t.text.caption)
                         .text_color(t.colors.text)
@@ -578,6 +579,7 @@ fn inline_diagram(
                 .items_center()
                 .rounded(t.radius.pill)
                 .cursor_pointer()
+                .map(crate::ui::button::press)
                 .text_size(t.text.caption)
                 .text_color(t.colors.text_muted)
                 .hover(move |d| d.bg(hover))
@@ -622,24 +624,32 @@ fn inline_diagram(
                     .px(t.space.md)
                     .py(t.space.sm)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .text_size(t.text.caption)
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.colors.text)
-                    .child(super::button::disclosure(v.text_open, t.size.chevron, t.colors.text_muted))
+                    .child(super::button::disclosure(
+                        &format!("diagram-text-{key}"),
+                        v.text_open,
+                        t.size.chevron,
+                        t.colors.text_muted,
+                        t,
+                    ))
                     .child("Read as text")
                     .on_click(move |_, _, cx| {
                         texter.update(cx, |s, cx| s.toggle_diagram_code(tkey.clone(), cx))
                     }),
             )
-            .when(v.text_open, |d| {
-                d.child(
+            .children(super::motion::fold(&format!("diagram-text-fold-{key}"), v.text_open, t, || {
+                Some(
                     div()
                         .px(t.space.md)
                         .pb(t.space.md)
                         .text_color(t.colors.text_body)
-                        .child(desc),
+                        .child(desc)
+                        .into_any_element(),
                 )
-            })
+            }))
     });
     Some(
         div()
@@ -676,6 +686,7 @@ fn icon_button(
         .justify_center()
         .rounded(t.radius.pill)
         .cursor_pointer()
+        .map(crate::ui::button::press)
         .hover(move |d| d.bg(hover))
         .tooltip(move |window, cx| gpui::component::tooltip::Tooltip::new(tip).build(window, cx))
         .child(icon(path, t.size.icon_sm, t.colors.text_muted))
@@ -834,6 +845,7 @@ pub fn artifact(
         .rounded(t.radius.card)
         .overflow_hidden()
         .cursor_pointer()
+        .map(crate::ui::button::press)
         .hover(move |st| st.border_color(edge))
         .child(
             div()
@@ -1134,6 +1146,7 @@ pub fn list(
             .px(t.space.md)
             .py(t.space.sm)
             .cursor_pointer()
+            .map(crate::ui::button::press)
             .when(i > 0, |d| d.border_t_1().border_color(t.colors.border))
             .hover(move |st| st.bg(hover))
             .child(mark)

@@ -112,6 +112,7 @@ pub fn popover(
     ui_toggles: &std::collections::HashSet<String>,
     left: bool,
     focus_to: Option<usize>,
+    leaving: bool,
     state: &Entity<AppState>,
     t: &Theme,
 ) -> AnyElement {
@@ -271,14 +272,16 @@ pub fn popover(
     let closer = state.clone();
     let panel = crate::theme::popover(t)
         .id("agent-jumper-popover")
-        .occlude()
         .w(px(330.))
         .p(t.space.tight)
         .flex()
         .flex_col()
         .gap(t.space.xs)
-        .on_mouse_down_out(move |ev, _, cx| {
-            closer.update(cx, |s, cx| s.dismiss_ui(AGENT_JUMPER, ev.position, cx));
+        // Leaving, it lets clicks through and no longer listens.
+        .when(!leaving, |p| {
+            p.occlude().on_mouse_down_out(move |ev, _, cx| {
+                closer.update(cx, |s, cx| s.dismiss_ui(AGENT_JUMPER, ev.position, cx));
+            })
         })
         .child(
             div()
@@ -319,7 +322,7 @@ pub fn popover(
                     .child(div().pt(t.space.xs).child(super::motion::drop_menu(
                         panel,
                         "agent-jumper-popover",
-                        false,
+                        leaving,
                         t,
                     ))),
             )

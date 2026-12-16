@@ -214,9 +214,11 @@ fn card(
                 .text_color(if folded { t.colors.text_muted } else { strong })
                 .hover(move |d| d.text_color(strong))
                 .child(super::button::disclosure(
+                    &format!("session-{name}"),
                     !folded,
                     t.size.chevron,
                     t.colors.text_subtle,
+                    t,
                 ))
                 .child(icon(glyph, t.size.icon_sm, t.colors.text_subtle))
                 .child(div().flex_none().whitespace_nowrap().child(name))
@@ -241,14 +243,10 @@ fn card(
                     st.update(cx, |s, cx| s.set_session_card_folded(name, !folded, cx))
                 }),
         )
-        .when(!folded, |d| {
-            d.child(super::motion::row_in_full(
-                div().pb(t.space.md).child(body),
-                SharedString::from(format!("session-open-{name}")),
-                0,
-                t,
-            ))
-        })
+        // It folds open and shut under its header, as every section does.
+        .children(super::motion::fold(&format!("session-fold-{name}"), !folded, t, move || {
+            Some(div().pb(t.space.md).child(body).into_any_element())
+        }))
         .into_any_element()
 }
 

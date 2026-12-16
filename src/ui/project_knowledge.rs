@@ -290,6 +290,7 @@ impl ProjectKnowledge {
                         .pl(t.space.sm + px(16. * depth))
                         .pr(t.space.sm)
                         .cursor_pointer()
+                        .map(crate::ui::button::press)
                         .hover(move |st| st.bg(hover))
                         .child(
                             div()
@@ -297,7 +298,13 @@ impl ProjectKnowledge {
                                 .w(t.size.icon_sm)
                                 .flex_none()
                                 .when(dir, |d| {
-                                    d.child(super::button::disclosure(open, t.size.icon_xs, t.colors.text_subtle))
+                                    d.child(super::button::disclosure(
+                                        &format!("gh-dir-{}", n.path),
+                                        open,
+                                        t.size.icon_xs,
+                                        t.colors.text_subtle,
+                                        t,
+                                    ))
                                     .on_click(cx.listener(
                                         move |this, _, _, cx| {
                                             cx.stop_propagation();
@@ -660,6 +667,7 @@ impl Render for ProjectKnowledge {
                     .py(t.space.xs)
                     .rounded(t.radius.button)
                     .cursor_pointer()
+                    .map(crate::ui::button::press)
                     .hover(move |st| st.bg(hover))
                     .child(div().w(px(20.)).flex().justify_center().child(mark))
                     .child(
@@ -970,13 +978,20 @@ impl Render for ProjectKnowledge {
                         .px(t.space.sm)
                         .rounded(t.radius.compact)
                         .cursor_pointer()
+                        .map(crate::ui::button::press)
                         .text_size(t.text.body_sm)
                         .text_color(t.colors.text)
                         .hover(move |st| st.bg(hover))
                         .child(icon(glyph, t.size.icon_sm, t.colors.text_muted))
                         .child(label)
                 };
-                let add_menu = self.add_open.then(|| {
+                // A closed menu plays its way out instead of vanishing.
+                let add_menu = super::motion::linger(
+                    "knowledge-add-pop",
+                    self.add_open.then_some(()),
+                    t.size.menu_out_ms,
+                )
+                .map(|((), leaving)| (leaving, {
                     div()
                         .id("knowledge-add-menu")
                         .absolute()
@@ -1041,7 +1056,7 @@ impl Render for ProjectKnowledge {
                                     );
                                 })),
                         )
-                });
+                }));
                 d.child(
                     div()
                         .relative()
@@ -1059,12 +1074,12 @@ impl Render for ProjectKnowledge {
                                     cx.notify();
                                 })),
                         )
-                        .children(add_menu.map(|m| {
+                        .children(add_menu.map(|(leaving, m)| {
                             gpui::deferred(super::motion::unfold(
                                 m,
                                 "knowledge-add-pop",
                                 false,
-                                false,
+                                leaving,
                                 &t,
                             ))
                             .with_priority(1)
