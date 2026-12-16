@@ -1220,7 +1220,8 @@ impl Render for Workspace {
                 && beside - f32::from(t.size.session_panel) - dock >= f32::from(t.size.chat_min)
         };
         let panel_now = s.panel.filter(|p| {
-            *p != crate::state::PanelTab::Session || (s.current.is_some() && session_fits)
+            crate::state::chat_tab_shows(*p, s.screen)
+                && (*p != crate::state::PanelTab::Session || (s.current.is_some() && session_fits))
         });
         let side_now = (s.doc.is_some() || panel_now.is_some() || s.files_open)
             .then(|| (doc_id, panel_now, s.files_open));
@@ -3778,6 +3779,20 @@ mod tests {
         assert_eq!(bar_kind(true), BarKind::Bare);
         // Once you're in, the bar has the app's controls.
         assert_eq!(bar_kind(false), BarKind::App);
+    }
+
+    #[test]
+    fn the_chats_tabs_show_beside_the_chat_only() {
+        use crate::state::{chat_tab_shows, PanelTab, Screen};
+        for tab in [PanelTab::Session, PanelTab::Plan, PanelTab::Files, PanelTab::Agents] {
+            assert!(chat_tab_shows(tab, Screen::Chat));
+            for page in [Screen::Documents, Screen::Board, Screen::Design, Screen::Projects, Screen::Rules] {
+                assert!(!chat_tab_shows(tab, page), "{tab:?} beside {page:?}");
+            }
+        }
+        // The browser also previews a design, so it shows on the Design page.
+        assert!(chat_tab_shows(PanelTab::Browser, Screen::Design));
+        assert!(chat_tab_shows(PanelTab::Browser, Screen::Chat));
     }
 
     #[test]
