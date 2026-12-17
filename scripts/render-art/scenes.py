@@ -7,7 +7,7 @@ def srgb(h):
     return v ** 2.2
 
 PAL = {
-    "dark": dict(body=srgb(0x3a3a3e), body2=srgb(0x2a2a2e), paper=srgb(0x9a9aa0), accent=srgb(0xb0405f), line=srgb(0x6a6a70), shadow=0.0),
+    "dark": dict(body=srgb(0x3a3a3e), body2=srgb(0x2a2a2e), paper=srgb(0x9a9aa0), accent=srgb(0x9a2550), line=srgb(0x6a6a70), shadow=0.0),
     "light": dict(body=srgb(0xd9d9dc), body2=srgb(0xc6c6ca), paper=srgb(0xf4f4f5), accent=srgb(0x8a2446), line=srgb(0xa9a9ae), shadow=0.30),
 }
 
@@ -141,7 +141,7 @@ def files(m):
     return Scene(objs), mats
 
 def sphere(m, dark):
-    acc = srgb(0xe0889f) if dark else srgb(0x7a1f3d)
+    acc = srgb(0x861f43) if dark else srgb(0x7a1f3d)
     return Scene([(lambda p: sd_sphere(p, np.array([0, 0, 0]), 1.0), None)]), [dict(color=acc, spec=0.9, shine=120, rim=0.35)]
 
 LOOKY = {"projects": 0.52, "browser": 0.47, "agents": 0.26, "files": 0.10}
