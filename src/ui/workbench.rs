@@ -226,31 +226,7 @@ fn icon_button(id: &'static str, path: &'static str, tip: &'static str) -> super
 /// A quiet note in the middle of an empty tab: its 3D picture, a title, a
 /// line and an optional action.
 fn empty(t: &Theme, art: super::art::Art, title: &str, body: &str, action: Option<AnyElement>) -> AnyElement {
-    div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(t.space.sm)
-        .px(t.space.xxl)
-        .pt(t.space.xxl)
-        .text_center()
-        .child(div().pb(t.space.xs).child(super::art::empty_picture(t, art)))
-        .child(
-            div()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(t.colors.text_strong)
-                .child(title.to_string()),
-        )
-        .child(
-            div()
-                .max_w(px(320.))
-                .text_size(t.text.body_sm)
-                .line_height(relative(1.5))
-                .text_color(t.colors.text_muted)
-                .child(body.to_string()),
-        )
-        .children(action.map(|a| div().pt(t.space.sm).child(a)))
-        .into_any_element()
+    super::art::empty_state(t, art, title.to_string(), body.to_string(), action).into_any_element()
 }
 
 /// What the Plan tab knows of its tasks beyond their list: each one's work
@@ -722,6 +698,17 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
     };
     // Every tab sits on the panel's one background, as the header does.
     let ground = t.extra.panel;
+    // A tab with nothing in it fills the panel, so its picture and words
+    // can sit just above the middle.
+    let empty_tab = match v.tab {
+        PanelTab::Plan => plan.is_none() && todos.is_empty(),
+        PanelTab::Files => {
+            files.is_empty()
+                && v.project_index.as_ref().is_some_and(|i| i.is_empty())
+                && edited(v.messages, v.project_dir).is_empty()
+        }
+        _ => false,
+    };
     let body: AnyElement = match v.tab {
         PanelTab::Session => v.session.unwrap_or_else(|| div().into_any_element()),
         PanelTab::Plan if plan.is_none() && todos.is_empty() => {
@@ -850,7 +837,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
             }
         })
     };
-    let fills = matches!(v.tab, PanelTab::Browser | PanelTab::Agents);
+    let fills = empty_tab || matches!(v.tab, PanelTab::Browser | PanelTab::Agents);
     let full_agents = v.full && v.tab == PanelTab::Agents;
     div()
         .when(full_agents, |d| d.flex_1().min_w_0().w_full().h_full())
