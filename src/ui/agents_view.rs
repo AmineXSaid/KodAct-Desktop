@@ -246,32 +246,14 @@ pub fn render(
 ) -> AnyElement {
     let now = Instant::now();
     if v.runs.is_empty() {
-        return div()
-            .flex_1()
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(t.space.sm)
-            .px(t.space.xxl)
-            .pt(t.space.xxl)
-            .text_center()
-            .child(div().pb(t.space.xs).child(super::art::empty_picture(t, super::art::Art::Agents)))
-            .child(
-                div()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.colors.text_strong)
-                    .child("No agents yet"),
-            )
-            .child(
-                div()
-                    .max_w(px(320.))
-                    .text_size(t.text.body_sm)
-                    .line_height(relative(1.5))
-                    .text_color(t.colors.text_muted)
-                    .child("Ask KodAct to split the work across sub-agents (\"use sub-agents to review each module\"). Each agent shows here as it works: what it was asked, every step it takes, and what it found."),
-            )
-            .into_any_element();
+        return super::art::empty_state(
+            t,
+            super::art::Art::Agents,
+            "No agents yet",
+            "Ask KodAct to split the work across sub-agents (\"use sub-agents to review each module\"). Each agent shows here as it works: what it was asked, every step it takes, and what it found.",
+            None,
+        )
+        .into_any_element();
     }
 
     let active_idx = super::agent_roster::current(v.runs, v.selected);

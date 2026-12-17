@@ -256,6 +256,19 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
     let chat = chat_rows(&v.files, &v.edited, v.open, open_rel.as_deref(), v.toggles);
     let chat_count = chat.iter().filter(|r| r.folder.is_none()).count();
     let project_shut = v.toggles.contains(&section_folded("project"));
+    let project_empty = v.index.as_ref().is_some_and(|i| i.is_empty());
+    // Nothing in the chat and nothing in its folder: only the tab's picture
+    // and a line, no empty sections.
+    if chat_count == 0 && project_empty {
+        return super::art::empty_state(
+            t,
+            super::art::Art::Files,
+            "No files yet",
+            "Files KodAct writes or changes in this chat show here, in their folders, with the rest of the project.",
+            None,
+        )
+        .into_any_element();
+    }
     let mut col = div()
         .id("explorer")
         .size_full()
@@ -265,66 +278,53 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
         .pt(t.space.xs)
         .pb(t.space.xxl);
 
-    // Nothing in the chat and nothing in its folder: the tab's picture
-    // first, above the two sections and their quiet lines.
-    if chat_count == 0 && v.index.as_ref().is_some_and(|i| i.is_empty()) {
-        col = col.child(
-            div()
-                .flex()
-                .justify_center()
-                .pt(t.space.xxl)
-                .pb(t.space.lg)
-                .child(super::art::empty_picture(t, super::art::Art::Files)),
-        );
-    }
-    col = col.child(section(
-        "chat",
-        ("icons/message-square.svg", "In this chat"),
-        Some(chat_count),
-        chat_shut,
-        true,
-        &state,
-        t,
-    ));
-    if !chat_shut {
-        if chat_count == 0 {
-            col = col.child(quiet(
-                "Files KodAct writes or changes in this chat show here, in their folders.",
-                t,
-            ));
-        }
-        // The chat's files rise in as KodAct writes them.
-        for (i, r) in chat.into_iter().enumerate() {
-            let id = SharedString::from(format!("explorer-in-{}", r.key));
-            col = col.child(super::motion::row_in_full(row(r, &state, t), id, i.min(8), t));
+    // Each section shows once it holds a file: the chat's once KodAct
+    // writes or changes one, the project's once its folder has one.
+    if chat_count > 0 {
+        col = col.child(section(
+            "chat",
+            ("icons/message-square.svg", "In this chat"),
+            Some(chat_count),
+            chat_shut,
+            true,
+            &state,
+            t,
+        ));
+        if !chat_shut {
+            // The chat's files rise in as KodAct writes them.
+            for (i, r) in chat.into_iter().enumerate() {
+                let id = SharedString::from(format!("explorer-in-{}", r.key));
+                col = col.child(super::motion::row_in_full(row(r, &state, t), id, i.min(8), t));
+            }
         }
     }
-    col = col.child(section(
-        "project",
-        ("icons/folder.svg", &v.project),
-        None,
-        project_shut,
-        false,
-        &state,
-        t,
-    ));
-    // The project's tree folds open and shut under its header; a folder's
-    // rows rise in as it opens.
-    col = col.children(super::motion::fold("explorer-project", !project_shut, t, || {
-        let body = match &v.index {
-            None => quiet("Reading the project…", t),
-            Some(index) if index.is_empty() => quiet("This folder is empty.", t),
-            Some(index) => div()
-                .flex()
-                .flex_col()
-                .children(project_rows(index, v.open, v.toggles, v.project_dir).into_iter().map(|r| {
-                    let id = SharedString::from(format!("explorer-tree-in-{}", r.key));
-                    super::motion::row_in_full(row(r, &state, t), id, 0, t)
-                }))
-                .into_any_element(),
-        };
-        Some(body)
-    }));
+    if !project_empty {
+        col = col.child(section(
+            "project",
+            ("icons/folder.svg", &v.project),
+            None,
+            project_shut,
+            false,
+            &state,
+            t,
+        ));
+        // The project's tree folds open and shut under its header; a folder's
+        // rows rise in as it opens.
+        col = col.children(super::motion::fold("explorer-project", !project_shut, t, || {
+            let body = match &v.index {
+                Some(index) if !index.is_empty() => div()
+                    .flex()
+                    .flex_col()
+                    .children(project_rows(index, v.open, v.toggles, v.project_dir).into_iter().map(|r| {
+                        let id = SharedString::from(format!("explorer-tree-in-{}", r.key));
+                        super::motion::row_in_full(row(r, &state, t), id, 0, t)
+                    }))
+                    .into_any_element(),
+                _ => quiet("Reading the project…", t),
+            };
+            Some(body)
+        }));
+    }
     // A closed menu plays its way out instead of vanishing.
     let menu = super::motion::linger("explorer-menu", v.menu.cloned(), t.size.menu_out_ms)
         .map(|((item, at), leaving)| context_menu(&item, at, leaving, &state, t));
