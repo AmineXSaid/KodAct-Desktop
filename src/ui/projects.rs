@@ -22,6 +22,7 @@ use super::sidebar::{ago, status_mark};
 use super::*;
 use crate::state::{AppState, Screen};
 use crate::theme::{self, ActiveTheme, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 pub struct ProjectsView {
     state: Entity<AppState>,
@@ -703,7 +704,6 @@ impl ProjectsView {
                     .id("projects-page")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
                     .flex()
                     .justify_center()
                     .px(t.space.xxl)
@@ -796,7 +796,8 @@ impl ProjectsView {
                                         .children(connected_rows),
                                 )
                             }),
-                    ),
+                    )
+                    .cued(Ground::flat(t.extra.stage), t),
             )
             // Closed, the sheet stays a moment to sink away and clear.
             .when(
@@ -953,7 +954,6 @@ impl ProjectsView {
             .flex_1()
             .min_w_0()
             .min_h_0()
-            .overflow_y_scroll()
             .flex()
             .justify_center()
             .px(t.space.xl)
@@ -1158,7 +1158,8 @@ impl ProjectsView {
                             })
                             .children(rows),
                     ),
-            );
+            )
+            .cued(Ground::flat(t.extra.stage), t);
         // The page, and its rail on the right; a file opened from the rail
         // takes the rail's place in the side panel until it is closed.
         let doc_open = self.state.read(cx).doc.is_some();

@@ -20,6 +20,7 @@ use super::icon;
 use crate::remote::{Remote, Target};
 use crate::state::{AppState, RemotePage};
 use crate::theme::{self, ActiveTheme, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// What choosing a row does.
 #[derive(Clone)]
@@ -658,7 +659,6 @@ impl Render for RemotePicker {
                 &t,
                 t.size.titlebar + t.size.statusbar * 3.,
             )))
-            .overflow_y_scroll()
             .flex()
             .flex_col();
         let mut section_seen = None;
@@ -786,7 +786,7 @@ impl Render for RemotePicker {
         } else if rows.is_empty() {
             list = list.child(note(&t, "Nothing matches.", false));
         }
-        body = body.child(list);
+        body = body.child(list.cued(Ground::flat(t.colors.surface), &t));
         if m.page == RemotePage::Root {
             if let Some(r) = s.current_remote() {
                 let close = self.state.clone();

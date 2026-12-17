@@ -16,6 +16,7 @@ use super::icon;
 use super::markdown::{self, CopyContext, Look};
 use crate::state::{AgentEntry, AgentRun, AgentStep, AppState, ToolStatus};
 use crate::theme::Theme;
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// Quiet this long while it runs, an agent looks stuck and says so.
 const AGENT_STALLED: Duration = Duration::from_secs(120);
@@ -1067,8 +1068,8 @@ pub fn render(
                 .id("agents-feed-scroll")
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scroll()
-                .child(body_content),
+                .child(body_content)
+                .cued(Ground::flat(t.extra.panel), t),
         )
         .children(footer)
         .into_any_element()

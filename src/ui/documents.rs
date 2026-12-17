@@ -7,6 +7,7 @@ use gpui::{div, prelude::*, px, AnyElement, Entity, FontWeight, SharedString};
 
 use crate::state::{AppState, Block, FileRef, Message};
 use crate::theme::Theme;
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// A file in the list: its newest version, the chat that made it, and how
 /// many versions that chat holds of it.
@@ -194,7 +195,6 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, scale: f32) -> 
     div()
         .id("documents")
         .size_full()
-        .overflow_y_scroll()
         .flex()
         .justify_center()
         .child(
@@ -236,6 +236,7 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState, scale: f32) -> 
                 .when(count == 0, |d| d.child(empty(t)))
                 .children(list),
         )
+        .cued(Ground::flat(t.extra.stage), t)
         .into_any_element()
 }
 

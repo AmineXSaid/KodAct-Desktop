@@ -13,6 +13,7 @@ use super::icon;
 use super::markdown::{self, CopyContext, Look};
 use crate::state::{AppState, Block, FileRef, Message, PanelTab, ToolStatus};
 use crate::theme::Theme;
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// Every plan KodAct proposed in the chat, oldest first: each revision after
 /// your feedback is a version of its own.
@@ -877,13 +878,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                 .bg(ground)
                 // The browser and the Agents inspector manage their own internal scroll
                 // and pinned chrome; the other views scroll here.
-                .map(|d| {
-                    if fills {
-                        d.flex().flex_col()
-                    } else {
-                        d.overflow_y_scroll()
-                    }
-                })
+                .when(fills, |d| d.flex().flex_col())
                 // Each non-Agents view arrives as the capsule lands on it; the Agents
                 // inspector skips the opacity fade so Split <-> Full toggles never flash.
                 .child(if v.tab == PanelTab::Agents {
@@ -903,7 +898,9 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                         from_right,
                         t,
                     )
-                }),
+                })
+                // The other views scroll here, with the cue when there is more.
+                .when(!fills, |d| d.cued(Ground::flat(ground), t)),
         )
         .into_any_element()
 }

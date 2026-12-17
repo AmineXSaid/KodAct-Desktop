@@ -16,6 +16,7 @@ use gpui::{div, prelude::*, px, AnimationExt, AnyElement, Entity, SharedString};
 use super::icon;
 use crate::state::{AppState, ChatSub};
 use crate::theme::{self, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// What the menu needs to know about its chat.
 pub struct MenuChat {
@@ -336,7 +337,8 @@ pub fn render(
     .child(
         plain(row("delete", "Delete…".into(), Some("d"), false, true))
             .on_click(act(|s, id, cx| s.ask_delete(id, cx))),
-    );
+    )
+    .cued(Ground::popover(t), t);
     let open = match sub {
         Some(ChatSub::OpenIn) => Some(flyout(0., 0., open_in)),
         Some(ChatSub::View) => Some(flyout(4., 1., view)),

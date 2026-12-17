@@ -19,6 +19,7 @@ use gpui::{
 use super::icon;
 use crate::state::AppState;
 use crate::theme::{ActiveTheme, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// The most rows a filter lists; the rest are a narrower filter away.
 const MAX_ROWS: usize = 400;
@@ -464,7 +465,6 @@ impl Render for FilesPane {
                     .id("files-tree")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
                     .children(rows)
@@ -482,7 +482,8 @@ impl Render for FilesPane {
                                     "No file matches."
                                 }),
                         )
-                    }),
+                    })
+                    .cued(Ground::flat(t.extra.panel), &t),
             );
         let _ = window;
         div()

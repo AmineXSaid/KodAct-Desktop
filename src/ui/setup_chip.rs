@@ -12,6 +12,7 @@ use super::icon;
 use crate::modes::ModeId;
 use crate::state::AppState;
 use crate::theme::Theme;
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// What the chip says: the mode's short name, then the reasoning level
 /// when the model's is known.
@@ -219,7 +220,8 @@ pub fn menu(
         .when(reasoning, |d| {
             d.child(rule()).child(super::reasoning_menu::section(t, state, cx))
         })
-        .when_some(worktree, |d, on| d.child(rule()).child(worktree_row(t, state, on)));
+        .when_some(worktree, |d, on| d.child(rule()).child(worktree_row(t, state, on)))
+        .cued(Ground::popover(t), t);
     // Above its chip, opening from the chip's left edge as the composer's
     // other menus do, so it never spills over the sidebar.
     div().absolute().top_0().left_0().child(

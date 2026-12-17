@@ -15,6 +15,7 @@ use gpui::{
 use super::icon;
 use crate::state::{AppState, FileRef};
 use crate::theme::Theme;
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 const COPY_KEY: &str = "doc-pane-copy";
 
@@ -975,7 +976,8 @@ pub fn render(
                 .pt(t.space.xl + t.space.xs)
                 .pb(t.space.xxl * 2.)
                 .child(div().w_full().max_w(t.size.doc_measure).child(content)),
-        );
+        )
+        .cued(Ground::flat(t.extra.panel), t);
         return finish_at(&fit, full_t, file, header, body, footer(), fit.width, t);
     }
     let body = if image {
@@ -1025,6 +1027,7 @@ pub fn render(
                     t,
                 )),
         )
+        .cued(Ground::flat(t.extra.panel), t)
     } else if diagram {
         // The drawing, with its one-line description above it. At actual
         // size a drawing wider than the panel scrolls sideways.
@@ -1060,6 +1063,7 @@ pub fn render(
                         .children(super::diagram_view::image(svg, shown, fit.scale)),
                 ),
         )
+        .cued(Ground::flat(t.extra.panel), t)
     } else if office.is_some() {
         let quiet = |text: String| {
             div()
@@ -1570,7 +1574,7 @@ fn md_menu(
         }
         DocMenu::Outline => {
             let heads = crate::md_blocks::outline(&crate::md_blocks::parse(&file.content));
-            let mut p = pop(260.).id("md-outline").overflow_y_scroll().right(t.space.md + px(140.));
+            let mut p = pop(260.).id("md-outline").right(t.space.md + px(140.));
             if heads.is_empty() {
                 p = p.child(
                     div()
@@ -1609,7 +1613,7 @@ fn md_menu(
                 );
             }
             let st = state.clone();
-            p.on_mouse_down_out(move |_, _, cx| {
+            p.cued(Ground::popover(t), t).on_mouse_down_out(move |_, _, cx| {
                 st.update(cx, |s, cx| {
                     if s.doc_menu == Some(DocMenu::Outline) {
                         s.doc_menu = None;
@@ -1736,7 +1740,6 @@ fn thumb_rail(
         .flex_none()
         .w(t.size.thumb_rail)
         .h_full()
-        .overflow_y_scroll()
         .flex()
         .flex_col()
         .items_center()
@@ -1778,6 +1781,7 @@ fn thumb_rail(
                 )
                 .on_click(move |_, _, cx| st.update(cx, |s, cx| s.show_doc_page(i, cx)))
         }))
+        .cued(Ground::flat(t.extra.panel), t)
         .into_any_element()
 }
 

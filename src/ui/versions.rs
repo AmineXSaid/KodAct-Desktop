@@ -9,6 +9,7 @@ use gpui::{div, prelude::*, px, relative, AnyElement, Entity, FontWeight, Shared
 use super::icon;
 use crate::state::AppState;
 use crate::theme::{self, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// One earlier version, as listed.
 #[derive(Clone, Debug)]
@@ -77,7 +78,6 @@ pub fn render(
             .flex_col()
             .gap(t.space.sm)
             .max_h(t.size.popover_list)
-            .overflow_y_scroll()
             // More versions than fit: the list keeps the wheel from the chat behind.
             .when(rows.len() > 4, super::hold_wheel);
         // Newest first.
@@ -109,7 +109,7 @@ pub fn render(
         }
         // It unfolds under its button, as the app's inline menus do.
         super::motion::unfold(
-            theme::popover(t).w(px(420.)).p(t.space.sm).flex().flex_col().gap(t.space.xs).child(div().px(t.space.xs).text_size(t.text.caption).text_color(t.colors.text_subtle).child("Read-only. Restore brings that version back; the one showing now is kept as a version.")).child(list),
+            theme::popover(t).w(px(420.)).p(t.space.sm).flex().flex_col().gap(t.space.xs).child(div().px(t.space.xs).text_size(t.text.caption).text_color(t.colors.text_subtle).child("Read-only. Restore brings that version back; the one showing now is kept as a version.")).child(list.cued(Ground::flat(t.colors.surface), t)),
             &format!("versions-{chat}-{msg}"),
             false,
             leaving,

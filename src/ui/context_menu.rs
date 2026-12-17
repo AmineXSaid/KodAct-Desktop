@@ -10,6 +10,7 @@ use super::icon;
 use crate::context::{self, short};
 use crate::state::AppState;
 use crate::theme::{self, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// The popover, above the composer's controls.
 pub fn render(
@@ -114,8 +115,7 @@ pub fn render(
             win,
             t,
             t.size.titlebar + t.size.composer_clearance * 2.,
-        )))
-        .overflow_y_scroll();
+        )));
     let peak = turns
         .iter()
         .map(|(_, u)| u.total())
@@ -227,7 +227,7 @@ pub fn render(
                     .when(usage.is_some_and(|u| u.estimated), |d| d.child(div().text_size(t.text.caption).text_color(t.colors.text_subtle).child("Counted from the text: this reply's model reported no usage."))),
             )
             .when(split.total() > 0, |d| d.child(section("What fills it (approximate)")).child(kinds))
-            .when(!turns.is_empty(), |d| d.child(section("How it grew, turn by turn")).child(growth))
+            .when(!turns.is_empty(), |d| d.child(section("How it grew, turn by turn")).child(growth.cued(Ground::flat(t.colors.surface), t)))
             .child(
                 div()
                     .flex()

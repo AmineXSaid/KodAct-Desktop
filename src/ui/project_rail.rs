@@ -27,6 +27,7 @@ use super::*;
 use crate::project_ctx::Brief;
 use crate::state::{AppState, Screen};
 use crate::theme::{self, ActiveTheme, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 pub struct ProjectRail {
     state: Entity<AppState>,
@@ -255,7 +256,6 @@ impl Render for ProjectRail {
             .flex_none()
             .w(t.size.project_rail)
             .h_full()
-            .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap(t.space.md)
@@ -272,6 +272,7 @@ impl Render for ProjectRail {
                             .child("This project's files are on the host: its KODACT.md is read there by KodAct as each chat starts. Edit it from a chat, or in the host's editor."),
                     ),
                 )
+                .cued(Ground::flat(t.extra.stage), &t)
                 .into_any_element();
         }
         let Some(brief) = s
@@ -287,6 +288,7 @@ impl Render for ProjectRail {
                         .text_color(t.colors.text_subtle)
                         .child("Reading the project…"),
                 )
+                .cued(Ground::flat(t.extra.stage), &t)
                 .into_any_element();
         };
         let window = s
@@ -655,6 +657,7 @@ impl Render for ProjectRail {
                 let key = open.map_or(0, |p| p as usize);
                 super::motion::rise_in(div().child(c), ("rail-card-in", key), 6., &t)
             }))
+            .cued(Ground::flat(t.extra.stage), &t)
             .into_any_element()
     }
 }

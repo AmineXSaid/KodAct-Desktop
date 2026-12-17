@@ -15,6 +15,7 @@ use super::*;
 use crate::state::{AppState, ChatStatus, Screen, TitleMenu};
 use crate::theme;
 use crate::theme::ActiveTheme;
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 pub struct Sidebar {
     state: Entity<AppState>,
@@ -1095,7 +1096,6 @@ impl Render for Sidebar {
             .id("chat-list")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
             .px(t.space.sm)
             .pb(t.space.md);
         // Chats of this project (or of every project, by the filter).
@@ -1611,7 +1611,8 @@ impl Render for Sidebar {
                             .min_h_0()
                             .flex()
                             .flex_col()
-                            .child(list)
+                            // More chats than fit: the foot fades, a thumb shows.
+                            .child(list.cued(Ground::flat(t.extra.pane), &t))
                             .with_animation(
                                 "chats-in",
                                 Animation::new(Duration::from_millis(t.motion_ms)),

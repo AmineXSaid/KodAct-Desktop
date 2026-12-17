@@ -21,6 +21,7 @@ use crate::state::{
     ToolKind, ToolStatus, Verdict,
 };
 use crate::theme::{self, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 pub struct ItemContext {
     pub state: Entity<AppState>,
@@ -1578,7 +1579,6 @@ fn thinking(
                     .border_l_2()
                     .border_color(t.colors.border)
                     .max_h(t.size.thinking_max)
-                    .overflow_y_scroll()
                     .when(long, super::hold_wheel)
                     .child(markdown::render_revealing(
                         text,
@@ -1594,6 +1594,7 @@ fn thinking(
                         },
                         markdown::Look::Aside,
                     ))
+                    .cued(Ground::flat(t.extra.stage), t)
                     .into_any_element(),
             )
         }))
@@ -4279,13 +4280,13 @@ fn permission_card(
             div()
                 .id(id("script"))
                 .max_h(px(240.))
-                .overflow_y_scroll()
                 .when(long, super::hold_wheel)
                 .bg(t.extra.inset)
                 .p(t.space.md)
                 .font_family(t.font_mono.clone())
                 .text_size(t.text.body_sm)
                 .child(super::markdown::code_text(detail, "js", t))
+                .cued(Ground::flat(t.extra.inset), t)
                 .into_any_element(),
         )
     } else if let (true, Some(c)) = (is_plan, diff) {
@@ -4301,7 +4302,6 @@ fn permission_card(
             div()
                 .id(id("plan"))
                 .max_h(px(360.))
-                .overflow_y_scroll()
                 .when(plan.lines().count() > 14, super::hold_wheel)
                 .px(t.space.lg)
                 .pt(t.space.md)
@@ -4318,6 +4318,7 @@ fn permission_card(
                         streaming: false,
                     },
                 ))
+                .cued(Ground::flat(t.colors.surface), t)
                 .into_any_element(),
         )
     } else if let (Some(c), Some(row)) = (diff, info.row) {
@@ -4352,10 +4353,10 @@ fn permission_card(
             div()
                 .id(id("diff"))
                 .max_h(px(560.))
-                .overflow_y_scroll()
                 .when(total > 28, super::hold_wheel)
                 .bg(t.extra.inset)
                 .child(diff_review(&c.diff, start, lang, row, cx, t))
+                .cued(Ground::flat(t.extra.inset), t)
                 .into_any_element()
         })
         // Show all / Show fewer: the change eases to its new height.

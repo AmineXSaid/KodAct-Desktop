@@ -7,6 +7,7 @@ use gpui::{div, prelude::*, px, Entity, FontWeight, IntoElement, SharedString};
 
 use crate::state::AppState;
 use crate::theme::{self, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// (keystroke as bound in `main.rs`, what it does, its group).
 pub const SHORTCUTS: &[(&str, &str, &str)] = &[
@@ -229,8 +230,10 @@ pub fn render(t: &Theme, state: &Entity<AppState>, leaving: bool) -> impl IntoEl
                                 .id("shortcuts-list")
                                 .flex_1()
                                 .min_h_0()
-                                .overflow_y_scroll()
-                                .child(groups),
+                                // Room for the thumb, clear of the keys.
+                                .pr(t.space.md)
+                                .child(groups)
+                                .cued(Ground::flat(t.colors.surface), t),
                         )
                         .child(
                             div()

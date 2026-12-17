@@ -18,6 +18,7 @@ use crate::endpoints::{self, Effort};
 use crate::health::{self, Check, Tone};
 use crate::state::AppState;
 use crate::theme::Theme;
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// More rows than this and the menu offers a search box.
 pub const FILTER_THRESHOLD: usize = 8;
@@ -616,8 +617,8 @@ pub fn render(
                     t,
                     t.size.titlebar + t.size.composer_clearance * 2.,
                 )))
-                .overflow_y_scroll()
-                .child(list),
+                .child(list)
+                .cued(Ground::flat(t.colors.surface), t),
         )
         .children(effort)
         .child(setup_links(t));

@@ -17,6 +17,7 @@ use super::*;
 use crate::modes::ModeId;
 use crate::state::AppState;
 use crate::theme::{self, ActiveTheme, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 enum Target {
     Action(Box<dyn Action>),
@@ -2113,7 +2114,7 @@ impl CommandPalette {
             // Scopes once there is something to narrow: you typed, or
             // picked one (Tab, or a prefix).
             .when(found.typed || found.scope != Scope::All, |d| d.child(tabs))
-            .child(list)
+            .child(list.cued_with(Ground::flat(t.colors.surface), &t, &self.scroll))
             .child(footer)
             .into_any_element()
     }
