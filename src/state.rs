@@ -2532,6 +2532,10 @@ pub struct AppState {
     /// Endpoint profiles (each one endpoint and its model); None while
     /// they load. No model is built in.
     pub endpoints: Option<crate::endpoints::Endpoints>,
+    /// A message was sent with no model to answer it: it stayed in the box,
+    /// and the strip over it says so (`ui/model_needed.rs`) until a model
+    /// is chosen or it is dismissed.
+    pub model_needed: bool,
     /// Each profile's last check (`health.rs`).
     pub health: crate::health::Store,
     /// Each gateway profile's model list (`capabilities.catalog`), as it
@@ -3246,6 +3250,7 @@ impl AppState {
             libreoffice: false,
             search: "".into(),
             endpoints: None,
+            model_needed: false,
             health: Default::default(),
             catalogs: Default::default(),
             model_tests: Default::default(),
@@ -3890,6 +3895,39 @@ impl AppState {
     /// The profile in use.
     pub fn active_profile(&self) -> Option<&crate::endpoints::Profile> {
         self.endpoints.as_ref().and_then(|e| e.active())
+    }
+
+    /// A message sent now would have no model to answer it (the demo plays
+    /// without one).
+    pub fn needs_model_to_send(&self) -> bool {
+        !demo_mode() && self.active_profile().is_none()
+    }
+
+    /// A send held for want of a model: the message stays in the box and
+    /// the strip over it says what to do, in place of an error under it.
+    pub fn hold_for_model(&mut self, cx: &mut Context<Self>) {
+        self.model_needed = true;
+        cx.notify();
+    }
+
+    /// The strip's (or an error card's) one step: the model menu when there
+    /// are models to pick from, else Settings › Models on its Add form.
+    pub fn fix_missing_model(&mut self, cx: &mut Context<Self>) {
+        let has_profiles = self
+            .endpoints
+            .as_ref()
+            .is_some_and(|e| !e.profiles.is_empty());
+        if has_profiles {
+            self.modes_open = false;
+            self.reasoning_open = false;
+            self.design_menu = None;
+            self.project_menu = false;
+            self.context_open = false;
+            self.picker_open = true;
+            cx.notify();
+        } else {
+            self.add_endpoint(cx);
+        }
     }
 
     /// Pick a profile (the model window's row); kept for next time.
@@ -12771,7 +12809,12 @@ fix everything under 8, render it again to check, then tell me the scores before
 
     pub fn show_toast(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.toast_file = None;
-        self.toast_for(text.into(), Duration::from_millis(2600), cx);
+        // An error's reason said plainly, on one line, and up long enough
+        // to be read.
+        let text: SharedString = text.into();
+        let (text, error) = crate::error_words::tidy_toast(&text);
+        let how_long = if error { 5000 } else { 2600 };
+        self.toast_for(text.into(), Duration::from_millis(how_long), cx);
     }
 
     /// A toast about a file just saved, with Open and Show in folder: up
@@ -14494,6 +14537,12 @@ fix everything under 8, render it again to check, then tell me the scores before
         if text.is_empty() && self.attachments.is_empty() && !comments {
             return;
         }
+        // No model to answer: nothing is sent, and the strip over the box
+        // says so (the composer keeps your words).
+        if self.needs_model_to_send() {
+            return self.hold_for_model(cx);
+        }
+        self.model_needed = false;
         // `/plan <description>` switches into Plan mode as it sends your prompt.
         if crate::commands::parse_slash(&text)
             .is_some_and(|(cmd, args)| cmd.eq_ignore_ascii_case("plan") && !args.is_empty())
@@ -14769,7 +14818,7 @@ fix everything under 8, render it again to check, then tell me the scores before
         cx: &mut Context<Self>,
     ) {
         let Some(profile) = self.active_profile().cloned() else {
-            return self.notice(id, "Set up an endpoint first: KodAct needs a model to answer. Open the model menu to add one.", true);
+            return self.notice(id, crate::error_words::NO_MODEL, true);
         };
         let effective_effort = self
             .effort

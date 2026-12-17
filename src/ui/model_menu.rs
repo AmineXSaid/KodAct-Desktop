@@ -481,7 +481,7 @@ pub fn render(
                                     .text_size(t.text.caption)
                                     .text_color(t.colors.text_subtle)
                                     .when(row.disabled, |d| d.text_color(t.colors.text))
-                                    .when(row.failed.is_some(), |d| d.text_color(t.extra.danger))
+                                    .when(row.failed.is_some(), |d| d.text_color(t.colors.text_muted))
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()

@@ -513,6 +513,12 @@ impl Composer {
         if text.trim().is_empty() && self.state.read(cx).attachments.is_empty() {
             return;
         }
+        // No model to answer it: the words stay in the box, and the strip
+        // over it says what to do (`model_needed.rs`).
+        if self.state.read(cx).needs_model_to_send() {
+            self.state.update(cx, |s, cx| s.hold_for_model(cx));
+            return;
+        }
         self.state.update(cx, |s, cx| s.send(text, cx));
         self.clear(window, cx);
     }
@@ -1533,6 +1539,10 @@ impl Render for Composer {
                 let review = strip("review", review);
                 let queued_dock = strip("queued", queued_dock);
                 let ask = strip("ask", ask);
+                let model_needed = strip(
+                    "model-needed",
+                    super::model_needed::render(&t, &state, cx),
+                );
                 let pending = strip("pending", pending);
                 let has_top_strip = goal.is_some() || review.is_some() || queued_dock.is_some();
                 let composer_box = div()
@@ -1572,6 +1582,7 @@ impl Render for Composer {
                                 this.state
                                     .update(cx, |s, cx| s.add_attachment_paths(paths, cx));
                             }))
+                            .children(model_needed)
                             .children(ask)
                             .children(pending)
                             // One card, as Claude's box: what you write, the
