@@ -13,6 +13,7 @@ use crate::design::library::{Entry, Index, Kind};
 use crate::design::prompt::Surface;
 use crate::state::{AppState, DesignTab};
 use crate::theme::Theme;
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// The most rows a list shows; the search finds the rest.
 const ROWS_MAX: usize = 80;
@@ -331,8 +332,8 @@ pub fn menu(
         .id("design-rows")
         .flex_1()
         .min_h_0()
-        .overflow_y_scroll()
-        .child(rows);
+        .child(rows)
+        .cued(Ground::flat(t.colors.surface), t);
     let body = div()
         .max_h(tall)
         .flex()

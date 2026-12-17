@@ -18,6 +18,7 @@ use super::*;
 use crate::modes::ModeId;
 use crate::state::AppState;
 use crate::theme::Theme;
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// The word being completed: its sign (`/` or `@`), where it starts in the
 /// text (a byte offset), and what follows the sign.
@@ -590,7 +591,6 @@ pub fn render(
         .flex()
         .flex_col()
         .max_h(t.size.popover_list)
-        .overflow_y_scroll()
         .p(t.space.xs);
     let mut last_group = "";
     for (i, item) in rows.iter().enumerate() {
@@ -764,7 +764,7 @@ pub fn render(
         .border_color(t.colors.border)
         .rounded(t.radius.card)
         .shadow(t.elevation_popover())
-        .child(list)
+        .child(list.cued(Ground::flat(t.colors.surface), t))
         .child(footer);
     match place.caret {
         // At the word being completed, as an editor's completion list.

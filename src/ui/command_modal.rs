@@ -12,6 +12,7 @@ use super::button::Button;
 use super::icon;
 use crate::state::{AppState, CommandModal};
 use crate::theme::{self, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 const COPY_KEY: &str = "command-modal";
 
@@ -228,9 +229,9 @@ pub fn render(
             div()
                 .id("command-modal-body")
                 .max_h(px(460.))
-                .overflow_y_scroll()
                 .p(t.space.xl)
-                .child(body_content),
+                .child(body_content)
+                .cued(Ground::flat(t.colors.surface), t),
         );
 
     super::motion::backdrop(

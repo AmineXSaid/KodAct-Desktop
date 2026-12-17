@@ -14,6 +14,7 @@ use super::icon;
 use crate::doc_versions::Hit;
 use crate::state::AppState;
 use crate::theme::{ActiveTheme, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// The most matches listed; the count still says how many there are.
 const SHOWN: usize = 50;
@@ -169,7 +170,6 @@ impl DocFind {
         let mut list = div()
             .id("doc-find-hits")
             .max_h(px(220.))
-            .overflow_y_scroll()
             .flex()
             .flex_col();
         for (i, hit) in hits.iter().enumerate() {
@@ -245,7 +245,7 @@ impl DocFind {
                             }),
                     ),
             )
-            .when(!hits.is_empty(), |d| d.child(list.pb(t.space.xs)))
+            .when(!hits.is_empty(), |d| d.child(list.pb(t.space.xs).cued(Ground::flat(t.extra.panel), &t)))
             .when(total > hits.len(), |d| {
                 d.child(
                     div()

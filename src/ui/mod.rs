@@ -113,6 +113,7 @@ pub mod compaction_editor;
 pub mod select;
 pub mod session_panel;
 pub mod settings;
+pub mod scroll_cue;
 pub mod sheet_view;
 pub mod shortcuts;
 pub mod side_chat;

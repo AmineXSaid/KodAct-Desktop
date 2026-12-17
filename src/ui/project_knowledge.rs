@@ -18,6 +18,7 @@ use super::editor_kit as kit;
 use super::*;
 use crate::state::{AppState, Screen};
 use crate::theme::{self, ActiveTheme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 pub struct ProjectKnowledge {
     state: Entity<AppState>,
@@ -250,7 +251,6 @@ impl ProjectKnowledge {
             .flex()
             .flex_col()
             .max_h(px(320.))
-            .overflow_y_scroll()
             .rounded(t.radius.field)
             .border_1()
             .border_color(t.colors.border)
@@ -496,7 +496,7 @@ impl ProjectKnowledge {
             .when(has_tree, |d| {
                 let key = self.gh_tree.as_ref().map(|t| t.commit.clone()).unwrap_or_default();
                 d.child(super::motion::rise_in(
-                    list,
+                    list.cued(Ground::card(t.colors.canvas, t.radius.field, &t), &t),
                     SharedString::from(format!("gh-tree-in-{key}")),
                     4.,
                     t,

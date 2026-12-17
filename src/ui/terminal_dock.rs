@@ -29,6 +29,7 @@ use crate::app_settings::CursorStyle;
 use crate::state::AppState;
 use crate::term_session::{self, Session, Shell, Size};
 use crate::theme::{ActiveTheme as _, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 struct Tab {
     id: usize,
@@ -408,7 +409,8 @@ impl TerminalDock {
         .on_mouse_down_out(cx.listener(|this, _, _, cx| {
             this.menu_at = None;
             cx.notify();
-        }));
+        }))
+        .cued(Ground::popover(&t), &t);
         gpui::deferred(
             gpui::anchored()
                 .position(at)
@@ -831,7 +833,8 @@ impl TerminalDock {
         .w(px(240.))
         .occlude()
         .text_size(t.text.body_sm)
-        .child(list);
+        .child(list)
+        .cued(Ground::popover(&t), &t);
         super::motion::drop_menu(menu, "terminal-shell-menu", leaving, &t)
     }
 

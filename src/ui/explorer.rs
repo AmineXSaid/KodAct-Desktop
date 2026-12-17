@@ -21,6 +21,7 @@ use gpui::{div, prelude::*, px, AnyElement, Entity, FontWeight, SharedString};
 use super::icon;
 use crate::state::{AppState, FileRef};
 use crate::theme::Theme;
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// A row's height, as VS Code's.
 const ROW_H: f32 = 22.;
@@ -272,7 +273,6 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
     let mut col = div()
         .id("explorer")
         .size_full()
-        .overflow_y_scroll()
         .flex()
         .flex_col()
         .pt(t.space.xs)
@@ -330,7 +330,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
         .map(|((item, at), leaving)| context_menu(&item, at, leaving, &state, t));
     div()
         .size_full()
-        .child(col)
+        .child(col.cued(Ground::flat(t.extra.panel), t))
         .children(menu)
         .into_any_element()
 }

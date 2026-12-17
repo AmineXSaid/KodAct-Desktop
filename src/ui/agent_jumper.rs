@@ -15,6 +15,7 @@ use super::agent_roster::{self, Counts, Filter};
 use super::AGENT_JUMPER;
 use crate::state::{AgentRun, AppState};
 use crate::theme::Theme;
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 const FILTER_RUNNING: &str = "agent-filter:running";
 const FILTER_FAILED: &str = "agent-filter:failed";
@@ -299,11 +300,11 @@ pub fn popover(
             div()
                 .id("agent-jumper-list")
                 .max_h(px(320.))
-                .overflow_y_scroll()
                 .flex()
                 .flex_col()
                 .gap(px(2.))
-                .children(rows),
+                .children(rows)
+                .cued(Ground::flat(t.colors.surface), t),
         );
     div()
         .absolute()

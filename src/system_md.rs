@@ -207,6 +207,16 @@ fn render() -> String {
         ),
         ("design_menu", z.design_menu, "the composer's design menu's width"),
         (
+            "scroll_fade",
+            z.scroll_fade,
+            "a scroll box's edge fading out where more sits past it",
+        ),
+        (
+            "scroll_thumb",
+            z.scroll_thumb,
+            "a scroll box's always-on thumb, shown only when it has more than it shows",
+        ),
+        (
             "design_menu_list",
             z.design_menu_list,
             "the design menu's list at its tallest: every kind of work",

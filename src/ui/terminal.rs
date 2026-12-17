@@ -22,6 +22,7 @@ use gpui::{
 use super::icon;
 use crate::state::{AppState, ToolCall, ToolStatus};
 use crate::theme::Theme;
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// Output longer than this shows only its last lines until expanded.
 const TAIL_LINES: usize = 10;
@@ -462,6 +463,7 @@ pub fn block(call: &ToolCall, at: &Where, t: &Theme) -> AnyElement {
                 .overflow_y_scroll(),
         )
         .child(out)
+        .cued(Ground::flat(t.extra.sunk), t)
         .into_any_element()
     } else {
         out.into_any_element()

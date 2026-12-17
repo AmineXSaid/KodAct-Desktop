@@ -17,6 +17,7 @@ use super::browser_view::BrowserView;
 use super::icon;
 use crate::state::AppState;
 use crate::theme::{self, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// Which of the bar's menus is open.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -693,7 +694,6 @@ pub fn render(
             div()
                 .id("design-library-list")
                 .max_h(px(360.))
-                .overflow_y_scroll()
                 .flex()
                 .flex_col()
                 .children(shown.into_iter().map(|card| {
@@ -725,7 +725,8 @@ pub fn render(
                                 .child(description),
                         )
                         .on_click(act(Box::new(move |s, cx| s.design_apply_system(&card, cx))))
-                })),
+                }))
+                .cued(Ground::flat(t.colors.surface), t),
         );
 
     // The zoom: a step in or out, a desktop's width, or a size.

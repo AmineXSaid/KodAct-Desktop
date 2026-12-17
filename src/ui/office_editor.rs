@@ -17,6 +17,7 @@ use crate::office::Kind;
 use crate::office_edit::Para;
 use crate::state::AppState;
 use crate::theme::ActiveTheme;
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// One thing on the page: a label, or a field with the words it started with.
 enum Item {
@@ -234,8 +235,6 @@ impl Render for OfficeEditor {
         let mut col = div()
             .id("office-edit")
             .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
             .flex()
             .flex_col()
             .items_center()
@@ -412,7 +411,7 @@ impl Render for OfficeEditor {
         div()
             .size_full()
             .relative()
-            .child(col)
+            .child(col.cued_with(Ground::flat(t.extra.panel), &t, &self.scroll))
             .children(bar)
             .into_any_element()
     }

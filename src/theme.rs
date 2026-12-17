@@ -1354,6 +1354,8 @@ pub struct Sizes {
     pub rail: Pixels,      // 52: the collapsed sidebar
     pub compact_window: Pixels, // 960: at or under it the sidebar folds to its rail and the Session panel steps aside
     pub edge_fade: Pixels, // 40: the transcript fading out where the composer meets it
+    pub scroll_fade: Pixels, // 28: a scroll box's edge fading out where more sits past it (`ui/scroll_cue.rs`)
+    pub scroll_thumb: Pixels, // 4: that box's always-on thumb, a thin pill
     pub home_heading: Pixels, // 36: the home screen's heading, Anthropic Sans Display 600
     pub mark_home: Pixels, // 44: the mark above the home screen's greeting
     pub home_name: Pixels, // 56: your name under the home screen's greeting, ended by the burgundy dot
@@ -1516,6 +1518,8 @@ impl Default for Sizes {
             rail: px(52.),
             compact_window: px(960.),
             edge_fade: px(40.),
+            scroll_fade: px(28.),
+            scroll_thumb: px(4.),
             home_heading: px(36.),
             mark_home: px(44.),
             home_name: px(56.),
