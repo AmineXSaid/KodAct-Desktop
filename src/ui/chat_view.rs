@@ -629,8 +629,15 @@ fn headline(c: &Chat, about: Option<&str>) -> Option<String> {
             s.to_string()
         }
     };
-    // The task in progress, from the reply's own list.
-    let task = c.messages.iter().rev().find_map(|m| match m {
+    // The task in progress, from the reply's own list: only what came after
+    // your latest message, so a task an earlier reply left marked in
+    // progress never names the work of a later one.
+    let task = c
+        .messages
+        .iter()
+        .rev()
+        .take_while(|m| !matches!(m, Message::User { .. }))
+        .find_map(|m| match m {
         Message::Assistant { blocks } => blocks.iter().rev().find_map(|b| match b {
             Block::Tool(t) if super::todo_card::is_todo(t) => Some(
                 super::todo_card::TodoList::from_call(t)

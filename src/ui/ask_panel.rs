@@ -29,8 +29,9 @@ pub fn waiting(s: &AppState) -> Option<(usize, usize, usize, usize, Vec<Question
 }
 
 /// The keys the tray names, as (key, what it does): the option numbers,
-/// then Esc. Your own answer is typed in the box below.
-pub fn hint(options: usize, multi: bool) -> Vec<(String, &'static str)> {
+/// with several allowed Enter (to the next question, or to submit on the
+/// `last` one open), then Esc. Your own answer is typed in the box below.
+pub fn hint(options: usize, multi: bool, last: bool) -> Vec<(String, &'static str)> {
     let mut out = vec![];
     match options {
         0 => {}
@@ -40,8 +41,39 @@ pub fn hint(options: usize, multi: bool) -> Vec<(String, &'static str)> {
             if multi { "to pick" } else { "to choose" },
         )),
     }
+    if multi {
+        out.push((
+            "Enter".to_string(),
+            if last { "to submit" } else { "for the next" },
+        ));
+    }
     out.push(("Esc".to_string(), "to skip"));
     out
+}
+
+/// The question still open after `step`, if any: where Next goes. None
+/// when `step` is the last one open, and Submit sends them all.
+pub fn next_open(qs: &[Question], step: usize) -> Option<usize> {
+    qs.iter().enumerate().position(|(i, x)| i != step && !x.answered())
+}
+
+/// Enter in the empty box, on a question where several answers are allowed
+/// and at least one is picked: what Next (or Submit) does. True when it
+/// went on.
+pub fn enter(state: &Entity<AppState>, cx: &mut gpui::App) -> bool {
+    let Some((chat, msg, b, step, qs)) = waiting(state.read(cx)) else {
+        return false;
+    };
+    let Some(q) = qs.get(step) else { return false };
+    if !q.multi || q.picked.is_empty() {
+        return false;
+    }
+    let next = next_open(&qs, step);
+    state.update(cx, |s, cx| match next {
+        Some(i) => s.question_tab(chat, msg, b, i, cx),
+        None => s.submit_answers(chat, msg, b, cx),
+    });
+    true
 }
 
 /// The panel at the top of the composer, while a question waits: the
@@ -191,7 +223,7 @@ pub fn render(t: &Theme, state: &Entity<AppState>, cx: &gpui::App) -> Option<Any
     // The tray: the keys as keycaps on the left; Back, Skip and (several
     // allowed) Next or Submit on the right.
     let (skip, submit, back) = (state.clone(), state.clone(), state.clone());
-    let next_open = qs.iter().enumerate().position(|(i, x)| i != step && !x.answered());
+    let next_open = next_open(&qs, step);
     let keys = div()
         .flex_1()
         .min_w_0()
@@ -202,7 +234,7 @@ pub fn render(t: &Theme, state: &Entity<AppState>, cx: &gpui::App) -> Option<Any
         .gap_y(t.space.xs)
         .text_size(t.text.caption)
         .text_color(t.colors.text_muted)
-        .children(hint(q.options.len(), q.multi).into_iter().map(|(k, what)| {
+        .children(hint(q.options.len(), q.multi, next_open.is_none()).into_iter().map(|(k, what)| {
             div().flex().items_center().gap(t.space.xs).child(super::kbd(t, k)).child(what)
         }))
         .when(!q.multi, |d| d.child("or type your own answer below"));
@@ -317,15 +349,16 @@ mod tests {
 
     #[test]
     fn the_hint_says_what_each_key_does() {
-        let words = |o, m| {
-            hint(o, m)
+        let words = |o, m, l| {
+            hint(o, m, l)
                 .into_iter()
                 .map(|(k, w)| format!("{k} {w}"))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(words(2, false), ["1–2 to choose", "Esc to skip"]);
-        assert_eq!(words(1, false), ["1 to choose", "Esc to skip"]);
-        assert_eq!(words(12, true), ["1–9 to pick", "Esc to skip"]);
+        assert_eq!(words(2, false, true), ["1–2 to choose", "Esc to skip"]);
+        assert_eq!(words(1, false, false), ["1 to choose", "Esc to skip"]);
+        assert_eq!(words(12, true, false), ["1–9 to pick", "Enter for the next", "Esc to skip"]);
+        assert_eq!(words(3, true, true), ["1–3 to pick", "Enter to submit", "Esc to skip"]);
     }
 
     #[test]
