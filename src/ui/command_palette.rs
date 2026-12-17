@@ -1400,7 +1400,7 @@ impl CommandPalette {
             .into_iter()
             .map(side_panel_group)
             .filter_map(|c| match fuzzy(q, &c.label) {
-                Some((score, pos)) => Some((score, c, pos)),
+                Some((score, pos)) => Some((score + leads_bonus(q, &c.label), c, pos)),
                 // "mode" still finds the modes: the group name counts too,
                 // below any match in the label itself.
                 None => group_match(q, c.group).map(|score| (score, c, vec![])),
@@ -1625,6 +1625,30 @@ impl CommandPalette {
     }
 }
 
+/// What a command gains when its name starts with what you typed, whole
+/// ("documents" → "Documents: every file KodAct made"): a page or an action
+/// named that way outranks a file that only holds the word
+/// (`documents.rs`), which `name_score` lifts among the files.
+const LEADS: i32 = 200;
+
+fn leads_bonus(query: &str, label: &str) -> i32 {
+    let q = query.trim().to_lowercase();
+    if q.chars().count() >= 3 && label.to_lowercase().starts_with(&q) {
+        LEADS
+    } else {
+        0
+    }
+}
+
+/// A file's score on its name, when the query is found in it (in few runs):
+/// a hit on the name beats one on the path; the name holding the query
+/// whole beats both.
+fn name_score(q: &str, name: &str) -> Option<(i32, Vec<usize>)> {
+    let (score, pos) = fuzzy(q, name).filter(|(_, pos)| runs(pos) <= 3)?;
+    let whole = name.to_lowercase().contains(&q.to_lowercase());
+    Some((score + 40 + if whole { 60 } else { 0 }, pos))
+}
+
 /// The project's files that match, best first: on the file's name when it
 /// can, else on its whole path.
 fn file_matches(s: &AppState, q: &str, t: &Theme) -> Vec<(i32, Command, Vec<usize>)> {
@@ -1637,13 +1661,8 @@ fn file_matches(s: &AppState, q: &str, t: &Theme) -> Vec<(i32, Command, Vec<usiz
         .filter_map(|f| {
             let name = f.rsplit_once('/').map_or(f.as_str(), |(_, n)| n);
             let lower = q.to_lowercase();
-            let (score, pos) = match fuzzy(q, name).filter(|(_, pos)| runs(pos) <= 3) {
-                // A hit on the name beats one on the path; the name holding
-                // the query whole beats both.
-                Some((score, pos)) => {
-                    let whole = name.to_lowercase().contains(&lower);
-                    (score + 40 + if whole { 60 } else { 0 }, pos)
-                }
+            let (score, pos) = match name_score(q, name) {
+                Some(hit) => hit,
                 // On the path, only the query whole: letters strewn over a
                 // long path match almost anything.
                 None if f.to_lowercase().contains(&lower) => (fuzzy(q, f)?.0, vec![]),
@@ -2193,7 +2212,7 @@ impl Render for CommandPalette {
 
 #[cfg(test)]
 mod tests {
-    use super::fuzzy;
+    use super::{fuzzy, leads_bonus, name_score};
 
     #[test]
     fn matched_letters_count_their_runs() {
@@ -2230,6 +2249,17 @@ mod tests {
         assert_eq!(Scope::of("Files"), Scope::Files);
         assert_eq!(Scope::of("Said in chats"), Scope::Said);
         assert_eq!(Scope::of("This chat"), Scope::Commands);
+    }
+
+    #[test]
+    fn a_page_named_by_the_query_ranks_above_a_file_that_holds_it() {
+        let page = "Documents: every file KodAct made";
+        let cmd = fuzzy("documents", page).unwrap().0 + leads_bonus("documents", page);
+        let file = name_score("documents", "documents.rs").unwrap().0;
+        assert!(cmd > file, "{cmd} vs {file}");
+        // Only a name that starts with the query gains, and not on a letter or two.
+        assert_eq!(leads_bonus("every", page), 0);
+        assert_eq!(leads_bonus("do", page), 0);
     }
 
     #[test]

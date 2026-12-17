@@ -3160,11 +3160,13 @@ impl AppState {
         // when a chat starts.
         let _ = std::fs::create_dir_all(&scratch);
         let mut projects = initial_projects(launch.as_deref(), &scratch);
-        // The demo works in a folder on a WSL distro (faked: nothing connects),
-        // as the Signal scene does.
+        // The demo's project. On Windows, a folder on a WSL distro (faked:
+        // nothing connects), as the Signal scene does; elsewhere there is no
+        // wsl.exe, so its terminal and map would only show an error: a
+        // folder on this computer instead, beside plain chats' place.
         let demo = demo_mode().then(|| {
             let id = projects.iter().map(|p| p.id).max().unwrap_or(0) + 1;
-            let path = std::path::PathBuf::from("wsl://Ubuntu-24.04/~/src/kodact-desktop");
+            let path = demo_project_dir(&scratch);
             Project {
                 branch: "fix/scroll-jank".into(),
                 ..Project::at(id, path, false)
@@ -3263,11 +3265,9 @@ impl AppState {
                 .map(|d| d.as_secs())
                 .unwrap_or(0),
             greeting_timer: None,
-            mode: if demo_mode() {
-                ModeId::AcceptEdits
-            } else {
-                ModeId::Manual
-            },
+            // New chats start in the setting's mode, the demo's too, so the
+            // chip and Settings agree.
+            mode: ModeId::Manual,
             kept_modes: Default::default(),
             default_mode: ModeId::Manual,
             bypass_allowed: crate::app_settings::load_window().bypass_allowed,
@@ -14727,6 +14727,11 @@ fix everything under 8, render it again to check, then tell me the scores before
                     if this.update(cx, |s, cx| s.apply(id, step, cx)).is_err() {
                         return;
                     }
+                    // The chat's mode answers what it allows, as KodAct CLI
+                    // would never have asked: an edit under Auto-edit.
+                    if asked {
+                        let _ = this.update(cx, |s, cx| s.demo_allow_by_mode(id, cx));
+                    }
                     // A denial ends the turn too: what you queued lands
                     // now, or it would wait above the box for good.
                     if denied {
@@ -18343,6 +18348,36 @@ impl AppState {
         self.waiting_on_permission(chat) || self.pending_question(chat).is_some()
     }
 
+    /// The demo's question just asked, answered by the chat's mode when the
+    /// mode allows it (`allowed_by_mode`'s rule for a real question): an
+    /// edit in Auto-edit or Auto, anything with permissions bypassed. The
+    /// card shows the mode decided it.
+    fn demo_allow_by_mode(&mut self, chat: usize, cx: &mut Context<Self>) {
+        let mode = self.chat_mode(chat);
+        let Some((msg, block, kind)) = self.chats.iter().find(|c| c.id == chat).and_then(|c| {
+            let msg = c.messages.len().checked_sub(1)?;
+            let Some(Message::Assistant { blocks }) = c.messages.last() else {
+                return None;
+            };
+            let block = blocks.len().checked_sub(1)?;
+            match &blocks[block] {
+                Block::Permission {
+                    verdict: Verdict::Pending,
+                    info,
+                    ..
+                } => Some((msg, block, info.kind)),
+                _ => None,
+            }
+        }) else {
+            return;
+        };
+        if demo_mode_allows(mode, kind) {
+            self.answer(chat, msg, block, Verdict::Allowed, cx);
+            self.set_decider(chat, msg, block, Decider::Mode(mode.label().into()));
+            cx.notify();
+        }
+    }
+
     fn waiting_on_permission(&self, chat: usize) -> bool {
         self.chats.iter().find(|c| c.id == chat).is_some_and(|c| {
             matches!(c.messages.last(), Some(Message::Assistant { blocks }) if blocks.iter().any(|b| matches!(b, Block::Permission { verdict: Verdict::Pending, .. })))
@@ -19837,6 +19872,17 @@ fn demo_ten_agents() -> Vec<Step> {
 
 /// The demo's planned task: a plan, its task list, a look in the browser
 /// and the files it made, which the side panel's tabs show.
+/// Whether a chat in `mode` lets the demo's call of `kind` run without its
+/// card, as `allowed_by_mode` does for KodAct CLI's questions.
+fn demo_mode_allows(mode: ModeId, kind: Option<ToolKind>) -> bool {
+    let edit = matches!(kind, Some(ToolKind::Edit | ToolKind::Write));
+    match mode.permission().cli_name() {
+        "bypassPermissions" => true,
+        "acceptEdits" | "auto" => edit,
+        _ => false,
+    }
+}
+
 /// The demo plan, reworked: a sentence reworded, a step changed, one added.
 fn reworked_plan() -> String {
     include_str!("../assets/docs/settings-migration-plan.md")
@@ -19895,6 +19941,18 @@ fn demo_plan() -> Vec<Step> {
             "mcp__kodact-browser__text",
             json!({"query": "the Teams plan's price per seat"}),
             "Teams: 14 per seat per month".into(),
+        ),
+        // The list moves on as the work does, so no step is left in
+        // progress when the reply ends.
+        Step::Use(
+            "TodoWrite",
+            json!({"todos": [
+                {"content": "Read the budget sheet", "status": "completed"},
+                {"content": "Check licence prices", "status": "completed"},
+                {"content": "Update and recalculate", "status": "completed"},
+                {"content": "Write the memo and the PDF", "status": "in_progress"}
+            ]}),
+            String::new(),
         ),
     ];
     s.extend(words("I checked the vendor's prices, updated the budget and wrote it up. The files are in the side panel.", Step::Say));
@@ -19958,6 +20016,16 @@ fn demo_plan() -> Vec<Step> {
             "docs/forge-chat-path.html",
             include_str!("../assets/docs/forge-chat-path.html"),
             None,
+        ),
+        Step::Use(
+            "TodoWrite",
+            json!({"todos": [
+                {"content": "Read the budget sheet", "status": "completed"},
+                {"content": "Check licence prices", "status": "completed"},
+                {"content": "Update and recalculate", "status": "completed"},
+                {"content": "Write the memo and the PDF", "status": "completed"}
+            ]}),
+            String::new(),
         ),
     ]);
     s
@@ -20334,6 +20402,46 @@ fn context_block(k: &str) -> String {
 /// Where a chat with no folder works: KodAct's own folder, so a question or
 /// a lesson never runs in (or reads) a folder of yours. Files it writes
 /// there still come back as cards in the reply.
+/// Where the demo's project lives (`AppState::new`): a WSL folder on
+/// Windows; elsewhere `demo/kodact-desktop` beside plain chats' place
+/// (`scratch`), made if it is missing.
+fn demo_project_dir(scratch: &std::path::Path) -> std::path::PathBuf {
+    if cfg!(windows) {
+        return std::path::PathBuf::from("wsl://Ubuntu-24.04/~/src/kodact-desktop");
+    }
+    let dir = scratch
+        .parent()
+        .unwrap_or(scratch)
+        .join("demo")
+        .join("kodact-desktop");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+#[cfg(test)]
+mod demo_tests {
+    #[cfg(not(windows))]
+    #[test]
+    fn off_windows_the_demo_works_in_a_folder_on_this_computer() {
+        let root = std::env::temp_dir().join(format!("kodact-demo-{}", std::process::id()));
+        let dir = super::demo_project_dir(&root.join("workspace"));
+        assert!(!dir.to_string_lossy().starts_with("wsl://"));
+        assert!(dir.is_dir());
+        assert_eq!(dir, root.join("demo").join("kodact-desktop"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_edit_needs_no_card_under_auto_edit_but_asks_in_manual() {
+        use crate::modes::ModeId;
+        use crate::state::ToolKind;
+        assert!(super::demo_mode_allows(ModeId::AcceptEdits, Some(ToolKind::Edit)));
+        assert!(!super::demo_mode_allows(ModeId::AcceptEdits, Some(ToolKind::Bash)));
+        assert!(!super::demo_mode_allows(ModeId::Manual, Some(ToolKind::Edit)));
+        assert!(super::demo_mode_allows(ModeId::Bypass, Some(ToolKind::Bash)));
+    }
+}
+
 pub fn scratch_dir() -> std::path::PathBuf {
     crate::profile::dir()
         .unwrap_or_else(std::env::temp_dir)

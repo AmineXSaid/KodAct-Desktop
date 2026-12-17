@@ -86,13 +86,31 @@ pub struct StepWork {
 const RECENT: usize = 3;
 
 /// Each task's work, by its text: every call made between the list marking
-/// the task in progress and the list moving on counts toward it. Read from
-/// the chat's blocks, so it is there again when the chat is reloaded.
+/// the task in progress and the list moving on counts toward it, within the
+/// reply that marked it; a later reply's work counts only once its own list
+/// marks a task. Read from the chat's blocks, so it is there again when the
+/// chat is reloaded.
 pub fn step_work(messages: &[Message]) -> std::collections::HashMap<String, StepWork> {
     use super::todo_card::{is_todo, TodoList, TodoState};
     let mut out: std::collections::HashMap<String, StepWork> = Default::default();
     let mut active: Vec<String> = vec![];
-    for call in tools(messages) {
+    let calls = messages.iter().flat_map(|m| match m {
+        Message::Assistant { blocks } => blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Tool(t) => Some(Some(t)),
+                _ => None,
+            })
+            .collect::<Vec<_>>(),
+        // Your next message starts new work.
+        Message::User { .. } => vec![None],
+        _ => vec![],
+    });
+    for call in calls {
+        let Some(call) = call else {
+            active.clear();
+            continue;
+        };
         if is_todo(call) {
             active = TodoList::from_call(call)
                 .items
@@ -987,6 +1005,25 @@ mod tests {
         assert_eq!(write.took, Some(std::time::Duration::from_secs(1)));
         assert!(write.agents.is_empty());
         assert_eq!(write.recent, vec!["Build the app"]);
+    }
+
+    #[test]
+    fn a_later_reply_is_not_filed_under_a_task_left_in_progress() {
+        let mut m = reply(&[(
+            "TodoWrite",
+            json!({"todos": [{"content": "Update", "status": "in_progress"}]}),
+        )]);
+        m.push(Message::User {
+            text: "and now the agents".into(),
+            sent: std::time::SystemTime::now(),
+            attachments: vec![],
+            turn: None,
+        });
+        m.extend(reply(&[(
+            "Bash",
+            json!({"command": "cargo test", "description": "Run the tests"}),
+        )]));
+        assert!(!step_work(&m).contains_key("Update"));
     }
 
     #[test]

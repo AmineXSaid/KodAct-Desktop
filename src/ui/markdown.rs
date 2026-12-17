@@ -927,6 +927,40 @@ fn file_like(code: &str) -> bool {
     }
 }
 
+/// The room inline code keeps from the words beside it, laid outside its
+/// chip: the chip's ground reaches past its glyphs
+/// (`size.code_chip_reach`), so a plain space alone left the chip touching
+/// the next word. A four-per-em space (a quarter em, about that reach),
+/// added only where a space already parts the code from its neighbour, so
+/// nothing is put before a full stop. Copying drops it
+/// (`select::selected_text`).
+pub const CODE_PAD: char = '\u{2005}';
+
+/// The non-empty spans as they are laid out: each with the bytes of
+/// padding before and after it (`CODE_PAD`, on inline code only) and its
+/// own text (`shown`).
+fn laid(spans: &[Span]) -> Vec<(&Span, usize, std::borrow::Cow<'_, str>, usize)> {
+    let spans: Vec<&Span> = spans.iter().filter(|s| !s.text.is_empty()).collect();
+    let pad = CODE_PAD.len_utf8();
+    (0..spans.len())
+        .map(|i| {
+            let s = spans[i];
+            let (mut lead, mut trail) = (0, 0);
+            if s.code {
+                let before = i.checked_sub(1).and_then(|j| spans[j].text.chars().last());
+                let after = spans.get(i + 1).and_then(|n| n.text.chars().next());
+                if before.is_some_and(char::is_whitespace) {
+                    lead = pad;
+                }
+                if after.is_some_and(char::is_whitespace) {
+                    trail = pad;
+                }
+            }
+            (s, lead, shown(s), trail)
+        })
+        .collect()
+}
+
 /// A span's text as it is laid out: exactly its text, a file name with
 /// room for its icon before it.
 fn shown(s: &Span) -> std::borrow::Cow<'_, str> {
@@ -941,12 +975,12 @@ fn shown(s: &Span) -> std::borrow::Cow<'_, str> {
 fn file_chips(spans: &[Span]) -> Vec<(std::ops::Range<usize>, String)> {
     let mut out = vec![];
     let mut at = 0;
-    for s in spans.iter().filter(|s| !s.text.is_empty()) {
-        let len = shown(s).len();
+    for (s, lead, body, trail) in laid(spans) {
+        let start = at + lead;
         if s.code && file_like(&s.text) {
-            out.push((at..at + len, s.text.clone()));
+            out.push((start..start + body.len(), s.text.clone()));
         }
-        at += len;
+        at = start + body.len() + trail;
     }
     out
 }
@@ -955,12 +989,12 @@ fn file_chips(spans: &[Span]) -> Vec<(std::ops::Range<usize>, String)> {
 fn code_ranges(spans: &[Span]) -> Vec<std::ops::Range<usize>> {
     let mut out = vec![];
     let mut at = 0;
-    for s in spans.iter().filter(|s| !s.text.is_empty()) {
-        let len = shown(s).len();
+    for (s, lead, body, trail) in laid(spans) {
+        let start = at + lead;
         if s.code {
-            out.push(at..at + len);
+            out.push(start..start + body.len());
         }
-        at += len;
+        at = start + body.len() + trail;
     }
     out
 }
@@ -1163,18 +1197,24 @@ enum Target {
 fn targets(spans: &[Span]) -> Vec<(std::ops::Range<usize>, Target)> {
     let mut out: Vec<(std::ops::Range<usize>, Target)> = vec![];
     let mut at = 0;
-    for s in spans.iter().filter(|s| !s.text.is_empty()) {
-        let len = shown(s).len();
+    for (s, lead, body, trail) in laid(spans) {
+        let len = body.len();
+        // A link's code keeps its padding inside the link.
+        let (from, to) = if s.link.is_some() {
+            (at, at + lead + len + trail)
+        } else {
+            (at + lead, at + lead + len)
+        };
         if let Some(url) = &s.link {
             // Neighbouring spans of one link (bold inside it) join up.
             match out.last_mut() {
-                Some((r, Target::Link(u))) if u == url && r.end == at => r.end = at + len,
-                _ => out.push((at..at + len, Target::Link(url.clone()))),
+                Some((r, Target::Link(u))) if u == url && r.end == from => r.end = to,
+                _ => out.push((from..to, Target::Link(url.clone()))),
             }
         } else if s.code && file_like(&s.text) {
-            out.push((at..at + len, Target::File(s.text.clone())));
+            out.push((from..to, Target::File(s.text.clone())));
         }
-        at += len;
+        at += lead + len + trail;
     }
     out
 }
@@ -1280,11 +1320,21 @@ fn run_list(
 ) -> (String, Vec<TextRun>) {
     let mut text = String::new();
     let mut runs = vec![];
-    for s in spans {
-        if s.text.is_empty() {
-            continue;
+    // Code's padding is laid in the reply's own face, so it is as wide
+    // there as anywhere, and carries no ink.
+    let pad_run = |len: usize| TextRun {
+        len,
+        font: font(family.clone()),
+        color,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    for (s, lead, shown, trail) in laid(spans) {
+        if lead > 0 {
+            text.push(CODE_PAD);
+            runs.push(pad_run(lead));
         }
-        let shown = shown(s);
         text.push_str(&shown);
         let mut f = font(if s.code {
             t.font_code_inline.clone()
@@ -1322,6 +1372,10 @@ fn run_list(
                 color: Some(color),
             }),
         });
+        if trail > 0 {
+            text.push(CODE_PAD);
+            runs.push(pad_run(trail));
+        }
     }
     let runs = fade_here(&text, runs);
     (text, runs)
@@ -2385,10 +2439,22 @@ mod tests {
                 ..Default::default()
             },
         ];
-        let laid: String = spans.iter().map(|s| shown(s).into_owned()).collect();
-        // A file keeps room for its icon before it, none after.
-        assert_eq!(laid, "see \u{2003}a.rs.", "no padding before the full stop");
-        assert_eq!(code_ranges(&spans), vec![4..11]);
+        let text = |spans: &[Span]| -> String {
+            laid(spans)
+                .into_iter()
+                .map(|(_, lead, body, trail)| {
+                    format!(
+                        "{}{body}{}",
+                        CODE_PAD.to_string().repeat(lead / CODE_PAD.len_utf8()),
+                        CODE_PAD.to_string().repeat(trail / CODE_PAD.len_utf8())
+                    )
+                })
+                .collect()
+        };
+        // A file keeps room for its icon before it, and a little room from
+        // the word before; none before the full stop.
+        assert_eq!(text(&spans), "see \u{2005}\u{2003}a.rs.", "no padding before the full stop");
+        assert_eq!(code_ranges(&spans), vec![7..14]);
         let word = Span {
             text: "cargo test".into(),
             code: true,
@@ -2430,9 +2496,11 @@ mod tests {
         ];
         assert_eq!(
             targets(&spans),
+            // Each 3 bytes of code padding (`CODE_PAD`) on either side of
+            // the file chip, where a space parts it from its neighbours.
             vec![
-                (4..16, Target::File("verify.rs".into())),
-                (21..30, Target::Link("https://example.com".into())),
+                (7..19, Target::File("verify.rs".into())),
+                (27..36, Target::Link("https://example.com".into())),
             ]
         );
     }

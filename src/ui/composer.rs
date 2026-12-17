@@ -1477,6 +1477,16 @@ impl Render for Composer {
                         cx.stop_propagation();
                         return;
                     }
+                    // Nothing written and a question with several answers
+                    // allowed has some picked: Enter is its Next (or Submit).
+                    if !e.secondary
+                        && !e.shift
+                        && this.text(cx).trim().is_empty()
+                        && super::ask_panel::enter(&this.state, cx)
+                    {
+                        cx.stop_propagation();
+                        return;
+                    }
                     // Nothing written and a tool waits: Enter allows it,
                     // Shift Enter always allows it (the card's keys).
                     if !e.secondary

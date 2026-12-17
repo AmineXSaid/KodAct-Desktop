@@ -195,8 +195,13 @@ pub fn selected_text() -> Option<String> {
             };
             if let Some(r) = part(&s, &s.order, o, text.len()) {
                 let r = floor(text, r.start)..floor(text, r.end);
-                // A file chip's icon spacing is not part of the copied text.
-                parts.push(text[r].replace(super::markdown::ICON_GAP, ""));
+                // A file chip's icon spacing and code's padding are not
+                // part of the copied text.
+                parts.push(
+                    text[r]
+                        .replace(super::markdown::ICON_GAP, "")
+                        .replace(super::markdown::CODE_PAD, ""),
+                );
             }
         }
         (!parts.is_empty()).then(|| parts.join("\n"))
