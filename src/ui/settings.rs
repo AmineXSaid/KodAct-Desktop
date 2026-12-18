@@ -27,7 +27,10 @@ enum Status {
     Idle,
     Working(SharedString),
     Ok(SharedString),
+    /// The form's own sentence ("Pick or type a model.").
     Failed(SharedString),
+    /// What the endpoint answered, in words (`error_words::endpoint_problem`).
+    Problem(crate::error_words::Problem),
 }
 
 pub struct Settings {
@@ -197,7 +200,7 @@ impl Settings {
             // A key typed after "it lists models only with a key": that
             // message is out of date (Load models again uses the key).
             cx.subscribe_in(&ep_key, window, |this, _, ev: &InputEvent, _, cx| {
-                if matches!(ev, InputEvent::Change) && matches!(this.status, Status::Failed(_)) {
+                if matches!(ev, InputEvent::Change) && matches!(this.status, Status::Failed(_) | Status::Problem(_)) {
                     this.status = Status::Idle;
                     cx.notify();
                 }
@@ -483,10 +486,11 @@ impl Settings {
                         s.infos = m;
                     }
                     Err(e) => {
-                        s.status = Status::Failed(
-                            format!("Couldn't list models: {e}. You can still type the model id.")
-                                .into(),
-                        )
+                        s.status = Status::Problem(crate::error_words::endpoint_problem(
+                            "Couldn't list the models",
+                            &e,
+                            "You can still type the model id.",
+                        ))
                     }
                 }
                 cx.notify();
@@ -592,20 +596,23 @@ impl Settings {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
+                    // Each failure: what was being done, and what came back.
                     if let Some(k) = &key {
-                        crate::secrets::set(&secret, k)?;
+                        crate::secrets::set(&secret, k)
+                            .map_err(|e| ("Couldn't keep the key", e.to_string()))?;
                     }
                     if !skip_check {
-                        let h = crate::health::probe(&profile, std::time::Duration::from_secs(30))?;
+                        let h = crate::health::probe(&profile, std::time::Duration::from_secs(30))
+                            .map_err(|e| ("The check didn't go through", e))?;
                         if !h.servable {
-                            return Err(format!(
-                                "The model didn't answer: {}",
-                                h.detail.unwrap_or_default()
+                            return Err((
+                                "The model didn't answer the check",
+                                h.detail.unwrap_or_default(),
                             ));
                         }
                     }
                     crate::endpoints::save_profile(&profile, replaces.as_deref())
-                        .map_err(|e| format!("endpoints.json could not be written: {e}"))?;
+                        .map_err(|e| ("Couldn't write endpoints.json", e.to_string()))?;
                     // A rename leaves the old name's key behind: drop it.
                     if let Some(old) = replaces.filter(|o| *o != profile.name) {
                         crate::secrets::delete(&crate::secrets::key_for(&old));
@@ -623,8 +630,10 @@ impl Settings {
                             st.show_toast(format!("{name} is saved and in use."), cx);
                         });
                     }
-                    Err(e) => {
-                        s.status = Status::Failed(e.into());
+                    Err((doing, raw)) => {
+                        s.status = Status::Problem(crate::error_words::endpoint_problem(
+                            doing, &raw, "",
+                        ));
                         s.save_anyway = !skip_check;
                     }
                 }
@@ -1221,8 +1230,9 @@ impl Settings {
                     }
                     crate::health::Check::Failed { detail }
                     | crate::health::Check::Unreachable { detail } => (
-                        t.extra.danger_tint,
-                        t.extra.danger,
+                        // Amber, as anything that wants a look: not an alarm.
+                        t.extra.warning_tint,
+                        t.extra.warning,
                         "Didn't answer".into(),
                         Some(detail.clone()),
                     ),
@@ -1329,7 +1339,7 @@ impl Settings {
                                     .pt(px(2.))
                                     .line_clamp(2)
                                     .text_size(t.text.caption)
-                                    .text_color(t.extra.danger)
+                                    .text_color(t.colors.text_muted)
                                     .line_height(relative(1.4))
                                     .child(w)
                             })),
@@ -1508,8 +1518,26 @@ impl Settings {
             Status::Idle => None,
             Status::Working(s) => Some((t.colors.text_muted, "icons/loader-circle.svg", s.clone())),
             Status::Ok(s) => Some((t.extra.success, "icons/circle-check.svg", s.clone())),
-            Status::Failed(s) => Some((t.extra.danger, "icons/circle-x.svg", s.clone())),
+            Status::Failed(_) | Status::Problem(_) => None,
         };
+        // A failure: the calm card, its words from the endpoint's answer.
+        let problem = match &self.status {
+            Status::Failed(s) => Some(crate::error_words::endpoint_problem("", s, "")),
+            Status::Problem(p) => Some(p.clone()),
+            _ => None,
+        }
+        .map(|p| {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (&p.headline, &p.todo, &p.detail).hash(&mut h);
+            super::problem_card::render(
+                &format!("form-status-{:x}", h.finish()),
+                &p,
+                vec![],
+                true,
+                t,
+            )
+        });
         let title = if self.editing.is_some() {
             "Edit endpoint"
         } else {
@@ -1562,6 +1590,7 @@ impl Settings {
             )
             .child(model_section)
             .children(status.map(|(c, i, s)| Self::status_line(t, c, i, s)))
+            .children(problem)
             .into_any_element()
     }
 
@@ -2003,7 +2032,7 @@ impl Settings {
                                     div()
                                         .line_clamp(2)
                                         .text_size(t.text.caption)
-                                        .text_color(t.extra.danger)
+                                        .text_color(t.colors.text_muted)
                                         .child(why),
                                 )
                             }),
