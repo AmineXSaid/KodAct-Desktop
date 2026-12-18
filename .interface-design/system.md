@@ -8,7 +8,7 @@
 
 **Personality:** calmly smooth: a warm editorial workspace, confident and unhurried, closer to a printed quarterly than a dashboard (after the Anchor style reference).
 
-**Foundation:** KodAct burgundy on neutral paper and pure black. By day: the canvas #fcfcfc, sidebar and title bar #fafafa, cards #ffffff; type #18181b, muted #686870. At night, flat pure black across chrome and reading grounds: chat, sidebar, title bar and side panel #000000; cards, menus, callouts and the composer #111111; user bubbles, table headers and selected rows #1d1d1d; hairlines white at 8%, strong borders #2a2a2a, hover wash white at 3.5%; type and links #f5f5f5, muted and subtle text #a1a1a1. One colour, burgundy (#7a1f3d by day, #e0889f at night), reserved solely for the brand mark and the single primary action. Everything else is ink, with plum (#7a3d78 by day, #cf9bd0 at night) marking needs-you state across header and permissions. Errors are brick red (#b82a1a / #ff8a7a).
+**Foundation:** KodAct burgundy on neutral paper and pure black. By day: the canvas #fcfcfc, sidebar and title bar #fafafa, cards #ffffff; type #18181b, muted #686870. At night, flat pure black across chrome and reading grounds: chat, sidebar, title bar and side panel #000000; cards, menus, callouts and the composer #111111; user bubbles, table headers and selected rows #1d1d1d; hairlines white at 8%, strong borders #2a2a2a, hover wash white at 3.5%; type and links #f5f5f5, muted and subtle text #a1a1a1. One colour, burgundy (#7a1f3d by day, garnet #c44673 at night, filled #861f43), reserved solely for the brand mark and the single primary action. Everything else is ink, with plum (#7a3d78 by day, #cf9bd0 at night) marking needs-you state across header and permissions. Errors are brick red (#b82a1a / #ff8a7a).
 
 **Depth:** nearly flat. Hairlines inside cards; the session and the user's message lift on paper grain (three 1px shadows at 6/4/1% ink); popovers and the permission card a touch more.
 
@@ -62,6 +62,8 @@ Lucide, 2px stroke as drawn. Sizes: 12 / 14 / 16 / 20 only.
 - `chat_min`: 400px, the chat's narrowest: the side panel, then the dock, give way to it
 - `remote_menu`: 288px, the remote quick pick's width
 - `design_menu`: 340px, the composer's design menu's width
+- `scroll_fade`: 28px, a scroll box's edge fading out where more sits past it
+- `scroll_thumb`: 4px, a scroll box's always-on thumb, shown only when it has more than it shows
 - `design_menu_list`: 400px, the design menu's list at its tallest: every kind of work
 - `edge_bar`: 3px, the jewel edge a window draws as it opens
 - `hit_sm`: 28px, an icon button in a dense row
@@ -95,7 +97,7 @@ One look, Calmly smooth, in light and dark (`window.json` keeps the mode). Every
 
 | | Light | Dark |
 |---|---|---|
-| Canvas / session / accent | `#fafafa` / `#fcfcfc` / `#7a1f3d` | `#000000` / `#000000` / `#e0889f` |
+| Canvas / session / accent | `#fafafa` / `#fcfcfc` / `#7a1f3d` | `#000000` / `#000000` / `#c44673` |
 
 Faces (UI / display / code / replies): Inter / Inter / JetBrains Mono / Inter. Corners button · card · field · composer · pressed: 8 · 12 · 12 · 12 · 8. Row · title bar · chat: 30 · 40 · 15.
 
@@ -134,14 +136,14 @@ Contrast is the WCAG ratio of text on `stage`, of a colour on `surface`, or of w
 | `border` | `#000000 @ 7.5%` | 1.2:1 | `#ffffff @ 8.0%` | 1.1:1 | hairlines |
 | `border_strong` | `#d4d4d8` | 1.5:1 | `#2a2a2a` | 1.3:1 | outlined buttons, a switch at rest |
 | `primary` | `#1a1816` | 17.7:1 | `#f5f5f5` | 17.3:1 | links, selected text, the focus edge |
-| `accent` | `#7a1f3d` | 10.0:1 | `#e0889f` | 7.4:1 | the mark, accent dots and lines (lifted at night) |
-| `accent_fill` | `#7a1f3d` | 10.0:1 | `#a8324f` | 6.0:1 | send, Save, the new-chat mark: the burgundy as a fill (deeper at night, white label) |
-| `fill` | `#7a1f3d` | 10.0:1 | `#a8324f` | 6.0:1 | filled buttons: ink on paper, paper on charcoal |
+| `accent` | `#7a1f3d` | 10.0:1 | `#c44673` | 4.0:1 | the mark, accent dots and lines (lifted at night) |
+| `accent_fill` | `#7a1f3d` | 10.0:1 | `#861f43` | 8.4:1 | send, Save, the new-chat mark: the burgundy as a fill (deeper at night, white label) |
+| `fill` | `#7a1f3d` | 10.0:1 | `#861f43` | 8.4:1 | filled buttons: ink on paper, paper on charcoal |
 | `toggle_on` | `#1a1816` | 17.7:1 | `#f5f5f5` | 17.3:1 | a switch that is on |
-| `mark_top` | `#7a1f3d` | 9.8:1 | `#e0889f` | 8.2:1 | KodAct's mark, both strokes (`ui/kodact_mark.rs`) |
+| `mark_top` | `#7a1f3d` | 9.8:1 | `#c44673` | 4.5:1 | KodAct's mark, both strokes (`ui/kodact_mark.rs`) |
 | `page_ink` | `#7a1f3d` | 10.0:1 | `#7a1f3d` | 10.0:1 | marks drawn on a design page, on their halo (`ui/design_marks.rs`) |
 | `mark_heat_white` | `#fff6f8` | 1.0:1 | `#fff6f8` | 19.8:1 | the mark at its brightest as it arrives (onboarding); never at rest |
-| `mark_heat` | `#e0889f` | 2.5:1 | `#e0889f` | 8.2:1 | the mark's bright signal as it settles, and a push's flare |
+| `mark_heat` | `#c44673` | 4.6:1 | `#c44673` | 4.5:1 | the mark's bright signal as it settles, and a push's flare |
 | `mark_heat_ember` | `#7a1f3d` | 9.8:1 | `#7a1f3d` | 2.1:1 | the mark's deep burgundy as it settles |
 | `mark_heat_iron` | `#2a0d17` | 17.5:1 | `#2a0d17` | 1.2:1 | the mark near dark, last before its own colour |
 | `fill_danger` | `#b82a1a` | 6.2:1 | `#ff8a7a` | 8.6:1 | destructive confirms |
@@ -236,6 +238,7 @@ One family; every control takes keyboard focus (a `primary` edge shows for the k
 | One meaning per hue | Every coloured token belongs to one family and each family means one thing (palette_check::HUES checks every token's OKLab hue against its band): crimson is KodAct and the one primary action; red a fault or a destructive choice; amber work under way and what stops it; gold memory; green a change that landed; plum a chat that waits on you, and nothing else; sea (teal to sky) and indigo which project a row belongs to, the sidebar's project folders; blue the model's own work (reasoning, tools, Plan mode); violet what you add or let run on its own (skills, Auto mode). Everything else is ink: inline code, links, selection, focus. | 2026-12-11 |
 | Signal: work is heat | Work in progress takes one colour of its own, the ember (`extra.ember`, `live`), held at least 25 degrees of hue from the burgundy and readable as text on every surface. The working mark (`activity3d.rs`), KodAct's own `./<` in depth: the dot, the slash and the angle cut as three solid pieces. Working, in ember, the dot orbits the slash (heating as it passes in front, hidden behind it), the slash turns on its long axis, and the angle pushes ahead as each orbit ends; it replaces every spinner wherever something runs: the working line, a chat in the sidebar, a task, a todo, an agent, a slash command. Waiting on you, it sways slowly in the mark's colours; cooled, it rests in muted ink; under reduced motion, the rest pose. Done work cools to ink. The `./<` mark stays the brand at rest. | 2026-11-30 |
 | Burgundy, and ink for the rest | The accent is `#7a1f3d` (`#e0889f` at night) and keeps only the main action, the mark and a waiting dot. Links (underlined), focus, selection and switches become ink, so burgundy is the only colour on screen; errors move to a brick red held at least 25 degrees of hue away from it. Every right-side panel shares one header (44px), one background (`panel`) and one chrome (`ui/panel_chrome.rs`). | 2026-11-23 |
+| Garnet on one black | The owner found the night accent pink on the black: it becomes garnet, the burgundy as marks (`#c44673`, held at 3:1 on a hovered row and 25 degrees of hue from the error red) and as fills (`#861f43` for Send, Save and filled buttons, `#94234a` under the pointer). The setup window takes the app's own black (#000000, cards #111111) and garnet, so the first screen you see matches every screen after it. | 2026-12-16 |
 | One panel choreography | Opening, the side panel's width slides in (slow, 280ms) and its content rises 8px and fades in 40ms behind it; closing, the content fades first (fast, 120ms) and then the width closes (base, 200ms). A file opened from the Files tab is pushed in 24px from the right over the list, which dims back; going back reverses it. A tab switch cross-fades with a 6px shift toward the tab, under an ink underline that slides between tabs. Moving the panel below the chat slides it up into its share. Full screen has no shimmer bar. Reduced motion keeps every end state with no movement. | 2026-11-23 |
 | A neutral wash for the open row | The accent stays for the action; the open chat and the open screen lift by a grey wash. | 2026-10-23 |
 | Composer at 620px | A comfortable measure for a prompt, the same in a chat and on the welcome page. | 2026-10-11 |

@@ -1055,6 +1055,8 @@ impl Render for Composer {
         let pending = super::attachments::pending(&t, &state, cx);
         // A question the chat waits on opens the box on it (`ask_panel.rs`).
         let ask = super::ask_panel::render(&t, &state, cx);
+        // A tool's permission floats just above the box (`perm_panel.rs`).
+        let perm = super::perm_panel::render(&t, &state, cx);
         let has_goal = {
             let s = self.state.read(cx);
             s.current.is_some_and(|c| {
@@ -1483,6 +1485,16 @@ impl Render for Composer {
                         cx.stop_propagation();
                         return;
                     }
+                    // Nothing written and a question with several answers
+                    // allowed has some picked: Enter is its Next (or Submit).
+                    if !e.secondary
+                        && !e.shift
+                        && this.text(cx).trim().is_empty()
+                        && super::ask_panel::enter(&this.state, cx)
+                    {
+                        cx.stop_propagation();
+                        return;
+                    }
                     // Nothing written and a tool waits: Enter allows it,
                     // Shift Enter always allows it (the card's keys).
                     if !e.secondary
@@ -1543,6 +1555,7 @@ impl Render for Composer {
                     "model-needed",
                     super::model_needed::render(&t, &state, cx),
                 );
+                let perm = strip("perm", perm);
                 let pending = strip("pending", pending);
                 let has_top_strip = goal.is_some() || review.is_some() || queued_dock.is_some();
                 let composer_box = div()
@@ -1566,6 +1579,7 @@ impl Render for Composer {
                 div()
                     .flex()
                     .flex_col()
+                    .children(perm)
                     .children(goal)
                     .children(review)
                     .children(queued_dock)

@@ -10,6 +10,7 @@ use gpui::{
 use super::{icon, message};
 use crate::state::{AppState, Block, Message, ToolKind, ToolStatus};
 use crate::theme::{self, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// One task: where its row is, and how it reads.
 pub struct Task {
@@ -243,7 +244,6 @@ pub fn render(
             .flex()
             .flex_col()
             .max_h(t.size.popover_list)
-            .overflow_y_scroll()
             // More tasks than fit: the list keeps the wheel from the chat under it.
             .when(list.len() > 8, super::hold_wheel);
         for (i, task) in list.iter().enumerate() {
@@ -311,7 +311,8 @@ pub fn render(
                     .text_color(t.colors.text_subtle)
                     .child("This turn's tasks · click one to see it"),
             )
-            .child(rows),
+            .child(rows.cued(Ground::flat(t.colors.surface), t))
+            .cued(Ground::popover(t), t),
             "tasks-popover",
             false,
             leaving,

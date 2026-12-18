@@ -12,6 +12,7 @@ use gpui::{div, prelude::*, px, AnimationExt, AnyElement, Entity, FontWeight, Sh
 use super::button::Button;
 use crate::state::{AppState, AskAnswer, AskKind, InboxAsk};
 use crate::theme::{self, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// The title bar's badge and the inbox under it; None while nothing waits
 /// and the inbox is shut.
@@ -110,11 +111,11 @@ pub fn render(
                 .flex()
                 .flex_col()
                 .max_h(px(480.))
-                .overflow_y_scroll()
                 .children(rows.into_iter().enumerate().map(|(i, (ask, gone))| {
                     let on = gone.is_none() && focused == Some((ask.chat, ask.msg, ask.block));
                     row(ask, i, i + 1 == count, gone, on, state, t)
                 }))
+                .cued(Ground::flat(t.colors.surface), t)
                 .into_any_element()
         };
         let close = state.clone();

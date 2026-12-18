@@ -1218,6 +1218,13 @@ pub fn answer_line(
 /// The tool that puts questions to you.
 pub const QUESTION_TOOL: &str = "AskUserQuestion";
 
+/// Tools that only read the web: a search, or one page fetched. They
+/// change nothing on your machine, so they run without a card unless
+/// `kodact.askBeforeWebAccess` is on (`app_settings`).
+pub fn reads_web(tool: &str) -> bool {
+    matches!(tool, "WebSearch" | "WebFetch")
+}
+
 /// Tools KodAct CLI always asks about, whatever the rules: a rule for them
 /// would never be used, so their cards offer no "Always allow".
 pub fn always_asks(tool: &str) -> bool {

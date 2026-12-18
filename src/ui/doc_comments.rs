@@ -20,6 +20,7 @@ use super::icon;
 use crate::doc_versions::Anchor;
 use crate::state::AppState;
 use crate::theme::{self, ActiveTheme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 pub struct DocComments {
     state: Entity<AppState>,
@@ -459,7 +460,6 @@ impl Render for DocComments {
             .bg(t.extra.inset)
             .max_h(px(360.))
             .id("doc-comments")
-            .overflow_y_scroll()
             .children(composer)
             .when(!comments.is_empty(), |d| {
                 d.child(
@@ -471,6 +471,7 @@ impl Render for DocComments {
                 )
             })
             .children(list)
+            .cued(Ground::flat(t.extra.inset), &t)
             .into_any_element()
     }
 }

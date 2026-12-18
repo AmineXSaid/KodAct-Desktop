@@ -18,6 +18,7 @@ use super::icon;
 use crate::design::library::{Entry, Kind};
 use crate::state::{AppState, GalleryTab, Thumb};
 use crate::theme::{self, ActiveTheme, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// Cards shown at first; Show more adds as many again.
 const PAGE: usize = 48;
@@ -774,7 +775,6 @@ impl Render for DesignHome {
         div()
             .id("design-home")
             .size_full()
-            .overflow_y_scroll()
             .child(
                 div()
                     .px(t.space.xl)
@@ -818,6 +818,7 @@ impl Render for DesignHome {
                     )
                     .child(div().flex().justify_center().children(more)),
             )
+            .cued(Ground::flat(t.extra.stage), &t)
             .into_any_element()
     }
 }

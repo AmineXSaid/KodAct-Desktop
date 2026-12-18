@@ -24,6 +24,7 @@ use super::icon;
 use crate::state::AppState;
 use crate::theme::{ActiveTheme, Theme};
 use crate::web_view::{Cmd, PageDialog};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// A GPUI mouse button as the page gets it.
 fn page_button(b: MouseButton) -> Option<crate::web_view::MouseButton> {
@@ -1083,6 +1084,8 @@ impl Render for BrowserView {
                         .items_center()
                         .justify_center()
                         .gap(t.space.sm)
+                        // A little above the middle, as every tab's empty state.
+                        .pb(super::art::lift(&t))
                         // On the panel's one ground, as every tab's empty state.
                         .bg(t.extra.panel)
                         .child(div().pb(t.space.xs).child(super::art::empty_picture(&t, super::art::Art::Browser)))
@@ -1121,6 +1124,7 @@ impl Render for BrowserView {
                         .justify_center()
                         .gap(t.space.sm)
                         .p(t.space.xxl)
+                        .pb(super::art::lift(&t))
                         .bg(t.extra.panel)
                         .child(div().pb(t.space.xs).child(super::art::empty_picture(&t, super::art::Art::Browser)))
                         .child(
@@ -1462,7 +1466,6 @@ impl Render for BrowserView {
                 .flex_none()
                 .w(px(200.))
                 .h_full()
-                .overflow_y_scroll()
                 .flex()
                 .flex_col()
                 .gap(t.space.sm)
@@ -1523,6 +1526,7 @@ impl Render for BrowserView {
                             state.update(cx, |s, cx| s.web_send(Cmd::SlideTo(n), cx))
                         })
                 }))
+                .cued(Ground::flat(t.colors.surface), &t)
         });
         let outline = if slide_rail.is_some() { None } else { outline };
         // The outline beside the page: a heading's click scrolls to it.
@@ -1534,7 +1538,6 @@ impl Render for BrowserView {
                 .flex_none()
                 .w(px(200.))
                 .h_full()
-                .overflow_y_scroll()
                 .flex()
                 .flex_col()
                 .gap(px(2.))
@@ -1594,6 +1597,7 @@ impl Render for BrowserView {
                             state.update(cx, |s, cx| s.web_send(Cmd::ScrollToHeading(i), cx))
                         })
                 }))
+                .cued(Ground::flat(t.colors.surface), &t)
         });
 
         div()

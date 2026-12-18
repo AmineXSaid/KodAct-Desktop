@@ -9,6 +9,7 @@ use gpui::{div, prelude::*, px, AnyElement, Entity, FontWeight, SharedString};
 
 use crate::state::{AppState, ChatStatus};
 use crate::theme::Theme;
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// A section's caption, by the status of its rows.
 fn section(status: ChatStatus) -> &'static str {
@@ -151,7 +152,6 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState) -> AnyElement {
     div()
         .id("board")
         .size_full()
-        .overflow_y_scroll()
         .flex()
         .justify_center()
         .child(
@@ -190,5 +190,6 @@ pub fn render(t: &Theme, state: &Entity<AppState>, s: &AppState) -> AnyElement {
                 )
                 .child(list),
         )
+        .cued(Ground::flat(t.extra.stage), t)
         .into_any_element()
 }

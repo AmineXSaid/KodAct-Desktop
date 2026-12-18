@@ -147,15 +147,15 @@ impl Look {
             mark_top,
         };
         // KodAct burgundy: neutral greys and one accent.
-        // Burgundy (`#7a1f3d` on paper; `#e0889f` on ink) is reserved strictly
+        // Burgundy (`#7a1f3d` on paper; garnet `#c44673` on ink) is reserved strictly
         // for the brand mark and the single primary action. Links, focus,
         // selection and active switches are ink (`#18181b` / `#f5f5f5`).
         if dark {
             t(
                 // T3 Code desktop dark: true black (#000000) canvas/sidebar/chrome/panel,
                 // #111111 cards/surfaces, with KodAct burgundy accent and #f5f5f5 ink.
-                0x000000, 0x000000, 0x111111, 0x000000, 0xe0889f, 0xf5f5f5, 0x3a1a24, 0xf5f5f5,
-                0xffffff, 0xe0889f,
+                0x000000, 0x000000, 0x111111, 0x000000, 0xc44673, 0xf5f5f5, 0x3a1a24, 0xf5f5f5,
+                0xffffff, 0xc44673,
             )
             .with_chrome(0x000000)
             .with_panel(0x000000)
@@ -332,10 +332,10 @@ impl Theme {
         self.extra.sunk = c(k.sunk);
         self.extra.accent = c(k.accent);
         self.extra.accent_fg = c(k.accent_fg);
-        // The needs-you wash: by night the spec's see-through rose,
-        // rgba(224,136,159,.10); by day a solid #f3dde3.
+        // The needs-you wash: by night a see-through garnet,
+        // rgba(196,70,115,.14); by day a solid #f3dde3.
         self.extra.accent_soft = if self.is_dark {
-            exact(224, 136, 159, 0.10)
+            exact(196, 70, 115, 0.14)
         } else {
             c(k.accent_soft)
         };
@@ -722,7 +722,7 @@ pub struct ExtraColors {
     pub fill_hover: Hsla,
     pub fill_danger: Hsla, // a destructive confirm ("Allow bypass")
     pub fill_fg: Hsla,     // text and icons on `fill` (ink in light, paper in dark)
-    // The accent: KodAct's burgundy (`#7a1f3d` on paper, `#e0889f` on
+    // The accent: KodAct's burgundy (`#7a1f3d` on paper, garnet `#c44673` on
     // ink), kept for the few places it earns: the send button, the mark.
     pub accent: Hsla,
     pub accent_soft: Hsla, // the send button with nothing to send; a soft wash
@@ -736,7 +736,7 @@ pub struct ExtraColors {
     pub page_ink: Hsla,
     pub page_halo: Hsla,
     // The mark as it arrives (onboarding, a push), a signal settling: near
-    // white, then bright rose, then a deep burgundy, then near dark, before
+    // white, then bright garnet, then a deep burgundy, then near dark, before
     // the mark takes its own colour. Never a resting
     // colour; the same in both modes.
     pub mark_heat_white: Hsla,
@@ -897,21 +897,22 @@ impl ExtraColors {
                 pane: rgb(0x000000).into(),
                 stage: rgb(0x000000).into(),
                 panel: rgb(0x000000).into(),
-                // The filled action is the burgundy, lifted for the night.
-                fill: rgb(0xa8324f).into(),
-                fill_hover: rgb(0xb94563).into(),
+                // The filled action is garnet: a deep burgundy that sits
+                // on the black, lifted a step under the pointer.
+                fill: rgb(0x861f43).into(),
+                fill_hover: rgb(0x94234a).into(),
                 // Brick, lifted for the night, under the dark label.
                 fill_danger: rgb(0xff8a7a).into(),
                 fill_fg: rgb(0xf5f5f5).into(),
-                accent: rgb(0xe0889f).into(),
-                accent_soft: exact(224, 136, 159, 0.10),
+                accent: rgb(0xc44673).into(),
+                accent_soft: exact(196, 70, 115, 0.14),
                 accent_fg: rgb(0xf5f5f5).into(),
-                accent_fill: rgb(0xa8324f).into(),
-                mark_top: rgb(0xe0889f).into(),
+                accent_fill: rgb(0x861f43).into(),
+                mark_top: rgb(0xc44673).into(),
                 page_ink: rgb(0x7a1f3d).into(),
                 page_halo: rgb(0xffffff).into(),
                 mark_heat_white: rgb(0xfff6f8).into(),
-                mark_heat: rgb(0xe0889f).into(),
+                mark_heat: rgb(0xc44673).into(),
                 mark_heat_ember: rgb(0x7a1f3d).into(),
                 mark_heat_iron: rgb(0x2a0d17).into(),
                 border_strong: rgb(0x2a2a2a).into(),
@@ -1033,7 +1034,7 @@ impl ExtraColors {
                 page_ink: rgb(0x7a1f3d).into(),
                 page_halo: rgb(0xffffff).into(),
                 mark_heat_white: rgb(0xfff6f8).into(),
-                mark_heat: rgb(0xe0889f).into(),
+                mark_heat: rgb(0xc44673).into(),
                 mark_heat_ember: rgb(0x7a1f3d).into(),
                 mark_heat_iron: rgb(0x2a0d17).into(),
                 border_strong: rgb(0xd4d4d8).into(),
@@ -1353,6 +1354,8 @@ pub struct Sizes {
     pub rail: Pixels,      // 52: the collapsed sidebar
     pub compact_window: Pixels, // 960: at or under it the sidebar folds to its rail and the Session panel steps aside
     pub edge_fade: Pixels, // 40: the transcript fading out where the composer meets it
+    pub scroll_fade: Pixels, // 28: a scroll box's edge fading out where more sits past it (`ui/scroll_cue.rs`)
+    pub scroll_thumb: Pixels, // 4: that box's always-on thumb, a thin pill
     pub home_heading: Pixels, // 36: the home screen's heading, Anthropic Sans Display 600
     pub mark_home: Pixels, // 44: the mark above the home screen's greeting
     pub home_name: Pixels, // 56: your name under the home screen's greeting, ended by the burgundy dot
@@ -1515,6 +1518,8 @@ impl Default for Sizes {
             rail: px(52.),
             compact_window: px(960.),
             edge_fade: px(40.),
+            scroll_fade: px(28.),
+            scroll_thumb: px(4.),
             home_heading: px(36.),
             mark_home: px(44.),
             home_name: px(56.),
@@ -2009,7 +2014,7 @@ mod signal_spec {
     #[test]
     fn surfaces_inks_and_signal_are_the_specs() {
         for (dark, want) in [
-            (true, [0x000000, 0x000000, 0x000000, 0x111111, 0x1d1d1d, 0x000000, 0xf5f5f5, 0xf5f5f5, 0xa1a1a1, 0xa1a1a1, 0xe0889f, 0xa8324f, 0xfff7ef, 0x9fd39a, 0xff8a7a]),
+            (true, [0x000000, 0x000000, 0x000000, 0x111111, 0x1d1d1d, 0x000000, 0xf5f5f5, 0xf5f5f5, 0xa1a1a1, 0xa1a1a1, 0xc44673, 0x861f43, 0xfff7ef, 0x9fd39a, 0xff8a7a]),
             (false, [0xfcfcfc, 0xfafafa, 0xfcfcfc, 0xffffff, 0xffffff, 0xf4f4f5, 0x18181b, 0x18181b, 0x696972, 0x6a6a73, 0x7a1f3d, 0x7a1f3d, 0xf08a1c, 0x2f6b2b, 0xb82a1a]),
         ] {
             let t = Theme::of(Look::Calm, dark);
@@ -2098,7 +2103,7 @@ mod signal_spec {
         assert_eq!(alpha(l.colors.border), 0.075);
         assert_eq!(solid(l.extra.ember), 0xa85a12);
         assert_eq!(solid(d.extra.ember), 0xe9a35c);
-        assert_eq!(rgba8(d.extra.accent_soft), (224, 136, 159, 100));
+        assert_eq!(rgba8(d.extra.accent_soft), (196, 70, 115, 140));
         assert_eq!(solid(l.extra.accent_soft), 0xf3dde3);
     }
 }

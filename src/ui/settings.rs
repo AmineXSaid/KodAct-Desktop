@@ -19,6 +19,7 @@ use super::*;
 use crate::endpoints::{Profile, Wire, PRESETS};
 use crate::state::{AppState, SettingsTab};
 use crate::theme::{self, ActiveTheme, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// Where a form's check stands.
 #[derive(Clone, PartialEq)]
@@ -2135,7 +2136,8 @@ impl Settings {
                             div().id("model-list").max_h(px(264.)),
                             &self.model_scroll,
                         )
-                        .child(rows),
+                        .child(rows)
+                        .cued_with(Ground::flat(t.colors.surface), t, &self.model_scroll),
                     ),
             )
             .into_any_element()
@@ -2436,8 +2438,7 @@ impl Render for Settings {
             .flex_col()
             .gap(px(2.))
             .px(px(12.))
-            .pb(px(12.))
-            .overflow_y_scroll();
+            .pb(px(12.));
         for (group, items) in SECTIONS {
             list = list.child(
                 div()
@@ -2493,7 +2494,8 @@ impl Render for Settings {
                 );
             }
         }
-        let side = side.child(list);
+        // A short window cuts the list: its foot fades and a thumb shows.
+        let side = side.child(list.cued(Ground::flat(t.extra.pane), &t));
         let body =
             match tab {
                 SettingsTab::General => self.general(&t, cx),
@@ -2601,7 +2603,6 @@ impl Render for Settings {
                             .id("settings-body")
                             .flex_1()
                             .min_h_0()
-                            .overflow_y_scroll()
                             .pl(px(40.))
                             .pr(px(56.))
                             .pt(px(32.))
@@ -2617,7 +2618,16 @@ impl Render for Settings {
                                 )),
                                 6.,
                                 &t,
-                            )),
+                            ))
+                            // More below the fold: the foot fades, a thumb shows.
+                            .cued(
+                                Ground {
+                                    color: if t.is_dark { t.extra.pane } else { t.colors.canvas },
+                                    radius: PANEL_RADIUS - t.size.hairline,
+                                    border: px(0.),
+                                },
+                                &t,
+                            ),
                     )
                     .children(actions.map(|a| {
                         div()

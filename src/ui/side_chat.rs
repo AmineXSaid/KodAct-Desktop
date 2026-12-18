@@ -13,6 +13,7 @@ use gpui::{
 use super::*;
 use crate::state::{AppState, SideItem, SIDE_EMPTY, SIDE_PENDING, SIDE_PLACEHOLDER, SIDE_TITLE};
 use crate::theme::ActiveTheme;
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// The card's width and its thread's height, at rest and grown; the least
 /// they shrink to in a small window.
@@ -283,7 +284,6 @@ impl Render for SideChat {
             .flex_col()
             .gap(px(14.))
             .max_h(px(to_h))
-            .overflow_y_scroll()
             .px(px(14.))
             .py(px(12.));
         if side.thread.is_empty() && side.pending.is_empty() {
@@ -475,7 +475,7 @@ impl Render for SideChat {
             }))
             .child(head)
             .children(body_f.map(|(_, folding)| {
-                let thread = thread.with_animation(
+                let thread = thread.cued(Ground::flat(t.colors.surface), &t).with_animation(
                     ("side-thread", turns),
                     super::motion::resize(&t),
                     move |d, k| d.max_h(px(from_h + (to_h - from_h) * k)),

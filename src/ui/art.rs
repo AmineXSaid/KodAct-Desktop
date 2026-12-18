@@ -20,7 +20,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use gpui::{img, prelude::*, px, Img, RenderImage};
+use gpui::{div, img, prelude::*, px, relative, AnyElement, Div, FontWeight, Img, RenderImage};
 
 use crate::theme::Theme;
 
@@ -94,6 +94,52 @@ pub fn empty_picture(t: &Theme, art: Art) -> Img {
 
 /// The picture cut down (or, past 3x, grown) to `size` device pixels, made
 /// once for each size and kept.
+/// How much higher than the middle an empty tab's picture and words sit:
+/// the extra room left under them. The eye settles a little above a
+/// panel's true middle, so dead centre reads as low.
+pub fn lift(t: &Theme) -> gpui::Pixels {
+    t.space.xxl * 3.
+}
+
+/// An empty tab: its picture, a title, a line or two and an optional
+/// button, centred across the panel and a little above its middle.
+pub fn empty_state(
+    t: &Theme,
+    art: Art,
+    title: impl Into<gpui::SharedString>,
+    body: impl Into<gpui::SharedString>,
+    action: Option<AnyElement>,
+) -> Div {
+    div()
+        .flex_1()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(t.space.sm)
+        .px(t.space.xxl)
+        .pt(t.space.xxl)
+        .pb(lift(t))
+        .text_center()
+        .child(div().pb(t.space.xs).child(empty_picture(t, art)))
+        .child(
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.colors.text_strong)
+                .child(title.into()),
+        )
+        .child(
+            div()
+                .max_w(px(320.))
+                .text_size(t.text.body_sm)
+                .line_height(relative(1.5))
+                .text_color(t.colors.text_muted)
+                .child(body.into()),
+        )
+        .children(action.map(|a| div().pt(t.space.sm).child(a)))
+}
+
 fn fitted(art: Art, dark: bool, size: (u32, u32)) -> Option<Arc<RenderImage>> {
     static MADE: OnceLock<Mutex<HashMap<(Art, bool, u32, u32), Arc<RenderImage>>>> = OnceLock::new();
     let made = MADE.get_or_init(Default::default);

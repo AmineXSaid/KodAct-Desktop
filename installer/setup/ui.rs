@@ -19,18 +19,19 @@ use crate::Mode;
 
 // ---------------------------------------------------------------- look
 
-/// The setup's colours: KodAct's burgundy and rose on near-black.
+/// The setup's colours: the app's own black (`theme.rs`: #000000 ground, #111111 cards)
+/// and its garnet, so the first window matches every screen after it.
 struct Ink;
 
 impl Ink {
     fn bg() -> Hsla {
-        rgb(0x0b0b0e).into()
+        rgb(0x000000).into()
     }
     fn panel() -> Hsla {
-        rgb(0x131218).into()
+        rgb(0x111111).into()
     }
     fn field() -> Hsla {
-        rgb(0x0f0e13).into()
+        rgb(0x111111).into()
     }
     fn line() -> Hsla {
         rgba(0xffffff14).into()
@@ -42,25 +43,25 @@ impl Ink {
         rgba(0xffffff0d).into()
     }
     fn text() -> Hsla {
-        rgb(0xf4f0f3).into()
+        rgb(0xf5f5f5).into()
     }
     fn muted() -> Hsla {
-        rgb(0xa79fab).into()
+        rgb(0xa1a1a1).into()
     }
     fn subtle() -> Hsla {
-        rgb(0x6f6874).into()
+        rgb(0x6b6b72).into()
     }
     fn burgundy() -> Hsla {
-        rgb(0x9c2a4c).into()
+        rgb(0x861f43).into()
     }
     fn burgundy_deep() -> Hsla {
-        rgb(0x6e1531).into()
+        rgb(0x741a3a).into()
     }
     fn rose() -> Hsla {
-        rgb(0xe0889f).into()
+        rgb(0xc44673).into()
     }
     fn rose_tint() -> Hsla {
-        rgba(0xe0889f1f).into()
+        rgba(0xc4467324).into()
     }
     fn warn() -> Hsla {
         rgb(0xe8b65a).into()
@@ -410,13 +411,13 @@ fn primary(id: &'static str, label: &'static str, arrow: bool) -> gpui::Stateful
         .cursor_pointer()
         .bg(linear_gradient(
             180.,
-            linear_color_stop(rgb(0xb23a5c), 0.),
+            linear_color_stop(rgb(0x94234a), 0.),
             linear_color_stop(Ink::burgundy_deep(), 1.),
         ))
         .border_1()
         .border_color(rgba(0xffffff26))
         .shadow(vec![BoxShadow {
-            color: rgba(0x9c2a4c66).into(),
+            color: rgba(0x861f4366).into(),
             offset: point(px(0.), px(10.)),
             blur_radius: px(28.),
             spread_radius: px(0.),
@@ -460,10 +461,10 @@ fn switch(on: bool) -> gpui::Div {
             d.justify_end().bg(linear_gradient(
                 90.,
                 linear_color_stop(Ink::burgundy_deep(), 0.),
-                linear_color_stop(rgb(0xb23a5c), 1.),
+                linear_color_stop(rgb(0x94234a), 1.),
             ))
         })
-        .when(!on, |d| d.bg(rgb(0x2a2730)))
+        .when(!on, |d| d.bg(rgb(0x2a2a2a)))
         .child(
             div()
                 .size(px(16.))
@@ -506,7 +507,7 @@ fn lead(text: impl Into<SharedString>) -> gpui::Div {
 // ---------------------------------------------------------------- the window
 
 impl Setup {
-    /// The left: the mark on a burgundy glow, the name, the line under it.
+    /// The left: the mark on a garnet glow over the app's black, the name, the line under it.
     fn brand(&self) -> impl IntoElement {
         let version = format!("Version {}", self.version);
         div()
@@ -515,11 +516,7 @@ impl Setup {
             .h_full()
             .flex_none()
             .overflow_hidden()
-            .bg(linear_gradient(
-                160.,
-                linear_color_stop(rgb(0x2a0a17), 0.),
-                linear_color_stop(Ink::bg(), 0.85),
-            ))
+            .bg(Ink::bg())
             .border_r_1()
             .border_color(Ink::line())
             // The glow: a wide soft shadow of an empty circle behind the mark.
@@ -531,7 +528,7 @@ impl Setup {
                     .size(px(120.))
                     .rounded_full()
                     .shadow(vec![BoxShadow {
-                        color: rgba(0xb23a5c8c).into(),
+                        color: rgba(0x861f438c).into(),
                         offset: point(px(0.), px(0.)),
                         blur_radius: px(120.),
                         spread_radius: px(30.),
@@ -1060,7 +1057,7 @@ impl Setup {
                             .h(px(6.))
                             .w_full()
                             .rounded_full()
-                            .bg(rgb(0x221f27))
+                            .bg(rgb(0x1d1d1d))
                             .child(
                                 div()
                                     .h_full()
@@ -1072,7 +1069,7 @@ impl Setup {
                                         linear_color_stop(Ink::rose(), 1.),
                                     ))
                                     .shadow(vec![BoxShadow {
-                                        color: rgba(0xe0889f55).into(),
+                                        color: rgba(0xc4467355).into(),
                                         offset: point(px(0.), px(0.)),
                                         blur_radius: px(10.),
                                         spread_radius: px(0.),
@@ -1096,12 +1093,12 @@ impl Setup {
                     .rounded_full()
                     .bg(Ink::rose_tint())
                     .border_1()
-                    .border_color(rgba(0xe0889f40))
+                    .border_color(rgba(0xc4467340))
                     .flex()
                     .items_center()
                     .justify_center()
                     .shadow(vec![BoxShadow {
-                        color: rgba(0xb23a5c59).into(),
+                        color: rgba(0x861f4359).into(),
                         offset: point(px(0.), px(0.)),
                         blur_radius: px(40.),
                         spread_radius: px(0.),

@@ -10,6 +10,7 @@ use gpui::{
 
 use crate::state::{AppState, Confirm};
 use crate::theme::{self, ActiveTheme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 pub struct ConfirmWindow {
     state: Entity<AppState>,
@@ -218,7 +219,6 @@ impl Render for ConfirmWindow {
             .flex()
             .flex_col()
             .max_h(t.size.popover_list)
-            .overflow_y_scroll()
             .rounded(t.radius.button)
             .bg(t.extra.inset)
             .px(t.space.md)
@@ -292,7 +292,9 @@ impl Render for ConfirmWindow {
                                     .text_ellipsis()
                                     .child(subject),
                             )
-                            .when(!files.is_empty(), |d| d.child(list))
+                            .when(!files.is_empty(), |d| {
+                                d.child(list.cued(Ground { color: t.extra.inset, radius: t.radius.button, border: px(0.) }, &t))
+                            })
                             .child(
                                 div()
                                     .text_color(t.colors.text_muted)

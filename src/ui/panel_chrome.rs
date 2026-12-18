@@ -18,6 +18,7 @@ use gpui::{
 
 use super::button::Button;
 use crate::theme::Theme;
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// A title in the panel's type: 14 semibold.
 pub fn title(t: &Theme, text: impl Into<SharedString>) -> gpui::Div {
@@ -319,12 +320,16 @@ pub fn window(
                 .id(SharedString::from(format!("{id}-body")))
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scroll()
                 .p(t.space.xl)
                 .flex()
                 .flex_col()
                 .gap(t.space.md)
-                .child(body),
+                .child(body)
+                // Long bodies: a fade at the cut edge and a thumb say so.
+                .cued(
+                    Ground { color: t.colors.surface, radius: t.radius.card - t.size.hairline, border: px(0.) },
+                    t,
+                ),
         )
         .when(!footer.is_empty(), |d| {
             d.child(

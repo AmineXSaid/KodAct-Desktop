@@ -8,6 +8,7 @@ use gpui::{div, prelude::*, AnyElement, Entity, SharedString};
 
 use crate::state::{AppState, TitleMenu};
 use crate::theme::{self, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 pub fn render(
     t: &Theme,
@@ -159,5 +160,6 @@ pub fn render(
     .flex()
     .flex_col()
     .children(rows)
+    .cued(Ground::popover(t), t)
     .into_any_element()
 }

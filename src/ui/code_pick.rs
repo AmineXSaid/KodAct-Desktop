@@ -22,6 +22,7 @@ use gpui::{div, prelude::*, px, AnyElement, App, Pixels, Point, SharedString, Wi
 use super::button::Button;
 use super::icon;
 use crate::theme::Theme;
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// What a choice over a selection does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -255,7 +256,8 @@ pub fn menu(
         Act::SelectAll,
         true,
     ))
-    .on_mouse_down_out(move |_, window, cx| on_close(window, cx));
+    .on_mouse_down_out(move |_, window, cx| on_close(window, cx))
+    .cued(Ground::popover(t), t);
     gpui::deferred(
         gpui::anchored()
             .position(at)

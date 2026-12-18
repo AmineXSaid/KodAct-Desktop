@@ -24,6 +24,7 @@ use super::{icon, kodact_mark, motion};
 use crate::avatars;
 use crate::state::AppState;
 use crate::theme::{ActiveTheme, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Step {
@@ -717,7 +718,6 @@ impl Render for Onboarding {
                 .absolute()
                 .inset_0()
                 // A window shorter than the steps scrolls them, never cuts them.
-                .overflow_y_scroll()
                 .child(
                     div()
                         .min_h_full()
@@ -735,7 +735,8 @@ impl Render for Onboarding {
                                 .children(leaving)
                                 .child(entering),
                         ),
-                ),
+                )
+                .cued(Ground::flat(t.extra.stage), &t),
         )
     }
 }

@@ -21,6 +21,7 @@ use super::*;
 use crate::rules::{self, Kind, Scan, Source, When};
 use crate::state::AppState;
 use crate::theme::{self, ActiveTheme, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 pub struct RulesView {
     state: Entity<AppState>,
@@ -408,7 +409,6 @@ impl RulesView {
             .w(t.size.rules_list)
             .flex_none()
             .h_full()
-            .overflow_y_scroll()
             .pr(t.space.sm)
             .flex()
             .flex_col();
@@ -533,7 +533,7 @@ impl RulesView {
                 );
             }
         }
-        list
+        list.cued(Ground::flat(t.extra.stage), t)
     }
 
     fn detail(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -744,8 +744,8 @@ impl RulesView {
                     .id("rule-body")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .child(content),
+                    .child(content)
+                    .cued(Ground::flat(t.extra.stage), &t),
             )
             .into_any_element()
     }

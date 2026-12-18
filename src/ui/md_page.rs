@@ -26,6 +26,7 @@ use super::icon;
 use crate::md_blocks::{self, Block, Kind};
 use crate::state::{AppState, DocMenu};
 use crate::theme::{ActiveTheme, Theme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// How long after the last keystroke the page is written to the file.
 const SAVE_AFTER: Duration = Duration::from_millis(crate::theme::MotionTokens::SAVE_DEBOUNCE_MS);
@@ -710,15 +711,14 @@ impl Render for MdPage {
                 div()
                     .id("md-page")
                     .size_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
                     .px(t.space.xxl)
                     .pt(t.space.xl + t.space.xs)
                     // Room for the floating toolbar under the last block.
                     .pb(px(120.))
                     .flex()
                     .flex_col()
-                    .children(rows),
+                    .children(rows)
+                    .cued_with(Ground::flat(t.extra.panel), &t, &self.scroll),
             )
             .child(toolbar)
             .into_any_element()

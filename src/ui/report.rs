@@ -14,6 +14,7 @@ use gpui::{
 use super::button::{Button, Switch};
 use crate::state::AppState;
 use crate::theme::{self, ActiveTheme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 pub struct ReportWindow {
     state: Entity<AppState>,
@@ -134,7 +135,6 @@ impl Render for ReportWindow {
             .flex()
             .flex_col()
             .max_h(px(160.))
-            .overflow_y_scroll()
             .rounded(t.radius.button)
             .bg(t.extra.inset)
             .px(t.space.md)
@@ -220,7 +220,7 @@ impl Render for ReportWindow {
                     .flex_col()
                     .gap(t.space.xs)
                     .child(label("Sent with your words"))
-                    .child(sent),
+                    .child(sent.cued(Ground { color: t.extra.inset, radius: t.radius.button, border: px(0.) }, &t)),
             )
             .child(
                 div()

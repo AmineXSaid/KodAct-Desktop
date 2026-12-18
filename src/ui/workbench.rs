@@ -13,6 +13,7 @@ use super::icon;
 use super::markdown::{self, CopyContext, Look};
 use crate::state::{AppState, Block, FileRef, Message, PanelTab, ToolStatus};
 use crate::theme::Theme;
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// Every plan KodAct proposed in the chat, oldest first: each revision after
 /// your feedback is a version of its own.
@@ -85,13 +86,31 @@ pub struct StepWork {
 const RECENT: usize = 3;
 
 /// Each task's work, by its text: every call made between the list marking
-/// the task in progress and the list moving on counts toward it. Read from
-/// the chat's blocks, so it is there again when the chat is reloaded.
+/// the task in progress and the list moving on counts toward it, within the
+/// reply that marked it; a later reply's work counts only once its own list
+/// marks a task. Read from the chat's blocks, so it is there again when the
+/// chat is reloaded.
 pub fn step_work(messages: &[Message]) -> std::collections::HashMap<String, StepWork> {
     use super::todo_card::{is_todo, TodoList, TodoState};
     let mut out: std::collections::HashMap<String, StepWork> = Default::default();
     let mut active: Vec<String> = vec![];
-    for call in tools(messages) {
+    let calls = messages.iter().flat_map(|m| match m {
+        Message::Assistant { blocks } => blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Tool(t) => Some(Some(t)),
+                _ => None,
+            })
+            .collect::<Vec<_>>(),
+        // Your next message starts new work.
+        Message::User { .. } => vec![None],
+        _ => vec![],
+    });
+    for call in calls {
+        let Some(call) = call else {
+            active.clear();
+            continue;
+        };
         if is_todo(call) {
             active = TodoList::from_call(call)
                 .items
@@ -226,31 +245,7 @@ fn icon_button(id: &'static str, path: &'static str, tip: &'static str) -> super
 /// A quiet note in the middle of an empty tab: its 3D picture, a title, a
 /// line and an optional action.
 fn empty(t: &Theme, art: super::art::Art, title: &str, body: &str, action: Option<AnyElement>) -> AnyElement {
-    div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(t.space.sm)
-        .px(t.space.xxl)
-        .pt(t.space.xxl)
-        .text_center()
-        .child(div().pb(t.space.xs).child(super::art::empty_picture(t, art)))
-        .child(
-            div()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(t.colors.text_strong)
-                .child(title.to_string()),
-        )
-        .child(
-            div()
-                .max_w(px(320.))
-                .text_size(t.text.body_sm)
-                .line_height(relative(1.5))
-                .text_color(t.colors.text_muted)
-                .child(body.to_string()),
-        )
-        .children(action.map(|a| div().pt(t.space.sm).child(a)))
-        .into_any_element()
+    super::art::empty_state(t, art, title.to_string(), body.to_string(), action).into_any_element()
 }
 
 /// What the Plan tab knows of its tasks beyond their list: each one's work
@@ -722,6 +717,17 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
     };
     // Every tab sits on the panel's one background, as the header does.
     let ground = t.extra.panel;
+    // A tab with nothing in it fills the panel, so its picture and words
+    // can sit just above the middle.
+    let empty_tab = match v.tab {
+        PanelTab::Plan => plan.is_none() && todos.is_empty(),
+        PanelTab::Files => {
+            files.is_empty()
+                && v.project_index.as_ref().is_some_and(|i| i.is_empty())
+                && edited(v.messages, v.project_dir).is_empty()
+        }
+        _ => false,
+    };
     let body: AnyElement = match v.tab {
         PanelTab::Session => v.session.unwrap_or_else(|| div().into_any_element()),
         PanelTab::Plan if plan.is_none() && todos.is_empty() => {
@@ -850,7 +856,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
             }
         })
     };
-    let fills = matches!(v.tab, PanelTab::Browser | PanelTab::Agents);
+    let fills = empty_tab || matches!(v.tab, PanelTab::Browser | PanelTab::Agents);
     let full_agents = v.full && v.tab == PanelTab::Agents;
     div()
         .when(full_agents, |d| d.flex_1().min_w_0().w_full().h_full())
@@ -890,13 +896,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                 .bg(ground)
                 // The browser and the Agents inspector manage their own internal scroll
                 // and pinned chrome; the other views scroll here.
-                .map(|d| {
-                    if fills {
-                        d.flex().flex_col()
-                    } else {
-                        d.overflow_y_scroll()
-                    }
-                })
+                .when(fills, |d| d.flex().flex_col())
                 // Each non-Agents view arrives as the capsule lands on it; the Agents
                 // inspector skips the opacity fade so Split <-> Full toggles never flash.
                 .child(if v.tab == PanelTab::Agents {
@@ -916,7 +916,9 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                         from_right,
                         t,
                     )
-                }),
+                })
+                // The other views scroll here, with the cue when there is more.
+                .when(!fills, |d| d.cued(Ground::flat(ground), t)),
         )
         .into_any_element()
 }
@@ -1003,6 +1005,25 @@ mod tests {
         assert_eq!(write.took, Some(std::time::Duration::from_secs(1)));
         assert!(write.agents.is_empty());
         assert_eq!(write.recent, vec!["Build the app"]);
+    }
+
+    #[test]
+    fn a_later_reply_is_not_filed_under_a_task_left_in_progress() {
+        let mut m = reply(&[(
+            "TodoWrite",
+            json!({"todos": [{"content": "Update", "status": "in_progress"}]}),
+        )]);
+        m.push(Message::User {
+            text: "and now the agents".into(),
+            sent: std::time::SystemTime::now(),
+            attachments: vec![],
+            turn: None,
+        });
+        m.extend(reply(&[(
+            "Bash",
+            json!({"command": "cargo test", "description": "Run the tests"}),
+        )]));
+        assert!(!step_work(&m).contains_key("Update"));
     }
 
     #[test]

@@ -26,6 +26,7 @@ use super::sidebar::Sidebar;
 use super::*;
 use crate::state::{AppState, PanelTab, Screen, TitleMenu};
 use crate::theme::{self, ActiveTheme};
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 pub struct Workspace {
     /// The opening (`intro.rs`), while it plays: when it began. It is
@@ -987,7 +988,6 @@ impl Workspace {
                 .id("welcome")
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scroll()
                 .flex()
                 .flex_col()
                 .child(
@@ -1035,7 +1035,8 @@ impl Workspace {
                                 .child(super::starters::render(&t, &self.state, &self.composer, cx))
                                 .children(recent_section),
                         ),
-                ),
+                )
+                .cued(Ground::flat(t.extra.stage), &t),
         )
     }
 
@@ -3748,6 +3749,7 @@ pub fn switcher_menu(
                 })
             }),
     )
+    .cued(Ground::popover(&t), &t)
 }
 
 /// What the title bar holds.

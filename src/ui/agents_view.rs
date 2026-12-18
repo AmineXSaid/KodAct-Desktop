@@ -16,9 +16,7 @@ use super::icon;
 use super::markdown::{self, CopyContext, Look};
 use crate::state::{AgentEntry, AgentRun, AgentStep, AppState, ToolStatus};
 use crate::theme::Theme;
-
-/// Quiet this long while it runs, an agent looks stuck and says so.
-const AGENT_STALLED: Duration = Duration::from_secs(120);
+use crate::ui::scroll_cue::{Cue as _, Ground};
 
 /// "8s", "1m 04s", "1h 02m".
 pub fn elapsed(d: Duration) -> String {
@@ -67,7 +65,7 @@ fn run_status_icon(status: ToolStatus, t: &Theme, size: gpui::Pixels, key: Strin
             icon("icons/square.svg", size, t.colors.text_subtle).into_any_element()
         }
         ToolStatus::Interrupted => {
-            icon("icons/triangle-alert.svg", size, t.extra.warning).into_any_element()
+            icon("icons/circle-pause.svg", size, t.colors.text_subtle).into_any_element()
         }
         ToolStatus::Done => {
             icon("icons/check.svg", size, t.colors.text_muted).into_any_element()
@@ -246,32 +244,14 @@ pub fn render(
 ) -> AnyElement {
     let now = Instant::now();
     if v.runs.is_empty() {
-        return div()
-            .flex_1()
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(t.space.sm)
-            .px(t.space.xxl)
-            .pt(t.space.xxl)
-            .text_center()
-            .child(div().pb(t.space.xs).child(super::art::empty_picture(t, super::art::Art::Agents)))
-            .child(
-                div()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.colors.text_strong)
-                    .child("No agents yet"),
-            )
-            .child(
-                div()
-                    .max_w(px(320.))
-                    .text_size(t.text.body_sm)
-                    .line_height(relative(1.5))
-                    .text_color(t.colors.text_muted)
-                    .child("Ask KodAct to split the work across sub-agents (\"use sub-agents to review each module\"). Each agent shows here as it works: what it was asked, every step it takes, and what it found."),
-            )
-            .into_any_element();
+        return super::art::empty_state(
+            t,
+            super::art::Art::Agents,
+            "No agents yet",
+            "Ask KodAct to split the work across sub-agents (\"use sub-agents to review each module\"). Each agent shows here as it works: what it was asked, every step it takes, and what it found.",
+            None,
+        )
+        .into_any_element();
     }
 
     let active_idx = super::agent_roster::current(v.runs, v.selected);
@@ -283,7 +263,7 @@ pub fn render(
         .iter()
         .filter(|r| r.ended.is_none() && !r.stopping)
         .count();
-    let stalled = run.ended.is_none() && now.duration_since(run.heard) >= AGENT_STALLED;
+    let stalled = super::agent_roster::is_stalled(run, now);
     let took = run
         .ended
         .unwrap_or(now)
@@ -373,7 +353,9 @@ pub fn render(
     // ---- 2. Focused Agent Header + At-a-Glance Summary Strip ----
     let stopper = state.clone();
     let stop_id = run.id.clone();
-    let status_text = if stalled {
+    let status_text = if run.waiting && run.ended.is_none() {
+        super::agent_roster::WAITING_LINE.to_string()
+    } else if stalled {
         format!(
             "No word from it for {}",
             elapsed(now.duration_since(run.heard))
@@ -388,19 +370,22 @@ pub fn render(
             ToolStatus::Done => format!("Done in {}", elapsed(took)),
         }
     };
-    let status_color = if stalled {
-        t.extra.warning
+    let waits_on_you = run.waiting && run.ended.is_none();
+    let status_color = if waits_on_you {
+        t.extra.waits
+    } else if stalled {
+        t.colors.text_muted
     } else {
         match status {
             // Work going on is blue, as everywhere work runs.
             ToolStatus::Running => t.extra.working,
             ToolStatus::Failed => t.extra.danger,
-            ToolStatus::Interrupted => t.extra.warning,
+            ToolStatus::Interrupted => t.colors.text_muted,
             ToolStatus::Declined => t.colors.text_subtle,
             ToolStatus::Done => t.colors.text_muted,
         }
     };
-    let working_now = status == ToolStatus::Running && !stalled && !run.stopping;
+    let working_now = status == ToolStatus::Running && !stalled && !waits_on_you && !run.stopping;
 
     let done_count = run
         .steps
@@ -549,21 +534,22 @@ pub fn render(
     let final_matches_last_entry =
         has_final_answer && last_text_in_entries.map(norm) == Some(norm(said_trimmed));
 
-    // A section under a hairline, as the Session tab's are; a failure alone
-    // keeps a tinted box, so it cannot be missed.
+    // A section under a hairline, as the Session tab's are; a failure too,
+    // with its red mark and one plain line.
     let failed = status == ToolStatus::Failed;
+    let fail_line = failed
+        .then(|| super::agent_roster::failure_note(run))
+        .flatten()
+        // Only worth a fold when the error says more than its one line.
+        .filter(|line| line.as_str() != run.said.trim());
+    let fail_key = format!("agent-fail-full-{}", run.id);
+    let fail_open = ui_toggles.contains(&fail_key);
+    let fail_state = state.clone();
     let final_answer = has_final_answer.then(|| {
         div()
-            .when(failed, |d| {
-                d.p(t.space.md)
-                    .rounded(t.radius.card)
-                    .border_1()
-                    .border_color(t.extra.danger.opacity(0.45))
-                    .bg(t.extra.danger_tint.opacity(0.35))
-            })
-            .when(!failed, |d| {
-                d.border_t_1().border_color(t.colors.border).pt(t.space.md)
-            })
+            .border_t_1()
+            .border_color(t.colors.border)
+            .pt(t.space.md)
             .flex()
             .flex_col()
             .gap(t.space.xs + px(2.))
@@ -589,11 +575,7 @@ pub fn render(
                         div()
                             .text_size(t.text.body_sm)
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(if status == ToolStatus::Failed {
-                                t.extra.danger
-                            } else {
-                                t.colors.text_strong
-                            })
+                            .text_color(t.colors.text_strong)
                             .child(if status == ToolStatus::Running {
                                 "Latest update"
                             } else if status == ToolStatus::Failed {
@@ -603,20 +585,62 @@ pub fn render(
                             }),
                     ),
             )
-            .child(markdown::render_as(
-                &run.said,
-                t,
-                &CopyContext {
-                    state: state.clone(),
-                    key: format!("agent-{}-final", run.id),
-                    copied: v.copied.clone(),
-                    scale: v.scale,
-                    sources: Default::default(),
-                    zooms: Default::default(),
-                    streaming: false,
-                },
-                Look::Chat,
-            ))
+            // A failure says what went wrong in one plain line; the whole
+            // error waits behind "Show full error".
+            .when_some(fail_line.clone(), |d, line| {
+                d.child(
+                    div()
+                        .text_size(t.text.body_sm)
+                        .text_color(t.colors.text)
+                        .child(line),
+                )
+                .child(
+                    div().flex().child(
+                        super::button::Button::ghost(
+                            SharedString::from(format!("agent-fail-full-{}", run.id)),
+                            if fail_open {
+                                "Hide full error"
+                            } else {
+                                "Show full error"
+                            },
+                        )
+                        .compact()
+                        .with_icon(if fail_open {
+                            "icons/chevron-down.svg"
+                        } else {
+                            "icons/chevron-right.svg"
+                        })
+                        .on_click(move |_, _, cx| {
+                            fail_state.update(cx, |s, cx| s.toggle_ui(fail_key.clone(), None, cx));
+                        }),
+                    ),
+                )
+            })
+            .when(fail_line.is_none() || fail_open, |d| {
+                d.child(
+                    div()
+                        .when(fail_line.is_some(), |d| {
+                            d.p(t.space.sm)
+                                .rounded(t.radius.compact)
+                                .bg(t.extra.inset)
+                                .text_color(t.colors.text_muted)
+                        })
+                        .child(markdown::render_as(
+                            &run.said,
+                            t,
+                            &CopyContext {
+                                state: state.clone(),
+                                key: format!("agent-{}-final", run.id),
+                                copied: v.copied.clone(),
+                                scale: v.scale,
+                                sources: Default::default(),
+                                zooms: Default::default(),
+                                streaming: false,
+                            },
+                            Look::Chat,
+                        )),
+                )
+            })
     });
 
     // ---- 4. Collapsible "Message from parent agent" Card ----
@@ -1085,8 +1109,8 @@ pub fn render(
                 .id("agents-feed-scroll")
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scroll()
-                .child(body_content),
+                .child(body_content)
+                .cued(Ground::flat(t.extra.panel), t),
         )
         .children(footer)
         .into_any_element()
@@ -1110,7 +1134,9 @@ fn render_step(
     let fold_key = format!("agent-step-fold-{}-{step_idx}", run.id);
     let shown_open = has_detail
         && if is_problem {
-            !ui_toggles.contains(&fold_key)
+            // Folded like any step: its one line says it failed, and the
+            // whole error opens on a click.
+            ui_toggles.contains(&fold_key)
         } else {
             step.open
         };
@@ -1119,10 +1145,8 @@ fn render_step(
 
     // A problem keeps its frame so it cannot be missed; a running step
     // shows its heat mark, and the rest sit unframed.
-    let border_color = if failed {
-        t.extra.danger.opacity(0.45)
-    } else if interrupted {
-        t.extra.warning.opacity(0.45)
+    let border_color = if is_problem {
+        t.colors.border
     } else {
         gpui::transparent_black()
     };
@@ -1136,7 +1160,12 @@ fn render_step(
     } else if failed {
         icon(step.kind.icon(), t.size.icon_sm, t.extra.danger).into_any_element()
     } else if interrupted {
-        icon("icons/triangle-alert.svg", t.size.icon_sm, t.extra.warning).into_any_element()
+        icon(
+            "icons/circle-pause.svg",
+            t.size.icon_sm,
+            t.colors.text_subtle,
+        )
+        .into_any_element()
     } else {
         icon(step.kind.icon(), t.size.icon_sm, t.colors.text_muted).into_any_element()
     };
@@ -1173,10 +1202,6 @@ fn render_step(
         );
     let label_color = if running {
         t.colors.text_strong
-    } else if failed {
-        t.extra.danger
-    } else if interrupted {
-        t.extra.warning
     } else {
         t.colors.text
     };
@@ -1270,8 +1295,6 @@ fn render_step(
                     })
                     .text_color(if failed {
                         t.extra.danger
-                    } else if interrupted {
-                        t.extra.warning
                     } else {
                         t.colors.text_subtle
                     })
@@ -1350,13 +1373,7 @@ fn render_step(
         div()
             .border_t_1()
             .border_color(t.colors.border)
-            .bg(if failed {
-                t.extra.danger_tint.opacity(0.35)
-            } else if interrupted {
-                t.extra.warning_tint.opacity(0.35)
-            } else {
-                t.extra.inset
-            })
+            .bg(t.extra.inset)
             .flex()
             .flex_col()
             .when(has_det, |d| {
@@ -1485,6 +1502,7 @@ mod tests {
             failed: false,
             stopping: false,
             stopped: false,
+            waiting: false,
         }
     }
 
