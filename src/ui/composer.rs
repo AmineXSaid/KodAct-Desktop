@@ -1049,6 +1049,8 @@ impl Render for Composer {
         let pending = super::attachments::pending(&t, &state, cx);
         // A question the chat waits on opens the box on it (`ask_panel.rs`).
         let ask = super::ask_panel::render(&t, &state, cx);
+        // A tool's permission floats just above the box (`perm_panel.rs`).
+        let perm = super::perm_panel::render(&t, &state, cx);
         let has_goal = {
             let s = self.state.read(cx);
             s.current.is_some_and(|c| {
@@ -1543,6 +1545,7 @@ impl Render for Composer {
                 let review = strip("review", review);
                 let queued_dock = strip("queued", queued_dock);
                 let ask = strip("ask", ask);
+                let perm = strip("perm", perm);
                 let pending = strip("pending", pending);
                 let has_top_strip = goal.is_some() || review.is_some() || queued_dock.is_some();
                 let composer_box = div()
@@ -1566,6 +1569,7 @@ impl Render for Composer {
                 div()
                     .flex()
                     .flex_col()
+                    .children(perm)
                     .children(goal)
                     .children(review)
                     .children(queued_dock)

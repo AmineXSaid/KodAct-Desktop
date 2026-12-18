@@ -12,6 +12,7 @@ pub mod agents_view;
 pub mod approvals;
 pub mod ask_card;
 pub mod ask_panel;
+pub mod perm_panel;
 pub mod board;
 pub mod art;
 pub mod askpass;

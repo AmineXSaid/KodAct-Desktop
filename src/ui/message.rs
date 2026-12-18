@@ -1247,6 +1247,9 @@ fn assistant_row(
                 .into_any_element(),
         );
         *b += 1;
+    } else if let waiting @ 2.. = docked_run(blocks, at) {
+        rows.push(waiting_group(&blocks[at..at + waiting], t));
+        *b += waiting;
     } else if run > 1 {
         rows.push(answer_group(&blocks[at..at + run], blocks, at, cx, t));
         *b += run;
@@ -1339,6 +1342,59 @@ pub(super) fn denied_call(blocks: &[Block], b: usize) -> bool {
 
 /// How many answered questions from `b` on say the same (same question,
 /// same answer): 0 when `b` isn't one.
+/// Asks of one kind in a row that wait in the popup over the composer
+/// (`perm_panel.rs`): how many from `b`.
+fn docked_run(blocks: &[Block], b: usize) -> usize {
+    let kind = |blk: &Block| match blk {
+        Block::Permission { title, detail, verdict: Verdict::Pending, info } => {
+            let call = info.row.and_then(|r| match blocks.get(r) {
+                Some(Block::Tool(c)) => Some(c),
+                _ => None,
+            });
+            super::perm_panel::subject(title, detail, info, call).map(|(k, ..)| k)
+        }
+        _ => None,
+    };
+    let Some(first) = blocks.get(b).and_then(kind) else {
+        return 0;
+    };
+    blocks[b..].iter().take_while(|blk| kind(blk) == Some(first)).count()
+}
+
+/// Several asks waiting below, as one quiet line where they were asked:
+/// "4 web searches wait for your answer".
+fn waiting_group(run: &[Block], t: &Theme) -> AnyElement {
+    let kind = run.iter().find_map(|blk| match blk {
+        Block::Permission { info, .. } => info.kind,
+        _ => None,
+    });
+    let noun = match kind {
+        Some(ToolKind::Bash) => "commands",
+        Some(ToolKind::WebSearch) => "web searches",
+        Some(ToolKind::Web) => "pages to open",
+        Some(ToolKind::Read | ToolKind::Search) => "reads",
+        _ => "requests",
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(t.space.sm)
+        .min_h(t.size.quiet_line)
+        .text_size(t.text.body_sm)
+        .text_color(t.colors.text_muted)
+        .child(icon("icons/shield-check.svg", t.size.icon_sm, t.extra.waits))
+        .child(format!("{} {noun} wait for your answer", run.len()))
+        .child(div().flex_1())
+        .child(
+            div()
+                .flex_none()
+                .text_size(t.text.caption)
+                .text_color(t.colors.text_subtle)
+                .child("Waiting below"),
+        )
+        .into_any_element()
+}
+
 fn same_answers(blocks: &[Block], b: usize) -> usize {
     let key = |blk: &Block| match blk {
         Block::Permission {
@@ -3897,9 +3953,16 @@ fn permission(
             Verdict::Allowed | Verdict::AllowedAlways | Verdict::AllowedChat | Verdict::Denied
         );
     if !yours {
+        // A command being edited has its field on the full card.
+        let editing = cx.command_field.as_ref().is_some_and(|(blk, _)| *blk == b);
+        if verdict == Verdict::Pending && !editing {
+            if let Some(line) = docked_line(title, detail, info, blocks, &key, true, t) {
+                return line;
+            }
+        }
         return permission_card(title, detail, verdict, info, blocks, b, true, cx, t);
     }
-    let line = answer_line(verdict, info, blocks, since.is_some(), &key, cx, t);
+    let line = answer_line(verdict, info, detail, blocks, since.is_some(), &key, cx, t);
     let Some(at) = since.filter(|_| !super::motion::reduced_motion()) else {
         return line;
     };
@@ -3913,7 +3976,11 @@ fn permission(
     let height = super::motion::measured(&key).unwrap_or(0.);
     let card = div()
         .overflow_hidden()
-        .child(permission_card(title, detail, Verdict::Pending, info, blocks, b, false, cx, t))
+        .child(
+            docked_line(title, detail, info, blocks, &key, false, t).unwrap_or_else(|| {
+                permission_card(title, detail, Verdict::Pending, info, blocks, b, false, cx, t)
+            }),
+        )
         .with_animation(
             gpui::ElementId::Name(format!("{key}-fold").into()),
             Animation::new(Duration::from_millis(left)),
@@ -3939,11 +4006,76 @@ fn permission(
     div().flex().flex_col().child(card).child(arrive).into_any_element()
 }
 
+/// Where a plain ask was made, while it waits in the popup over the
+/// composer (`perm_panel.rs`): one quiet line, what it asks about and that
+/// the answer is below. None for an ask that keeps its full card.
+fn docked_line(
+    title: &SharedString,
+    detail: &SharedString,
+    info: &PermInfo,
+    blocks: &[Block],
+    key: &str,
+    measured: bool,
+    t: &Theme,
+) -> Option<AnyElement> {
+    let call = info.row.and_then(|r| match blocks.get(r) {
+        Some(Block::Tool(c)) => Some(c),
+        _ => None,
+    });
+    let (kind, target, _) = super::perm_panel::subject(title, detail, info, call)?;
+    let what = match kind {
+        ToolKind::Read | ToolKind::Edit | ToolKind::Write => short_path(&target).to_string(),
+        _ => target.lines().next().unwrap_or_default().to_string(),
+    };
+    let asks = super::perm_panel::short(kind, title);
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap(t.space.sm)
+            .min_h(t.size.quiet_line)
+            .text_size(t.text.body_sm)
+            .text_color(t.colors.text_muted)
+            .when(measured, |d| d.child(super::motion::measure(key.to_string())))
+            .child(icon("icons/shield-check.svg", t.size.icon_sm, t.extra.waits))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(t.space.xs)
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .child(div().flex_none().child(asks))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_family(t.font_mono.clone())
+                            .text_size(t.text.caption)
+                            .text_color(t.colors.text)
+                            .child(what),
+                    ),
+            )
+            .child(div().flex_1())
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(t.text.caption)
+                    .text_color(t.colors.text_subtle)
+                    .child("Waiting below"),
+            )
+            .into_any_element(),
+    )
+}
+
 /// The line an answered card leaves: a check (an x for Deny), what you
 /// said ("Allowed once: cargo bench · by you") and when, on the right.
+#[allow(clippy::too_many_arguments)]
 fn answer_line(
     verdict: Verdict,
     info: &PermInfo,
+    detail: &SharedString,
     blocks: &[Block],
     fresh: bool,
     key: &str,
@@ -3973,6 +4105,11 @@ fn answer_line(
                 ToolKind::Bash => c.target.split_whitespace().take(2).collect::<Vec<_>>().join(" "),
                 _ => c.target.rsplit(['/', '\\']).next().unwrap_or_default().to_string(),
             })
+        })
+        // A sub-agent's call has no row here: the ask's own words name it.
+        .or_else(|| {
+            call.is_none()
+                .then(|| detail.lines().next().unwrap_or_default().trim().to_string())
         })
         .filter(|w| !w.is_empty())
         .unwrap_or_else(|| "the request".into());
