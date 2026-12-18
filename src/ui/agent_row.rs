@@ -17,6 +17,9 @@ use crate::theme::Theme;
 /// task title, optional kind badge, single concise status/step readout, optional
 /// inline Stop button, and Inspect action. Failures & warnings render a compact
 /// error strip directly below so failures are never hidden.
+/// The narrowest the title gets before the row's other parts wrap below it.
+const TITLE_MIN: f32 = 140.;
+
 pub fn render(
     call: &ToolCall,
     b: usize,
@@ -97,7 +100,10 @@ pub fn render(
         icon("icons/check.svg", t.size.icon_sm, t.colors.text_muted).into_any_element()
     };
 
-    let status_summary = if stalled {
+    let waits_on_you = running && run.is_some_and(|r| r.waiting);
+    let status_summary = if waits_on_you {
+        super::agent_roster::WAITING_LINE.to_string()
+    } else if stalled {
         run.map_or_else(String::new, |r| super::agent_roster::stalled_line(r, now))
     } else if stopped || interrupted || failed {
         // As the Agents panel words it (`agent_roster`): "Failed · 1 step ·
@@ -190,16 +196,19 @@ pub fn render(
                 .w_full()
                 .min_w_0()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap(t.space.xs + px(2.))
                 .min_h(t.size.quiet_line)
                 .child(super::lead(mark, t))
                 // The whole title, always: it wraps when the chat is narrow
-                // rather than being cut.
+                // rather than being cut. It keeps room for a few words: in
+                // a narrow chat the kind, Stop and Inspect move to the next
+                // line instead of squeezing it to a letter a line.
                 .child(
                     div()
                         .flex_1()
-                        .min_w_0()
+                        .min_w(px(TITLE_MIN))
                         .text_size(t.text.body_sm)
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(t.colors.text_strong)
@@ -298,7 +307,9 @@ pub fn render(
                 .whitespace_nowrap()
                 .text_ellipsis()
                 .text_size(t.text.caption)
-                .text_color(if stalled || interrupted {
+                .text_color(if waits_on_you {
+                    t.extra.waits
+                } else if stalled || interrupted {
                     t.extra.warning
                 } else if running {
                     t.extra.working

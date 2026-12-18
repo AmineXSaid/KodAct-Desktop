@@ -25,9 +25,13 @@ pub const STALLED_AFTER: Duration = Duration::from_secs(120);
 
 /// Still running, but nothing heard from it for `STALLED_AFTER`: its row in
 /// the transcript shows it as a problem, in the warning colour.
+/// An agent waiting on your answer is quiet because of you: never stalled.
 pub fn is_stalled(run: &AgentRun, now: std::time::Instant) -> bool {
-    run.ended.is_none() && now.saturating_duration_since(run.heard) >= STALLED_AFTER
+    run.ended.is_none() && !run.waiting && now.saturating_duration_since(run.heard) >= STALLED_AFTER
 }
+
+/// An agent whose step waits on your answer says so.
+pub const WAITING_LINE: &str = "Waiting for your answer";
 
 /// A stalled agent's status line: "No word for 2m 5s".
 pub fn stalled_line(run: &AgentRun, now: std::time::Instant) -> String {
@@ -233,6 +237,7 @@ mod tests {
             said: String::new(),
             stopping: false,
             stopped: false,
+            waiting: false,
         }
     }
 
@@ -322,6 +327,10 @@ mod tests {
         assert!(!is_stalled(&r, now + Duration::from_secs(119)));
         let later = now + Duration::from_secs(125);
         assert!(is_stalled(&r, later));
+        // Waiting on your answer, it isn't stuck, however long it waits.
+        let mut w = r.clone();
+        w.waiting = true;
+        assert!(!is_stalled(&w, later));
         assert!(stalled_line(&r, later).starts_with("No word for "));
         // An agent that has ended is never stalled.
         r.ended = Some(now);

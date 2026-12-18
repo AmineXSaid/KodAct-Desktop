@@ -69,6 +69,12 @@ pub struct Settings {
         alias = "forge.autoApproveSafeCommands"
     )]
     pub auto_approve_safe_commands: bool,
+    /// Web searches and page reads (WebSearch, WebFetch) ask first, as
+    /// other tools do. Off: they only read the web, so they run without a
+    /// card in every mode, Manual too, and agents working side by side
+    /// never stack up a wall of questions.
+    #[serde(rename = "kodact.askBeforeWebAccess")]
+    pub ask_before_web: bool,
     /// OMP reads its providers only from `~/.omp/agent/models.yml`, so an
     /// OMP chat on a remote machine needs KodAct's block written there too.
     /// Off until you turn it on: it's a write to that machine.
@@ -88,6 +94,7 @@ impl Default for Settings {
             font_size: 13.,
             cursor_style: CursorStyle::Block,
             auto_approve_safe_commands: true,
+            ask_before_web: false,
             omp_write_remote_models: false,
         }
     }
@@ -314,6 +321,13 @@ mod tests {
         assert!(!s.auto_approve_safe_commands);
         let s = Settings::parse(r#"{"kodact.autoApproveSafeCommands": false}"#);
         assert!(!s.auto_approve_safe_commands);
+    }
+
+    #[test]
+    fn web_access_asks_only_when_you_turn_it_on() {
+        assert!(!Settings::default().ask_before_web);
+        assert!(!Settings::parse("{}").ask_before_web);
+        assert!(Settings::parse(r#"{"kodact.askBeforeWebAccess": true}"#).ask_before_web);
     }
 
     #[test]

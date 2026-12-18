@@ -18,9 +18,6 @@ use crate::state::{AgentEntry, AgentRun, AgentStep, AppState, ToolStatus};
 use crate::theme::Theme;
 use crate::ui::scroll_cue::{Cue as _, Ground};
 
-/// Quiet this long while it runs, an agent looks stuck and says so.
-const AGENT_STALLED: Duration = Duration::from_secs(120);
-
 /// "8s", "1m 04s", "1h 02m".
 pub fn elapsed(d: Duration) -> String {
     let s = d.as_secs();
@@ -266,7 +263,7 @@ pub fn render(
         .iter()
         .filter(|r| r.ended.is_none() && !r.stopping)
         .count();
-    let stalled = run.ended.is_none() && now.duration_since(run.heard) >= AGENT_STALLED;
+    let stalled = super::agent_roster::is_stalled(run, now);
     let took = run
         .ended
         .unwrap_or(now)
@@ -356,7 +353,9 @@ pub fn render(
     // ---- 2. Focused Agent Header + At-a-Glance Summary Strip ----
     let stopper = state.clone();
     let stop_id = run.id.clone();
-    let status_text = if stalled {
+    let status_text = if run.waiting && run.ended.is_none() {
+        super::agent_roster::WAITING_LINE.to_string()
+    } else if stalled {
         format!(
             "No word from it for {}",
             elapsed(now.duration_since(run.heard))
@@ -371,7 +370,10 @@ pub fn render(
             ToolStatus::Done => format!("Done in {}", elapsed(took)),
         }
     };
-    let status_color = if stalled {
+    let waits_on_you = run.waiting && run.ended.is_none();
+    let status_color = if waits_on_you {
+        t.extra.waits
+    } else if stalled {
         t.extra.warning
     } else {
         match status {
@@ -383,7 +385,7 @@ pub fn render(
             ToolStatus::Done => t.colors.text_muted,
         }
     };
-    let working_now = status == ToolStatus::Running && !stalled && !run.stopping;
+    let working_now = status == ToolStatus::Running && !stalled && !waits_on_you && !run.stopping;
 
     let done_count = run
         .steps
@@ -1468,6 +1470,7 @@ mod tests {
             failed: false,
             stopping: false,
             stopped: false,
+            waiting: false,
         }
     }
 
