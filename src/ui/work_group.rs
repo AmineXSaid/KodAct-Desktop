@@ -536,7 +536,7 @@ pub(super) fn hover_meta(key: &str, base: gpui::Div, t: &Theme) -> AnyElement {
     }
 }
 
-fn wrap_row_appear(row_key: &str, index: usize, row: AnyElement, t: &Theme) -> AnyElement {
+pub fn wrap_row_appear(row_key: &str, index: usize, row: AnyElement, t: &Theme) -> AnyElement {
     use gpui::AnimationExt as _;
     let delay = super::step_state::stagger_delay_ms(
         index,
@@ -595,6 +595,13 @@ pub fn render(blocks: &[Block], run: Range<usize>, cx: &ItemContext, t: &Theme) 
     let streaming = cx.busy && cx.last;
     let calls = calls(blocks, &run, streaming);
     let all: Vec<&ToolCall> = calls.iter().map(|(_, c)| *c).collect();
+    // Agents side by side get their own card, folded until you open it,
+    // even while they work (`agents_card`).
+    let agents = super::agent_roster::Counts::of_calls(&all).total;
+    if agents > 0 && agents == all.len() {
+        let open = cx.detailed != cx.open_groups.contains(&run.start);
+        return super::agents_card::render(blocks, run, open, cx, t);
+    }
     // Collapsed by default unless Detailed mode is active (or toggled open).
     // The newest run of a reply at work stays open while it works (and while
     // only a card waiting on you follows it); a click folds it.
