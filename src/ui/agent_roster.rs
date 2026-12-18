@@ -41,6 +41,92 @@ pub fn stalled_line(run: &AgentRun, now: std::time::Instant) -> String {
     )
 }
 
+/// A failure as one calm line under an agent's row: its first line, each
+/// web address cut to its site ("nature.com"), and the rest cut at
+/// `NOTE_MAX` characters. The whole text stays in the Agents panel.
+pub fn calm_note(text: &str) -> Option<String> {
+    let line = plain_reason(text)?;
+    let words: Vec<String> = line
+        .split_whitespace()
+        .map(|w| {
+            let lead = w.find("http://").or_else(|| w.find("https://"));
+            let Some(at) = lead else { return w.to_string() };
+            let (before, url) = w.split_at(at);
+            let rest = url.split_once("://").map_or(url, |(_, r)| r);
+            let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+            let host = rest[..end].trim_end_matches([':', ',', '.', ')', ';']);
+            let host = host.strip_prefix("www.").unwrap_or(host);
+            // What closed the address in the sentence (a colon, a comma)
+            // stays with it.
+            let tail: String = url
+                .chars()
+                .rev()
+                .take_while(|c| matches!(c, ':' | ',' | '.' | ')' | ';'))
+                .collect();
+            let tail: String = tail.chars().rev().collect();
+            format!("{before}{host}{tail}")
+        })
+        .collect();
+    let mut out = words.join(" ");
+    if out.chars().count() > NOTE_MAX {
+        out = out
+            .chars()
+            .take(NOTE_MAX - 1)
+            .collect::<String>()
+            .trim_end()
+            .to_string()
+            + "…";
+    }
+    Some(out)
+}
+
+/// What went wrong in an agent's run, as one calm line: its last failed
+/// or stopped step ("Couldn't fetch nature.com: The URL redirects to a
+/// different host."), else its own last words.
+pub fn failure_note(run: &AgentRun) -> Option<String> {
+    run.steps
+        .iter()
+        .rev()
+        .find(|s| matches!(s.status, ToolStatus::Failed | ToolStatus::Interrupted))
+        .and_then(|s| {
+            let note = match plain_reason(&s.output) {
+                Some(why) if !s.what.is_empty() => format!("{}: {why}", s.label()),
+                Some(why) => why,
+                None => s.label(),
+            };
+            calm_note(&note)
+        })
+        .or_else(|| calm_note(&run.said))
+}
+
+/// An error's first line without its shouting: a leading "Error:" and an
+/// all-capitals label ("REDIRECT DETECTED:") go, and it starts with a
+/// capital. "Error: REDIRECT DETECTED: The URL redirects" reads "The URL
+/// redirects".
+pub fn plain_reason(text: &str) -> Option<String> {
+    let mut line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+    loop {
+        let Some((head, rest)) = line.split_once(':') else {
+            break;
+        };
+        let head = head.trim();
+        let shouting = head.chars().any(|c| c.is_alphabetic())
+            && head
+                .chars()
+                .all(|c| c.is_uppercase() || c == ' ' || c == '_');
+        if !(head.eq_ignore_ascii_case("error") || shouting) || rest.trim().is_empty() {
+            break;
+        }
+        line = rest.trim();
+    }
+    let mut chars = line.chars();
+    let first = chars.next()?;
+    Some(first.to_uppercase().chain(chars).collect())
+}
+
+/// The longest a failure note gets under an agent's row.
+pub const NOTE_MAX: usize = 90;
+
 /// The jumper's filter segments.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Filter {
@@ -218,6 +304,32 @@ pub fn step_summary(passed: usize, failed: usize, total: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn failure_notes_are_one_calm_line() {
+        let raw = "Couldn't fetch https://www.nature.com/articles/s41586-026-10652-y: https://www.nature.com/articles/x redirects to a different host: https://idp.nature.com/authorize?response_type=cookie\nFetch that URL instead";
+        let n = calm_note(raw).unwrap();
+        assert_eq!(
+            n,
+            "Couldn't fetch nature.com: nature.com redirects to a different host: idp.nature.com"
+        );
+        assert!(!n.contains("://"));
+        let long = "word ".repeat(40);
+        let cut = calm_note(&long).unwrap();
+        assert!(cut.chars().count() <= NOTE_MAX && cut.ends_with('…'));
+        assert_eq!(calm_note("  \n "), None);
+        assert_eq!(
+            plain_reason(
+                "Error: REDIRECT DETECTED: The URL redirects to a different host.\nOriginal URL: x"
+            )
+            .as_deref(),
+            Some("The URL redirects to a different host.")
+        );
+        assert_eq!(
+            plain_reason("exit code 1: tests failed").as_deref(),
+            Some("Exit code 1: tests failed")
+        );
+    }
     use super::*;
     use std::time::Instant;
 

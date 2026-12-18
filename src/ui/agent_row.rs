@@ -2,9 +2,9 @@
 //! title (never cut: it wraps when the chat is narrow), its kind as a chip and "Inspect ›" on
 //! the right; under it how it went ("Failed · 1 step · 10s",
 //! `agent_roster::status_line`), and for a failed, stopped or stalled agent
-//! the failure note in its colour, on a tinted ground with 4px corners and
-//! no coloured side bar. Pressing it (or Enter / Space) opens that agent in
-//! the Agents panel.
+//! what went wrong as one quiet line (`agent_roster::failure_note`), with
+//! no tinted ground: the whole text is in the Agents panel. Pressing it (or
+//! Enter / Space) opens that agent in the Agents panel.
 
 use gpui::{div, prelude::*, px, relative, AnyElement, FontWeight, SharedString};
 
@@ -75,8 +75,10 @@ pub fn render(
         None
     };
 
+    // Quiet marks for an agent gone quiet or cut short: the time it has
+    // waited says the rest, without an alarm colour.
     let mark: AnyElement = if stalled {
-        icon("icons/triangle-alert.svg", t.size.icon_sm, t.extra.warning).into_any_element()
+        icon("icons/clock.svg", t.size.icon_sm, t.colors.text_subtle).into_any_element()
     } else if running {
         super::activity::heat(
             t,
@@ -86,7 +88,12 @@ pub fn render(
     } else if stopped {
         icon("icons/square.svg", t.size.icon_sm, t.colors.text_subtle).into_any_element()
     } else if interrupted {
-        icon("icons/triangle-alert.svg", t.size.icon_sm, t.extra.warning).into_any_element()
+        icon(
+            "icons/circle-pause.svg",
+            t.size.icon_sm,
+            t.colors.text_subtle,
+        )
+        .into_any_element()
     } else if failed {
         div()
             .size(t.size.icon_sm)
@@ -135,35 +142,10 @@ pub fn render(
 
     // Never hide a sub-agent failure or warning behind collapse.
     let problem_note: Option<String> = if failed || interrupted || stalled {
-        let from_step = run
-            .and_then(|r| {
-                r.steps
-                    .iter()
-                    .rev()
-                    .find(|s| matches!(s.status, ToolStatus::Failed | ToolStatus::Interrupted))
-                    .and_then(|s| {
-                        let first = s.output.lines().map(str::trim).find(|l| !l.is_empty());
-                        match first {
-                            Some(line) => Some(format!("{}: {line}", s.label())),
-                            None => Some(format!("{} failed", s.label())),
-                        }
-                    })
-            });
-        from_step
-            .or_else(|| {
-                super::message::failure_line(call).map(|l| l.to_string()).or_else(|| {
-                    run.and_then(|r| {
-                        r.said
-                            .lines()
-                            .map(str::trim)
-                            .find(|l| !l.is_empty())
-                            .map(|l| l.to_string())
-                    })
-                })
-            })
-            .or_else(|| {
-                stalled.then(|| "Agent appears stalled — no recent progress".to_string())
-            })
+        let from_step = run.and_then(super::agent_roster::failure_note);
+        from_step.or_else(|| {
+            super::message::failure_line(call).and_then(|l| super::agent_roster::calm_note(&l))
+        })
     } else {
         None
     };
@@ -186,10 +168,6 @@ pub fn render(
         // Rows hold, so a card's corners: a pill's would eat the text.
         .rounded(t.radius.card)
         .when(inspected, |d| d.bg(t.colors.primary_tint.opacity(0.65)))
-        .when(failed && !inspected, |d| d.bg(t.extra.danger_tint.opacity(0.65)))
-        .when((interrupted || stalled) && !failed && !inspected, |d| {
-            d.bg(t.extra.warning_tint.opacity(0.65))
-        })
         .hover(move |s| s.bg(hover_bg))
         .child(
             div()
@@ -310,7 +288,7 @@ pub fn render(
                 .text_color(if waits_on_you {
                     t.extra.waits
                 } else if stalled || interrupted {
-                    t.extra.warning
+                    t.colors.text_muted
                 } else if running {
                     t.extra.working
                 } else if failed {
@@ -322,16 +300,15 @@ pub fn render(
         )
         .when_some(problem_note, |d, note| {
             d.child(
+                // One plain line; the whole of it is in the Agents panel.
                 div()
                     .pl(t.size.icon_xs + t.space.xs + px(2.))
-                    .font_family(t.font_mono.clone())
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
                     .text_size(t.text.caption)
                     .line_height(relative(1.4))
-                    .text_color(if failed {
-                        t.extra.danger
-                    } else {
-                        t.extra.warning
-                    })
+                    .text_color(t.colors.text_subtle)
                     .child(note),
             )
         });
