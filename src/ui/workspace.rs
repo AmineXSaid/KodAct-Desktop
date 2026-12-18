@@ -3058,6 +3058,8 @@ impl Render for Workspace {
                     &t,
                 ))
             })
+            // Where the link under the pointer goes, over the status bar.
+            .children(super::markdown::address_bubble(&t))
             .when(palette_f.is_some(), |d| d.child(self.palette.clone()))
             .child(self.side.clone())
             .child(self.settings.clone())
