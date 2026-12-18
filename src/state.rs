@@ -993,6 +993,9 @@ pub struct AgentRun {
     pub stopping: bool,
     /// You stopped it; the rest of the turn went on without it.
     pub stopped: bool,
+    /// One of its steps waits on your answer: it is quiet because of you,
+    /// not stuck (`agent_roster::is_stalled`).
+    pub waiting: bool,
 }
 
 /// One tool call a sub-agent made.
@@ -2927,8 +2930,10 @@ pub struct AppState {
     command_started: std::collections::HashMap<(usize, String), SystemTime>,
     /// When each call began, for the time its row shows once it is done.
     tool_started: std::collections::HashMap<(usize, String), std::time::Instant>,
-    /// The permission question each chat is waiting on.
-    asks: std::collections::HashMap<usize, Ask>,
+    /// The permission questions each chat is waiting on, oldest first.
+    /// Agents working side by side can each ask at once: every card keeps
+    /// its own question, so each answer reaches KodAct.
+    asks: std::collections::HashMap<usize, Vec<Ask>>,
     /// What KodAct is doing about your latest message in each chat, in a few
     /// words the model wrote (`title::headline`), for the working line.
     pub headlines: std::collections::HashMap<usize, String>,
@@ -5584,7 +5589,7 @@ impl AppState {
             // A question already waiting that the new mode allows is
             // answered by it, as if it had been asked now.
             if let Some(chat) = self.current {
-                if let Some((msg, block)) = self.allowed_by_mode(chat) {
+                for (msg, block) in self.allowed_by_mode(chat) {
                     self.answer(chat, msg, block, Verdict::Allowed, cx);
                     self.set_decider(chat, msg, block, Decider::Mode(mode.label().into()));
                 }
@@ -5596,8 +5601,18 @@ impl AppState {
     /// The question `chat` waits on, when its mode now allows it without
     /// asking: an edit in Edit automatically, anything with permissions
     /// bypassed, a command the mode lets run (`auto_approves`).
-    fn allowed_by_mode(&self, chat: usize) -> Option<(usize, usize)> {
-        let ask = self.asks.get(&chat)?;
+    fn allowed_by_mode(&self, chat: usize) -> Vec<(usize, usize)> {
+        self.asks
+            .get(&chat)
+            .into_iter()
+            .flatten()
+            .filter(|ask| self.mode_allows(chat, ask))
+            .map(|ask| (ask.msg, ask.block))
+            .collect()
+    }
+
+    /// The chat's mode now allows `ask` without a card.
+    fn mode_allows(&self, chat: usize, ask: &Ask) -> bool {
         let mode = self.chat_mode(chat);
         let edit = matches!(
             ask.tool_name.as_str(),
@@ -5610,7 +5625,7 @@ impl AppState {
             "acceptEdits" | "auto" if edit => true,
             _ => self.auto_approves(chat, &ask.tool_name, &ask.input),
         };
-        allowed.then_some((ask.msg, ask.block))
+        allowed
     }
 
     /// Shift+Tab.
@@ -9798,6 +9813,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                     said: call.output.to_string(),
                     stopping: false,
                     stopped: call.status == ToolStatus::Declined,
+                    waiting: false,
                 });
             }
         }
@@ -9860,6 +9876,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                     said: String::new(),
                     stopping: false,
                     stopped: false,
+                    waiting: false,
                 });
                 let has_selected = self
                     .selected_agent
@@ -12963,7 +12980,7 @@ fix everything under 8, render it again to check, then tell me the scores before
     /// allow it: its card (chat, msg, block) and the command.
     pub fn waiting_command(&self) -> Option<(usize, usize, usize, String)> {
         let (chat, msg, block, _) = self.waiting_tool()?;
-        if let Some(ask) = self.asks.get(&chat).filter(|a| a.msg == msg && a.block == block) {
+        if let Some(ask) = self.ask_at(chat, msg, block) {
             if !EDITABLE_TOOLS.contains(&ask.tool_name.as_str()) {
                 return None;
             }
@@ -13005,7 +13022,11 @@ fix everything under 8, render it again to check, then tell me the scores before
             .map(|(.., was)| was)
             .filter(|was| !command.is_empty() && command != *was);
         if let Some(was) = was {
-            if let Some(a) = self.asks.get_mut(&chat).filter(|a| a.msg == msg && a.block == block) {
+            if let Some(a) = self
+                .asks
+                .get_mut(&chat)
+                .and_then(|v| v.iter_mut().find(|a| a.msg == msg && a.block == block))
+            {
                 a.input["command"] = command.clone().into();
             }
             // The card keeps what KodAct asked for; its row shows what runs.
@@ -13332,7 +13353,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                     self.sessions.remove(&chat);
                 }
             }
-            if let Some(ask) = self.asks.remove(&chat) {
+            for ask in self.asks.remove(&chat).unwrap_or_default() {
                 self.answer(chat, ask.msg, ask.block, Verdict::Denied, cx);
                 self.set_decider(chat, ask.msg, ask.block, Decider::Stopped);
             }
@@ -13477,7 +13498,7 @@ fix everything under 8, render it again to check, then tell me the scores before
 
     /// The question `chat` waits on: (message, block).
     pub fn pending_question(&self, chat: usize) -> Option<(usize, usize)> {
-        if let Some(a) = self.asks.get(&chat) {
+        if let Some(a) = self.asks.get(&chat).and_then(|v| v.first()) {
             return Some((a.msg, a.block));
         }
         let c = self.chats.iter().find(|c| c.id == chat)?;
@@ -13500,6 +13521,83 @@ fix everything under 8, render it again to check, then tell me the scores before
     }
 
     fn answer_with(
+        &mut self,
+        chat: usize,
+        msg: usize,
+        block: usize,
+        verdict: Verdict,
+        note: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let rule = self
+            .ask_at(chat, msg, block)
+            .filter(|_| matches!(verdict, Verdict::AllowedChat | Verdict::AllowedAlways))
+            .map(|a| chat_rule(&a.tool_name, &a.suggestions));
+        self.answer_with_inner(chat, msg, block, verdict, note, cx);
+        // One answer for the chat (or for good) covers every other card
+        // waiting on the same rule: agents asking side by side get it too.
+        if let Some(rule) = rule {
+            let same: Vec<(usize, usize)> = self
+                .asks
+                .get(&chat)
+                .into_iter()
+                .flatten()
+                .filter(|a| !crate::backend::always_asks(&a.tool_name))
+                .filter(|a| chat_rule(&a.tool_name, &a.suggestions) == rule)
+                .map(|a| (a.msg, a.block))
+                .collect();
+            for (m, b) in same {
+                self.answer_with_inner(chat, m, b, verdict, None, cx);
+                if verdict == Verdict::AllowedChat {
+                    self.set_decider(chat, m, b, Decider::Rule(rule.clone().into()));
+                }
+            }
+        }
+        self.sync_agent_waits(chat);
+    }
+
+    /// The question waiting behind the card at (`msg`, `block`).
+    fn ask_at(&self, chat: usize, msg: usize, block: usize) -> Option<&Ask> {
+        self.asks
+            .get(&chat)?
+            .iter()
+            .find(|a| a.msg == msg && a.block == block)
+    }
+
+    /// Take the question behind the card at (`msg`, `block`) off the list.
+    fn take_ask(&mut self, chat: usize, msg: usize, block: usize) -> Option<Ask> {
+        let v = self.asks.get_mut(&chat)?;
+        let i = v.iter().position(|a| a.msg == msg && a.block == block)?;
+        let ask = v.remove(i);
+        if v.is_empty() {
+            self.asks.remove(&chat);
+        }
+        Some(ask)
+    }
+
+    /// Mark the chat's agents whose step waits on one of your answers, so
+    /// they read "Waiting for your answer", not stuck; one you just answered starts
+    /// its quiet clock again.
+    fn sync_agent_waits(&mut self, chat: usize) {
+        let waiting: std::collections::HashSet<&str> = self
+            .asks
+            .get(&chat)
+            .into_iter()
+            .flatten()
+            .map(|a| a.tool_use_id.as_str())
+            .collect();
+        let Some(runs) = self.agents.get_mut(&chat) else { return };
+        let now = std::time::Instant::now();
+        for r in runs.iter_mut() {
+            let w = r.ended.is_none() && r.steps.iter().any(|s| waiting.contains(s.id.as_str()));
+            if r.waiting && !w {
+                r.heard = now;
+            }
+            r.waiting = w;
+        }
+    }
+
+    fn answer_with_inner(
         &mut self,
         chat: usize,
         msg: usize,
@@ -13550,13 +13648,10 @@ fix everything under 8, render it again to check, then tell me the scores before
             c.version += 1;
         }
         // A real question: KodAct waits on this answer.
-        if self
-            .asks
-            .get(&chat)
-            .is_some_and(|a| a.msg == msg && a.block == block)
-            && verdict != Verdict::Pending
-        {
-            let ask = self.asks.remove(&chat).expect("checked above");
+        let ask = (verdict != Verdict::Pending)
+            .then(|| self.take_ask(chat, msg, block))
+            .flatten();
+        if let Some(ask) = ask {
             if verdict == Verdict::AllowedAlways {
                 if let Some(rule) = rule_name(&ask.suggestions) {
                     self.set_decider(chat, msg, block, Decider::Rule(rule.into()));
@@ -13862,7 +13957,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                 self.sessions.remove(&id);
             }
         }
-        if let Some(ask) = self.asks.remove(&id) {
+        for ask in self.asks.remove(&id).unwrap_or_default() {
             self.answer(id, ask.msg, ask.block, Verdict::Denied, cx);
             self.set_decider(id, ask.msg, ask.block, Decider::Stopped);
         }
@@ -15443,6 +15538,17 @@ fix everything under 8, render it again to check, then tell me the scores before
         ev: crate::backend::Event,
         cx: &mut Context<Self>,
     ) {
+        self.on_event_inner(chat, generation, ev, cx);
+        self.sync_agent_waits(chat);
+    }
+
+    fn on_event_inner(
+        &mut self,
+        chat: usize,
+        generation: u64,
+        ev: crate::backend::Event,
+        cx: &mut Context<Self>,
+    ) {
         use crate::backend::Event;
         // A process that was replaced or dropped (edit, retry, a new endpoint,
         // a failed resume) may still have events queued: they aren't this chat's.
@@ -15667,7 +15773,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                 // The loop stopped: nothing more comes until you write.
                 if goal.status != GoalStatus::Working
                     && self.replies.contains_key(&chat)
-                    && !self.asks.contains_key(&chat)
+                    && self.asks.get(&chat).is_none_or(|v| v.is_empty())
                     && self.goal_waiting.remove(&chat)
                 {
                     self.replies.remove(&chat);
@@ -15854,6 +15960,20 @@ fix everything under 8, render it again to check, then tell me the scores before
                     }
                     return;
                 }
+                // A web search or a page read only reads the web: it runs
+                // without a card in every mode, Manual too, unless you asked
+                // for cards (`kodact.askBeforeWebAccess`). Agents searching
+                // side by side would otherwise stack a card per search.
+                if crate::backend::reads_web(&tool_name)
+                    && !crate::app_settings::get().ask_before_web
+                {
+                    if let Some(l) = self.sessions.get(&chat) {
+                        let _ =
+                            l.session
+                                .answer(&request_id, true, crate::backend::Scope::Once, &input, &suggestions, None);
+                    }
+                    return;
+                }
                 // A harmless command, for the mode the chat is in, runs
                 // without a card: its tool row already shows it.
                 if !crate::backend::always_asks(&tool_name)
@@ -15920,24 +16040,24 @@ fix everything under 8, render it again to check, then tell me the scores before
                             }
                         }
                     }
-                    self.asks.insert(
-                        chat,
-                        Ask {
-                            request_id,
-                            tool_use_id,
-                            tool_name,
-                            input,
-                            suggestions,
-                            msg,
-                            block,
-                        },
-                    );
+                    self.asks.entry(chat).or_default().push(Ask {
+                        request_id,
+                        tool_use_id,
+                        tool_name,
+                        input,
+                        suggestions,
+                        msg,
+                        block,
+                    });
                 }
             }
             Event::CancelAsk { request_id } => {
-                if let Some(ask) = self.asks.get(&chat).filter(|a| a.request_id == request_id) {
+                let at = self.asks.get_mut(&chat).and_then(|v| {
+                    let i = v.iter().position(|a| a.request_id == request_id)?;
+                    Some(v.remove(i))
+                });
+                if let Some(ask) = at {
                     let (m, b) = (ask.msg, ask.block);
-                    self.asks.remove(&chat);
                     self.answer(chat, m, b, Verdict::Denied, cx);
                     self.set_decider(chat, m, b, Decider::Stopped);
                 }
@@ -21761,6 +21881,7 @@ mod tests {
                     said: "Done 1".into(),
                     stopping: false,
                     stopped: false,
+                    waiting: false,
                 },
                 AgentRun {
                     id: "a2".into(),
@@ -21776,6 +21897,7 @@ mod tests {
                     said: String::new(),
                     stopping: false,
                     stopped: false,
+                    waiting: false,
                 },
             ],
         );

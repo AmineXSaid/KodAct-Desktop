@@ -954,6 +954,8 @@ impl Render for ChatView {
         let reveal = self.reveal.clone();
         let state = self.state.clone();
         let step = self.step.clone();
+        // A plain ask floats above the composer, below the chat.
+        let docked = super::perm_panel::waiting(state.read(cx)).is_some();
         // Only when there is something below to jump to: a short chat, or
         // one that stopped following while nothing more came, has none.
         let below = self.list.is_scrolled_to_end() == Some(false);
@@ -1189,7 +1191,7 @@ impl Render for ChatView {
                     let line = match &step {
                         // Waiting on you: rose words and what for, no heat.
                         Some((Activity::AwaitingYou, _, detail, _)) => {
-                            waiting_line(&t, detail.clone())
+                            waiting_line(&t, detail.clone(), docked)
                         }
                         Some((activity, label, detail, since)) => working_line(
                             &t,
@@ -1395,10 +1397,11 @@ fn tokens(n: usize) -> String {
 
 /// The working line while a permission or question waits on you: the hand
 /// and "Waiting for you" in plum (`waits`). A permission's card above names
-/// its keys on its buttons, so the line adds only "answer above"; anything
+/// its keys on its buttons, so the line adds only where to answer: "above"
+/// for a card in the chat, "below" for one floating over the composer. Anything
 /// else says what it waits for in the quiet mono. Nothing here is heat; no
 /// work runs.
-fn waiting_line(t: &crate::theme::Theme, detail: Option<String>) -> gpui::AnyElement {
+fn waiting_line(t: &crate::theme::Theme, detail: Option<String>, docked: bool) -> gpui::AnyElement {
     let permission = detail.as_deref().is_some_and(|d| d.starts_with("permission"));
     div()
         .id("working-line")
@@ -1424,7 +1427,11 @@ fn waiting_line(t: &crate::theme::Theme, detail: Option<String>) -> gpui::AnyEle
                 div()
                     .text_size(t.text.caption)
                     .text_color(t.colors.text_subtle)
-                    .child("· answer on the card above"),
+                    .child(if docked {
+                        "· answer on the card below"
+                    } else {
+                        "· answer on the card above"
+                    }),
             )
         })
         .when_some(detail.filter(|_| !permission), |d, what| {
