@@ -138,7 +138,7 @@ impl RenderOnce for Lens {
             .map(|item| {
                 let id = ElementId::Name(format!("lens-{:?}", item.which).into());
                 let focus = window
-                    .use_keyed_state(id, cx, |_, cx| cx.focus_handle())
+                    .use_keyed_state(id, cx, |_, cx| cx.focus_handle().tab_stop(true))
                     .read(cx)
                     .clone();
                 (item.which, focus)

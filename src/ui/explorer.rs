@@ -656,7 +656,8 @@ fn wire_tree_item(
         view,
         roving,
     } = nav;
-    let focus = actions[at].focus.clone();
+    // Only the roving row is on the Tab order; the arrows reach the rest.
+    let focus = actions[at].focus.clone().tab_stop(roving);
     super::button::reachable(d.track_focus(&focus), t)
         .tab_stop(roving)
         .role(gpui::accesskit::Role::TreeItem)
