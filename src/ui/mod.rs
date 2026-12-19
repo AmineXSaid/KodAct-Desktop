@@ -85,6 +85,8 @@ pub mod model_menu;
 pub mod moons;
 pub mod motion;
 pub mod pop;
+pub mod problem_card;
+pub mod model_needed;
 pub mod reveal;
 pub mod new_project;
 pub mod office_editor;

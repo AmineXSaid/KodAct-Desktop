@@ -767,124 +767,68 @@ fn event_line(
 
 fn notice(text: &SharedString, error: bool, cx: &ItemContext, t: &Theme) -> AnyElement {
     let key = format!("{}-{}", cx.chat, cx.index);
-    // Red only on the error card; an event line's links are plain ink.
-    let fg = if error { t.extra.danger } else { t.colors.text };
     let interrupted = !error && text.as_ref() == crate::state::INTERRUPTED;
-    let copy_key: SharedString = format!("notice-{key}").into();
-    let copied = cx.copied.as_ref() == Some(&copy_key);
-    let (state_copy, state_retry, to_copy) = (cx.state.clone(), cx.state.clone(), text.to_string());
-    let (chat, at) = (cx.chat, cx.index);
-    let hover = t.colors.hover;
-    let link = |id: String, label: &'static str, path: &'static str| {
-        div()
-            .id(SharedString::from(id))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(t.space.xs)
-            .px(t.space.sm)
-            .h(t.size.control - px(2.))
-            .rounded(t.radius.button)
-            .cursor_pointer()
-            .map(crate::ui::button::press)
-            .text_size(t.text.caption)
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(fg)
-            .hover(move |s| s.bg(hover))
-            .child(icon(path, t.size.icon_xs, fg))
-            .child(label)
-    };
     if !error {
         return event_line(text, interrupted, &key, cx, t);
     }
-    div()
-        .flex()
-        .items_start()
-        .gap(t.space.sm)
-        .px(t.space.md)
-        .py(t.space.snug)
-        .rounded(t.radius.card)
-        .border_1()
-        .border_color(t.extra.danger.opacity(0.28))
-        .bg(t.colors.surface)
-        .text_color(t.extra.danger)
-        .child(
-            div()
-                .pt(px(7.))
-                .flex_none()
-                .child(div().size(px(6.)).rounded(px(3.)).bg(fg)),
-        )
-        // A known error in words, the server's reply under it; else the
-        // reply itself, wrapped rather than run off the card.
-        .child(match crate::error_words::explain(text).filter(|_| error) {
-            Some((headline, todo)) => div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .line_height(relative(1.45))
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(headline))
-                .child(div().text_color(t.colors.text).child(todo))
-                .child({
-                    let full = text.clone();
-                    div()
-                        .id(SharedString::from(format!("notice-raw-{key}")))
-                        .map(|d| super::button::reachable(d, t))
-                        .mt(t.space.xs)
-                        .line_clamp(2)
-                        .text_size(t.text.caption)
-                        .text_color(t.colors.text_subtle)
-                        .child(text.clone())
-                        .tooltip(move |w, cx| {
-                            gpui::component::tooltip::Tooltip::new(full.clone()).build(w, cx)
-                        })
-                })
-                .into_any_element(),
-            None => div()
-                .flex_1()
-                .min_w_0()
-                .line_height(relative(1.45))
-                .child(text.clone())
-                .into_any_element(),
-        })
-        .when(error && cx.in_last_turn && !cx.busy, |d| {
-            d.child(
-                link(format!("retry-{key}"), "Retry", "icons/rotate-ccw.svg").on_click(
-                    move |_, _, app| {
-                        state_retry.update(app, |s, cx| {
-                            let q = s
-                                .chats
-                                .iter()
-                                .find(|c| c.id == chat)
-                                .and_then(|c| crate::state::turn_question(&c.messages, at));
-                            if let Some(q) = q {
-                                s.retry(chat, q, cx);
-                            }
-                        })
-                    },
-                ),
-            )
-        })
-        .when(error, |d| {
-            d.child(
-                link(
-                    format!("copy-notice-{key}"),
-                    if copied { "Copied" } else { "Copy" },
-                    if copied {
-                        "icons/check.svg"
-                    } else {
-                        "icons/copy.svg"
-                    },
+    // An error, calmly (`problem_card.rs`): what happened and what to do,
+    // the one button that fixes it, Retry, and the raw text behind Details.
+    let p = crate::error_words::problem(text);
+    let (chat, at) = (cx.chat, cx.index);
+    let mut actions: Vec<AnyElement> = vec![];
+    let fix = match p.fix {
+        crate::error_words::Fix::ChooseModel => Some(("Choose a model", None)),
+        crate::error_words::Fix::Endpoints => Some(("Open Models", Some("icons/settings.svg"))),
+        crate::error_words::Fix::Clis => Some(("Open Coding CLIs", Some("icons/terminal.svg"))),
+        crate::error_words::Fix::None => None,
+    };
+    if let Some((label, path)) = fix {
+        let (state, which) = (cx.state.clone(), p.fix);
+        actions.push(
+            path.into_iter()
+                .fold(
+                    super::button::Button::secondary(SharedString::from(format!("fix-{key}")), label)
+                        .compact(),
+                    |b, p| b.with_icon(p),
                 )
                 .on_click(move |_, _, app| {
-                    app.write_to_clipboard(ClipboardItem::new_string(to_copy.clone()));
-                    let key = copy_key.clone();
-                    state_copy.update(app, |s, cx| s.mark_copied(key, cx));
-                }),
-            )
-        })
-        .into_any_element()
+                    state.update(app, |s, cx| match which {
+                        crate::error_words::Fix::ChooseModel => s.fix_missing_model(cx),
+                        crate::error_words::Fix::Endpoints => {
+                            s.open_settings(crate::state::SettingsTab::Models, cx)
+                        }
+                        crate::error_words::Fix::Clis => {
+                            s.open_settings(crate::state::SettingsTab::Clis, cx)
+                        }
+                        crate::error_words::Fix::None => {}
+                    })
+                })
+                .into_any_element(),
+        );
+    }
+    if cx.in_last_turn && !cx.busy {
+        let state = cx.state.clone();
+        actions.push(
+            super::button::Button::ghost(SharedString::from(format!("retry-{key}")), "Retry")
+                .compact()
+                .with_icon("icons/rotate-ccw.svg")
+                .on_click(move |_, _, app| {
+                    state.update(app, |s, cx| {
+                        let q = s
+                            .chats
+                            .iter()
+                            .find(|c| c.id == chat)
+                            .and_then(|c| crate::state::turn_question(&c.messages, at));
+                        if let Some(q) = q {
+                            s.retry(chat, q, cx);
+                        }
+                    })
+                })
+                .into_any_element(),
+        );
+    }
+    // A fresh error rises in; one in an old chat is simply there.
+    super::problem_card::render(&format!("notice-{key}"), &p, actions, cx.last, t)
 }
 
 /// `just now`, `4 min ago`, `5 hours ago`, `3 days ago`.

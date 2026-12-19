@@ -159,6 +159,7 @@ icons!(
     "terminal",
     "trash",
     "triangle-alert",
+    "circle-alert",
     "x",
     // Reply actions, starters, jump to latest, the chat menu (P1).
     "arrow-down",
