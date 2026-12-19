@@ -254,7 +254,6 @@ pub fn toolbar(
 
 /// The status line: what is on the left (a position, a size) and what is on
 /// the right (a zoom, a count), 12px in the muted ink.
-#[allow(dead_code)] // the file view's status line (next step) is its first user
 pub fn footer(t: &Theme, left: impl IntoElement, right: impl IntoElement) -> gpui::Div {
     div()
         .flex_none()

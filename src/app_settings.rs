@@ -204,6 +204,8 @@ pub struct WindowState {
     pub terminal_share: f32,
     /// User-resized side panel width fraction (`None` uses default width formula).
     pub panel_share: Option<f32>,
+    /// User-resized split-below side panel height fraction (`0.2..=0.75`).
+    pub below_share: f32,
     /// Light or dark, and which theme (`theme::Look::id`), from Settings.
     pub dark: bool,
     pub theme: String,
@@ -233,6 +235,7 @@ impl Default for WindowState {
             sidebar_open: false,
             terminal_share: 0.35,
             panel_share: None,
+            below_share: 0.45,
             dark: true,
             theme: crate::theme::Look::default().id().into(),
             bypass_allowed: false,
@@ -259,6 +262,10 @@ pub fn load_window() -> WindowState {
         .panel_share
         .filter(|v| v.is_finite())
         .map(|v| v.clamp(0.25, 0.72));
+    if !w.below_share.is_finite() {
+        w.below_share = 0.45;
+    }
+    w.below_share = w.below_share.clamp(0.2, 0.75);
     w
 }
 

@@ -1,7 +1,9 @@
-//! The side panel's Files tab, as VS Code's Explorer draws it: sections
-//! with a folding header in small capitals, then a tree of 22-pixel rows,
-//! each a chevron for a folder, its VS Code icon and its whole name, set in
-//! from its folder by one step and a faint guide line per level.
+//! The side panel's Files tab, as VS Code's Explorer draws it: a filter and
+//! two tree actions (fold every folder, read the files again) on top, then
+//! sections with a folding header, then a tree of `tree_row`-tall rows, each
+//! a chevron for a folder, its VS Code icon and its whole name, set in from
+//! its folder by one step and a faint guide line per level. It is the one
+//! file tree: the project's tree is built once per index and kept.
 //!
 //! - **In this chat**: what KodAct made or changed in this chat (the
 //!   documents it showed and the project files it edited or wrote), in the
@@ -14,21 +16,322 @@
 //! `AppState::ui_toggles`, so it outlives the panel closing.
 
 use std::collections::{BTreeMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{div, prelude::*, px, AnyElement, Entity, FontWeight, SharedString};
+use gpui::component::input::{Input, InputEvent, InputState};
+use gpui::{
+    div, prelude::*, px, AnyElement, Context, Entity, FontWeight, Render, SharedString,
+    Subscription, Window,
+};
 
 use super::icon;
 use crate::state::{AppState, FileRef};
-use crate::theme::Theme;
+use crate::theme::{ActiveTheme, Theme};
 use crate::ui::scroll_cue::{Cue as _, Ground};
 
-/// A row's height, as VS Code's.
-const ROW_H: f32 = 22.;
+/// The most rows a filtered project tree lists; the rest are a narrower
+/// filter away.
+const MAX_ROWS: usize = 400;
 /// Each level's step in.
 const STEP: f32 = 8.;
 /// The chevron's column.
 const CHEVRON_W: f32 = 16.;
+
+/// A row of the project's tree.
+#[derive(Debug, PartialEq)]
+pub struct TreeRow {
+    /// Project-relative, `/`-separated, no trailing `/`.
+    pub path: String,
+    pub name: String,
+    pub depth: usize,
+    pub dir: bool,
+    /// A folder showing what's in it.
+    pub open: bool,
+}
+
+/// What each folder holds, folders first, then by name. The root is "".
+pub struct Tree {
+    children: BTreeMap<String, Vec<(String, bool)>>,
+}
+
+impl Tree {
+    /// From the index's entries: files, and folders ending in `/`.
+    pub fn new(index: &[String]) -> Tree {
+        let mut children: BTreeMap<String, Vec<(String, bool)>> = BTreeMap::new();
+        let mut seen = HashSet::new();
+        for entry in index {
+            let dir = entry.ends_with('/');
+            let path = entry.trim_end_matches('/');
+            if path.is_empty() || !seen.insert(path.to_string()) {
+                continue;
+            }
+            let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+            children
+                .entry(parent.to_string())
+                .or_default()
+                .push((name.to_string(), dir));
+        }
+        for list in children.values_mut() {
+            list.sort_by(|a, b| {
+                b.1.cmp(&a.1)
+                    .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+            });
+        }
+        Tree { children }
+    }
+
+    /// The rows to show: the open folders' contents; with a `query`, the
+    /// paths that contain it and every folder above them, open.
+    pub fn rows(&self, expanded: &HashSet<String>, query: &str) -> Vec<TreeRow> {
+        let query = query.trim().to_lowercase();
+        let keep: Option<HashSet<String>> = (!query.is_empty()).then(|| {
+            let mut keep = HashSet::new();
+            for (parent, list) in &self.children {
+                for (name, _) in list {
+                    let path = join(parent, name);
+                    if path.to_lowercase().contains(&query) {
+                        let mut at = path.as_str();
+                        keep.insert(path.clone());
+                        while let Some((up, _)) = at.rsplit_once('/') {
+                            keep.insert(up.to_string());
+                            at = up;
+                        }
+                    }
+                }
+            }
+            keep
+        });
+        let mut out = vec![];
+        self.walk("", 0, expanded, keep.as_ref(), &mut out);
+        out
+    }
+
+    fn walk(
+        &self,
+        parent: &str,
+        depth: usize,
+        expanded: &HashSet<String>,
+        keep: Option<&HashSet<String>>,
+        out: &mut Vec<TreeRow>,
+    ) {
+        let Some(list) = self.children.get(parent) else {
+            return;
+        };
+        for (name, dir) in list {
+            if out.len() >= MAX_ROWS {
+                return;
+            }
+            let path = join(parent, name);
+            if keep.is_some_and(|k| !k.contains(&path)) {
+                continue;
+            }
+            let open = *dir && (keep.is_some() || expanded.contains(&path));
+            out.push(TreeRow {
+                path: path.clone(),
+                name: name.clone(),
+                depth,
+                dir: *dir,
+                open,
+            });
+            if open {
+                self.walk(&path, depth + 1, expanded, keep, out);
+            }
+        }
+    }
+}
+
+fn join(parent: &str, name: &str) -> String {
+    if parent.is_empty() {
+        name.to_string()
+    } else {
+        format!("{parent}/{name}")
+    }
+}
+
+/// The Files tab: the filter it types into, and the project's tree, built
+/// once per index (by the index's address) rather than on every frame.
+pub struct ExplorerView {
+    state: Entity<AppState>,
+    filter: Entity<InputState>,
+    tree: Option<(usize, Rc<Tree>)>,
+    _subs: Vec<Subscription>,
+}
+
+impl ExplorerView {
+    pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter files"));
+        let subs = vec![
+            cx.observe(&state, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&filter, window, |_, _, ev: &InputEvent, _, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    cx.notify();
+                }
+            }),
+        ];
+        Self {
+            state,
+            filter,
+            tree: None,
+            _subs: subs,
+        }
+    }
+
+    /// The tree for the project's index, built once per index.
+    fn tree(&mut self, index: &Arc<Vec<String>>) -> Rc<Tree> {
+        let key = Arc::as_ptr(index) as usize;
+        match &self.tree {
+            Some((k, t)) if *k == key => t.clone(),
+            _ => {
+                let t = Rc::new(Tree::new(index));
+                self.tree = Some((key, t.clone()));
+                t
+            }
+        }
+    }
+}
+
+impl Render for ExplorerView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = cx.theme().clone();
+        let query = self.filter.read(cx).value().to_string();
+        let index = self.state.read(cx).project_file_index();
+        let tree = index.as_ref().map(|i| self.tree(i));
+        let s = self.state.read(cx);
+        let messages = s.chat().map_or(&[][..], |c| c.messages.as_slice());
+        let files = super::workbench::files(messages);
+        let edited = super::workbench::edited(messages, &s.project_dir);
+        let project = s
+            .project_dir
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "Project".into());
+        let menu = s
+            .explorer_menu
+            .as_ref()
+            .map(|(item, at)| (item.clone(), *at, s.explorer_has_disk(item)));
+        // With nothing in the chat and nothing in the folder, the tab is its
+        // picture and a line: no filter over an empty list.
+        let nothing = files.is_empty()
+            && edited.is_empty()
+            && index.as_ref().is_some_and(|i| i.is_empty());
+        let body = render(
+            View {
+                files,
+                edited,
+                open: s.doc.as_ref(),
+                toggles: &s.ui_toggles,
+                index,
+                tree,
+                query: &query,
+                project,
+                project_dir: &s.project_dir,
+                menu,
+            },
+            self.state.clone(),
+            &t,
+        );
+        if nothing {
+            return body;
+        }
+        let (folder_st, refresher) = (self.state.clone(), self.state.clone());
+        let fold_files = super::workbench::files(messages);
+        let toolbar = div()
+            .flex_none()
+            .h(t.size.panel_toolbar)
+            .px(t.space.sm)
+            .border_b_1()
+            .border_color(t.colors.border)
+            .flex()
+            .items_center()
+            .gap(t.space.xs)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h(t.size.control)
+                    .flex()
+                    .items_center()
+                    .gap(t.space.xs)
+                    .px(t.space.sm)
+                    .rounded(t.radius.button)
+                    .bg(t.extra.inset)
+                    .child(icon("icons/search.svg", t.size.icon_sm, t.colors.text_subtle))
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            Input::new(&self.filter)
+                                .appearance(false)
+                                .cleanable(true)
+                                .text_size(t.text.body_sm),
+                        ),
+                    ),
+            )
+            .child(
+                super::button::Button::icon(
+                    "explorer-fold-all",
+                    "icons/list-tree.svg",
+                    "Fold every folder",
+                )
+                .compact()
+                .on_click(move |_, _, cx| {
+                    folder_st.update(cx, |s, cx| {
+                        fold_all_folders(&fold_files, &mut s.ui_toggles);
+                        cx.notify();
+                    });
+                }),
+            )
+            .child(
+                super::button::Button::icon(
+                    "explorer-refresh",
+                    "icons/refresh-cw.svg",
+                    "Read the files again",
+                )
+                .compact()
+                .on_click(move |_, _, cx| refresher.update(cx, |s, cx| s.refresh_files(cx))),
+            );
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(toolbar)
+            .child(div().flex_1().min_h_0().child(body))
+            .into_any_element()
+    }
+}
+
+/// Fold every folder: the chat's folders shut, the project's closed.
+fn fold_all_folders(files: &[FileRef], toggles: &mut HashSet<String>) {
+    toggles.retain(|k| !k.starts_with("explorer:project-open:"));
+    for f in files {
+        let path = f.path.as_deref().map(|p| p.replace('\\', "/")).unwrap_or_default();
+        let parent = chat_parent(&path);
+        let mut at = String::new();
+        for part in parent.split('/').filter(|p| !p.is_empty()) {
+            let next = if at.is_empty() {
+                part.to_string()
+            } else {
+                format!("{at}/{part}")
+            };
+            toggles.insert(chat_folded(&next));
+            at = next;
+        }
+    }
+}
+
+/// The folders a chat file's path names, under the project (an absolute
+/// path keeps only its last folder).
+fn chat_parent(path: &str) -> String {
+    let parent = path
+        .rsplit_once('/')
+        .map(|(d, _)| d.to_string())
+        .unwrap_or_default();
+    let parent = if parent.starts_with('/') || parent.contains(':') {
+        parent.rsplit('/').next().unwrap_or("").to_string()
+    } else {
+        parent
+    };
+    parent.trim_start_matches("./").to_string()
+}
 
 /// What a row opens.
 #[derive(Clone)]
@@ -87,7 +390,10 @@ fn chat_rows(
     open: Option<&FileRef>,
     open_rel: Option<&str>,
     toggles: &HashSet<String>,
+    query: &str,
 ) -> Vec<Row> {
+    let q = query.trim().to_lowercase();
+    let filtering = !q.is_empty();
     // Folder path -> (sub-folders, files).
     let mut dirs: BTreeMap<String, (Vec<String>, Vec<Leaf>)> = BTreeMap::new();
     dirs.entry(String::new()).or_default();
@@ -108,18 +414,11 @@ fn chat_rows(
                 .map(|p| (p.clone(), Leaf::Edited(p.clone()))),
         );
     for (path, leaf) in leaves {
-        // The folders the path names, under the project (an absolute path
-        // keeps only its last folder).
-        let parent = path
-            .rsplit_once('/')
-            .map(|(d, _)| d.to_string())
-            .unwrap_or_default();
-        let parent = if parent.starts_with('/') || parent.contains(':') {
-            parent.rsplit('/').next().unwrap_or("").to_string()
-        } else {
-            parent
-        };
-        let parent = parent.trim_start_matches("./").to_string();
+        // Filtering, only the files whose name or path holds the words.
+        if filtering && !path.to_lowercase().contains(&q) && !leaf.name().to_lowercase().contains(&q) {
+            continue;
+        }
+        let parent = chat_parent(&path);
         // Each folder on the way, linked to its own parent.
         let mut at = String::new();
         for part in parent.split('/').filter(|p| !p.is_empty()) {
@@ -144,6 +443,7 @@ fn chat_rows(
         dirs: &BTreeMap<String, (Vec<String>, Vec<Leaf>)>,
         open: (Option<&FileRef>, Option<&str>),
         toggles: &HashSet<String>,
+        filtering: bool,
         out: &mut Vec<Row>,
     ) {
         let Some((subs, files)) = dirs.get(dir) else {
@@ -152,7 +452,8 @@ fn chat_rows(
         let mut subs = subs.clone();
         subs.sort_by_key(|s| s.to_lowercase());
         for s in subs {
-            let shown = !toggles.contains(&chat_folded(&s));
+            // A filter shows every folder that holds a match, open.
+            let shown = filtering || !toggles.contains(&chat_folded(&s));
             out.push(Row {
                 key: format!("c/{s}"),
                 name: s.rsplit('/').next().unwrap_or(&s).to_string(),
@@ -162,7 +463,7 @@ fn chat_rows(
                 selected: false,
             });
             if shown {
-                walk(&s, depth + 1, dirs, open, toggles, out);
+                walk(&s, depth + 1, dirs, open, toggles, filtering, out);
             }
         }
         let mut files = files.clone();
@@ -186,7 +487,7 @@ fn chat_rows(
             });
         }
     }
-    walk("", 0, &dirs, (open, open_rel), toggles, &mut out);
+    walk("", 0, &dirs, (open, open_rel), toggles, filtering, &mut out);
     out
 }
 
@@ -202,12 +503,12 @@ pub fn in_project(path: &str, project_dir: &std::path::Path) -> Option<String> {
 
 /// The project's tree: its folders shut until opened.
 fn project_rows(
-    index: &[String],
+    tree: &Tree,
     open: Option<&FileRef>,
     toggles: &HashSet<String>,
     project_dir: &std::path::Path,
+    query: &str,
 ) -> Vec<Row> {
-    let tree = super::files_pane::Tree::new(index);
     let expanded: HashSet<String> = toggles
         .iter()
         .filter_map(|k| k.strip_prefix("explorer:project-open:").map(str::to_string))
@@ -219,7 +520,7 @@ fn project_rows(
             .to_string_lossy()
             .replace('\\', "/")
     });
-    tree.rows(&expanded, "")
+    tree.rows(&expanded, query)
         .into_iter()
         .map(|r| Row {
             key: format!("p/{}", r.path),
@@ -240,27 +541,34 @@ pub struct View<'a> {
     pub edited: Vec<String>,
     pub open: Option<&'a FileRef>,
     pub toggles: &'a HashSet<String>,
-    /// The project's index (None while it is read), its name and folder.
+    /// The project's index (None while it is read), its tree, its name and
+    /// folder.
     pub index: Option<Arc<Vec<String>>>,
+    pub tree: Option<Rc<Tree>>,
     pub project: String,
     pub project_dir: &'a std::path::Path,
-    /// The right-click menu: its row and where.
-    pub menu: Option<&'a (crate::state::ExplorerItem, gpui::Point<gpui::Pixels>)>,
+    /// What the filter holds: only the files whose path holds it show.
+    pub query: &'a str,
+    /// The right-click menu: its row, where, and whether the row is on disk
+    /// (a file only in the chat has no folder to reveal).
+    pub menu: Option<(crate::state::ExplorerItem, gpui::Point<gpui::Pixels>, bool)>,
 }
 
-pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
-    let chat_shut = v.toggles.contains(&section_folded("chat"));
+fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
+    let filtering = !v.query.trim().is_empty();
+    // A filter looks through every section, folded or not.
+    let chat_shut = !filtering && v.toggles.contains(&section_folded("chat"));
     let open_rel = v
         .open
         .and_then(|o| o.path.as_deref())
         .and_then(|p| in_project(p, v.project_dir));
-    let chat = chat_rows(&v.files, &v.edited, v.open, open_rel.as_deref(), v.toggles);
+    let chat = chat_rows(&v.files, &v.edited, v.open, open_rel.as_deref(), v.toggles, v.query);
     let chat_count = chat.iter().filter(|r| r.folder.is_none()).count();
-    let project_shut = v.toggles.contains(&section_folded("project"));
+    let project_shut = !filtering && v.toggles.contains(&section_folded("project"));
     let project_empty = v.index.as_ref().is_some_and(|i| i.is_empty());
     // Nothing in the chat and nothing in its folder: only the tab's picture
     // and a line, no empty sections.
-    if chat_count == 0 && project_empty {
+    if chat_count == 0 && project_empty && !filtering {
         return super::art::empty_state(
             t,
             super::art::Art::Files,
@@ -311,23 +619,30 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
         // The project's tree folds open and shut under its header; a folder's
         // rows rise in as it opens.
         col = col.children(super::motion::fold("explorer-project", !project_shut, t, || {
-            let body = match &v.index {
-                Some(index) if !index.is_empty() => div()
-                    .flex()
-                    .flex_col()
-                    .children(project_rows(index, v.open, v.toggles, v.project_dir).into_iter().map(|r| {
-                        let id = SharedString::from(format!("explorer-tree-in-{}", r.key));
-                        super::motion::row_in_full(row(r, &state, t), id, 0, t)
-                    }))
-                    .into_any_element(),
-                _ => quiet("Reading the project…", t),
+            let body = match &v.tree {
+                Some(tree) => {
+                    let rows = project_rows(tree, v.open, v.toggles, v.project_dir, v.query);
+                    if rows.is_empty() && filtering {
+                        quiet("No files match.", t)
+                    } else {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .children(rows.into_iter().map(|r| {
+                                let id = SharedString::from(format!("explorer-tree-in-{}", r.key));
+                                super::motion::row_in_full(row(r, &state, t), id, 0, t)
+                            }))
+                            .into_any_element()
+                    }
+                }
+                None => quiet("Reading the project…", t),
             };
             Some(body)
         }));
     }
     // A closed menu plays its way out instead of vanishing.
-    let menu = super::motion::linger("explorer-menu", v.menu.cloned(), t.size.menu_out_ms)
-        .map(|((item, at), leaving)| context_menu(&item, at, leaving, &state, t));
+    let menu = super::motion::linger("explorer-menu", v.menu, t.size.menu_out_ms)
+        .map(|((item, at, disk), leaving)| context_menu(&item, at, disk, leaving, &state, t));
     div()
         .size_full()
         .child(col.cued(Ground::flat(t.extra.panel), t))
@@ -340,6 +655,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
 fn context_menu(
     item: &crate::state::ExplorerItem,
     at: gpui::Point<gpui::Pixels>,
+    disk: bool,
     leaving: bool,
     state: &Entity<AppState>,
     t: &Theme,
@@ -365,7 +681,10 @@ fn context_menu(
         (A::CopyPath, "icons/copy.svg", "Copy path", ""),
         (A::CopyRelative, "icons/copy.svg", "Copy relative path", ""),
     ]);
-    groups.push(vec![(A::Reveal, "icons/folder-open.svg", reveal, "")]);
+    // Only a file on disk has a folder to show.
+    if disk {
+        groups.push(vec![(A::Reveal, "icons/folder-open.svg", reveal, "")]);
+    }
     let mut menu = div()
         .id("explorer-menu")
         .w(px(232.))
@@ -523,7 +842,7 @@ fn row(r: Row, state: &Entity<AppState>, t: &Theme) -> AnyElement {
     let line = div()
         .id(SharedString::from(format!("explorer-{key}")))
         .flex_none()
-        .h(px(ROW_H))
+        .h(t.size.tree_row)
         .pl(px(8.))
         .pr(t.space.sm)
         .flex()
@@ -608,6 +927,79 @@ mod tests {
         }
     }
 
+    fn index() -> Vec<String> {
+        [
+            "README.md",
+            "src/",
+            "Cargo.toml",
+            "src/main.rs",
+            "src/ui/",
+            "src/ui/explorer.rs",
+            ".claude/",
+            ".claude/rules/",
+            ".claude/rules/ui.md",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
+    }
+
+    fn names(rows: &[TreeRow]) -> Vec<String> {
+        rows.iter()
+            .map(|r| format!("{}{}", "  ".repeat(r.depth), r.name))
+            .collect()
+    }
+
+    #[test]
+    fn folders_come_first_and_stay_shut_until_opened() {
+        let tree = Tree::new(&index());
+        let rows = tree.rows(&HashSet::new(), "");
+        assert_eq!(names(&rows), [".claude", "src", "Cargo.toml", "README.md"]);
+        let open: HashSet<String> = ["src".to_string()].into();
+        assert_eq!(
+            names(&tree.rows(&open, "")),
+            [
+                ".claude",
+                "src",
+                "  ui",
+                "  main.rs",
+                "Cargo.toml",
+                "README.md"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_filter_keeps_matches_and_the_folders_above_them_open() {
+        let tree = Tree::new(&index());
+        let rows = tree.rows(&HashSet::new(), "EXPLORER");
+        assert_eq!(names(&rows), ["src", "  ui", "    explorer.rs"]);
+        assert!(rows[0].open && rows[1].open);
+        assert!(tree.rows(&HashSet::new(), "nothing-like-it").is_empty());
+    }
+
+    #[test]
+    fn a_filter_keeps_only_matching_chat_files_with_their_folders_open() {
+        let files = vec![
+            f("plan.md", Some("docs/plan.md")),
+            f("a.rs", Some("src/ui/a.rs")),
+        ];
+        let folded: HashSet<String> = [chat_folded("src"), chat_folded("src/ui")].into();
+        let rows = chat_rows(&files, &[], None, None, &folded, "A.RS");
+        let shown: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(shown, ["src", "ui", "a.rs"]);
+    }
+
+    #[test]
+    fn fold_all_shuts_chat_folders_and_closes_project_folders() {
+        let files = vec![f("a.rs", Some("src/ui/a.rs"))];
+        let mut toggles: HashSet<String> = [project_open("src"), "other".to_string()].into();
+        fold_all_folders(&files, &mut toggles);
+        assert!(!toggles.contains(&project_open("src")));
+        assert!(toggles.contains(&chat_folded("src")) && toggles.contains(&chat_folded("src/ui")));
+        assert!(toggles.contains("other"));
+    }
+
     #[test]
     fn chat_files_sit_in_their_folders_folders_first() {
         let files = vec![
@@ -615,7 +1007,7 @@ mod tests {
             f("a.rs", Some("src/ui/a.rs")),
             f("notes.md", None),
         ];
-        let rows = chat_rows(&files, &[], None, None, &HashSet::new());
+        let rows = chat_rows(&files, &[], None, None, &HashSet::new(), "");
         let shown: Vec<(usize, &str, bool)> = rows
             .iter()
             .map(|r| (r.depth, r.name.as_str(), r.folder.is_some()))
@@ -638,7 +1030,7 @@ mod tests {
         let files = vec![f("plan.md", Some("docs/plan.md"))];
         let mut toggles = HashSet::new();
         toggles.insert(chat_folded("docs"));
-        let rows = chat_rows(&files, &[], None, None, &toggles);
+        let rows = chat_rows(&files, &[], None, None, &toggles, "");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].folder, Some(false));
     }
@@ -647,7 +1039,7 @@ mod tests {
     fn files_the_chat_edited_join_its_documents_once() {
         let files = vec![f("plan.md", Some("docs/plan.md"))];
         let edited = vec!["src/ui/a.rs".to_string(), "docs/plan.md".to_string()];
-        let rows = chat_rows(&files, &edited, None, Some("src/ui/a.rs"), &HashSet::new());
+        let rows = chat_rows(&files, &edited, None, Some("src/ui/a.rs"), &HashSet::new(), "");
         let shown: Vec<(&str, bool)> = rows.iter().map(|r| (r.name.as_str(), r.selected)).collect();
         assert_eq!(
             shown,

@@ -59,7 +59,6 @@ pub mod file_icon_map;
 pub mod file_icon_open;
 pub mod explorer;
 pub mod file_mark;
-pub mod files_pane;
 pub mod find_bar;
 pub mod goal_bar;
 pub mod goal_check;
@@ -292,8 +291,6 @@ gpui::actions!(
         ArchiveChat,
         OpenDocuments,
         ToggleSession,
-        ToggleFiles,
-        ShowChatFiles,
         ToggleDetailedView,
         ContinueInNewChat,
         CopyChatMarkdown,

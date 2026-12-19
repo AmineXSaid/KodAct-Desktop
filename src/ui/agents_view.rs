@@ -273,7 +273,6 @@ pub fn render(
     let compact_split = !v.full && v.runs.len() > 1;
     let equal_row = compact_split && v.runs.len() <= 3;
 
-    let full_state = state.clone();
     let jumper_open = ui_toggles.contains(super::AGENT_JUMPER);
     // The jumper ("4/9 ▾") only where the cards can't all show at once; a
     // few agents are all in the row, so the row alone switches between them
@@ -304,15 +303,6 @@ pub fn render(
                 }),
             )
     });
-
-    let full_button = super::button::Button::icon(
-        "agent-full-view",
-        if v.full { "icons/split.svg" } else { "icons/maximize-2.svg" },
-        if v.full { "Back to split view" } else { "Full view" },
-    )
-    .compact()
-    .selected(v.full)
-    .on_click(move |_, _, cx| full_state.update(cx, |s, cx| s.toggle_panel_full(cx)));
 
     let tabs_strip = super::agent_strip::render(
         v.runs,
@@ -347,8 +337,7 @@ pub fn render(
         .items_center()
         .gap(t.space.sm)
         .child(div().flex_1().min_w_0().child(tabs_strip))
-        .children(jumper)
-        .child(full_button);
+        .children(jumper);
 
     // ---- 2. Focused Agent Header + At-a-Glance Summary Strip ----
     let stopper = state.clone();
