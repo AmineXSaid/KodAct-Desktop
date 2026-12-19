@@ -2,7 +2,10 @@
 //! each drawn with theme tokens. Inline styles become text runs (bold,
 //! italic, strikethrough, links, and inline code in the mono face on a tint).
 //! Links (`[text](url)`, `<url>` and bare `http(s)://` addresses) open in
-//! the system browser when clicked, and show their address on hover.
+//! the system browser when clicked; a link to a path opens that file from
+//! the chat's folder; one that can open nothing reads as plain text. Links
+//! carry a faint underline, and under the pointer a full one and their
+//! address in a bubble at the window's bottom-left (`address_bubble`).
 //! Code blocks get a header with the language and a Copy button.
 //!
 //! Partial input is fine: a reply is re-parsed as it streams, and an
@@ -636,7 +639,10 @@ fn parse(src: &str) -> Vec<Block> {
             Event::End(TagEnd::Emphasis) => italic = false,
             Event::Start(Tag::Strikethrough) => strike = true,
             Event::End(TagEnd::Strikethrough) => strike = false,
-            Event::Start(Tag::Link { dest_url, .. }) => link = Some(dest_url.to_string()),
+            // A link that can't open anything stays plain text.
+            Event::Start(Tag::Link { dest_url, .. }) => {
+                link = usable_link(&dest_url).then(|| dest_url.to_string())
+            }
             Event::End(TagEnd::Link) => link = None,
             // Bare addresses in plain text become links too.
             Event::Text(t) if link.is_none() => {
@@ -763,75 +769,210 @@ pub fn selectable_plain(
 std::thread_local! {
     static HOVERED_LINKS: std::cell::RefCell<std::collections::HashMap<SharedString, Option<usize>>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
+    /// What the stretch under the pointer opens (its address, or "Open
+    /// name" for a file), and the text it is in.
+    static HOVER_WORDS: std::cell::RefCell<Option<(SharedString, SharedString)>> =
+        const { std::cell::RefCell::new(None) };
 }
 
+/// The words for the stretch under the pointer, for `address_bubble`.
+fn hover_words(t: &Target) -> SharedString {
+    match t {
+        Target::Link(url) => url.clone().into(),
+        Target::File(name) | Target::Path(name) => format!("Open {name}").into(),
+    }
+}
+
+/// Whether a link's text already reads as where it goes, so the address
+/// bubble would only repeat it: the address itself, give or take its
+/// scheme, a `mailto:`, a `www.` or a closing slash.
+fn says_the_same(shown: &str, words: &str) -> bool {
+    fn bare(s: &str) -> &str {
+        let s = s.trim();
+        let s = ["https://", "http://", "mailto:"]
+            .iter()
+            .find_map(|p| s.strip_prefix(p))
+            .unwrap_or(s);
+        let s = s.strip_prefix("www.").unwrap_or(s);
+        s.strip_suffix('/').unwrap_or(s)
+    }
+    !shown.trim().is_empty() && bare(shown).eq_ignore_ascii_case(bare(words))
+}
+
+/// Where the link under the pointer goes, in a small bubble at the window's
+/// bottom-left corner, over the status bar, as a browser shows it: away from
+/// the reply, so it never covers the words around the link.
+pub fn address_bubble(t: &Theme) -> Option<AnyElement> {
+    let words = HOVER_WORDS.with(|w| w.borrow().as_ref().map(|(_, words)| words.clone()))?;
+    Some(
+        div()
+            .absolute()
+            .left_0()
+            .bottom_0()
+            .h(t.size.statusbar)
+            .max_w(px(640.))
+            .px(t.space.md)
+            .flex()
+            .items_center()
+            .bg(t.extra.composer_bg)
+            .border_t_1()
+            .border_r_1()
+            .border_color(t.extra.composer_edge)
+            .rounded_tr(t.radius.small)
+            .text_size(t.text.caption)
+            .text_color(t.colors.text_muted)
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(words),
+            )
+            .into_any_element(),
+    )
+}
+
+/// How strongly a link's underline shows: a faint line at rest, so a link
+/// can be told from the words around it without hunting for it with the
+/// mouse, and a full, thicker one under the pointer, on a soft wash of the
+/// link's own ink so the hover reads at a glance on a black ground too.
+const LINK_LINE_REST: f32 = 0.38;
+const LINK_LINE_HOVER: f32 = 1.0;
+/// The wash under a hovered link: stronger for light ink on a dark ground,
+/// where a faint grey barely shows against black.
+const LINK_WASH_ON_DARK: f32 = 0.22;
+const LINK_WASH_ON_LIGHT: f32 = 0.12;
+
+/// A text's clickable stretches: range, what it opens, underlined or not.
+type Stretches = [(std::ops::Range<usize>, SharedString, bool)];
+
+/// Which stretch of a text is at `at`, if any. The text's own bounds: the
+/// hover is about the words, wherever the hover layer sits.
+fn stretch_at(
+    layout: &TextLayout,
+    stretches: &Stretches,
+    at: gpui::Point<gpui::Pixels>,
+) -> Option<usize> {
+    if !layout.bounds().contains(&at) {
+        return None;
+    }
+    let ix = layout.index_for_position(at).ok()?;
+    stretches.iter().position(|(r, _, _)| r.contains(&ix))
+}
+
+/// Note which stretch of the text `key` is under the pointer, and what the
+/// address bubble shows for it. True when that changed.
+fn set_hover(key: &SharedString, stretches: &Stretches, next: Option<usize>) -> bool {
+    let changed = HOVERED_LINKS.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.get(key).copied().flatten() == next {
+            return false;
+        }
+        match next {
+            Some(v) => m.insert(key.clone(), Some(v)),
+            None => m.remove(key),
+        };
+        true
+    });
+    if changed {
+        // The bubble follows: this text's stretch, or none if the pointer
+        // left the one this text had shown.
+        HOVER_WORDS.with(|w| {
+            let mut w = w.borrow_mut();
+            match next.and_then(|i| stretches.get(i)) {
+                Some((_, words, _)) if !words.is_empty() => {
+                    *w = Some((key.clone(), words.clone()))
+                }
+                // Nothing to add (the text is the address): clear any
+                // bubble this text had shown.
+                Some(_) | None if w.as_ref().is_some_and(|(k, _)| k == key) => *w = None,
+                _ => {}
+            }
+        });
+    }
+    changed
+}
+
+/// The hover layer over a text's clickable stretches: the underline under
+/// each link (faint at rest, full under the pointer) and, for any stretch
+/// under the pointer, what it opens for `address_bubble`. Each stretch:
+/// its range, what it opens, and whether it is underlined (links are; file
+/// chips have their pill).
 fn link_underlines(
     key: SharedString,
     layout: TextLayout,
-    ranges: Vec<std::ops::Range<usize>>,
+    stretches: Vec<(std::ops::Range<usize>, SharedString, bool)>,
     color: gpui::Hsla,
 ) -> impl IntoElement {
-    let ranges = std::rc::Rc::new(ranges);
+    let ranges = std::rc::Rc::new(stretches);
     canvas(
         |_, _, _| {},
-        move |bounds, _, window, _| {
-            let hovered = HOVERED_LINKS.with(|m| m.borrow().get(&key).copied().flatten());
-            if let Some(ix) = hovered {
-                if let Some(r) = ranges.get(ix) {
-                    let line = layout.line_height();
-                    let text = layout.text();
-                    for b in rows(&layout, &text, r.clone(), line) {
-                        let y = b.origin.y + b.size.height - px(1.);
-                        let ul = Bounds::new(point(b.origin.x, y), size(b.size.width, px(1.)));
-                        window.paint_quad(fill(ul, color));
+        move |_, _, window, _| {
+            // Where the pointer is now: the text may have moved under a
+            // still pointer (the side panel opened, the chat scrolled), and
+            // a hover from where it was would stay stuck.
+            let hovered = stretch_at(&layout, &ranges, window.mouse_position());
+            if set_hover(&key, &ranges, hovered) {
+                window.on_next_frame(|window, _| window.refresh());
+            }
+            let line = layout.line_height();
+            let text = layout.text();
+            let wash_strength = if color.l > 0.5 {
+                LINK_WASH_ON_DARK
+            } else {
+                LINK_WASH_ON_LIGHT
+            };
+            for (ix, (r, _, underlined)) in ranges.iter().enumerate() {
+                if !underlined {
+                    continue;
+                }
+                let hover = hovered == Some(ix);
+                let (strength, thick) = if hover {
+                    (LINK_LINE_HOVER, px(1.5))
+                } else {
+                    (LINK_LINE_REST, px(1.))
+                };
+                for b in rows(&layout, &text, r.clone(), line) {
+                    if hover {
+                        let pad = px(2.);
+                        let wash = Bounds::new(
+                            point(b.origin.x - pad, b.origin.y - px(1.)),
+                            size(b.size.width + pad * 2., b.size.height + px(2.)),
+                        );
+                        window.paint_quad(
+                            fill(wash, color.opacity(wash_strength)).corner_radii(px(3.)),
+                        );
                     }
+                    let y = b.origin.y + b.size.height - thick;
+                    let ul = Bounds::new(point(b.origin.x, y), size(b.size.width, thick));
+                    window.paint_quad(fill(ul, color.opacity(strength)));
                 }
             }
             let k_ev = key.clone();
             let l_ev = layout.clone();
             let r_ev = ranges.clone();
-            window.on_mouse_event(
-                move |ev: &gpui::MouseMoveEvent, phase, window, _| {
-                    if phase != gpui::DispatchPhase::Bubble {
-                        return;
-                    }
-                    let next = if bounds.contains(&ev.position) {
-                        l_ev.index_for_position(ev.position)
-                            .ok()
-                            .and_then(|idx| r_ev.iter().position(|r| r.contains(&idx)))
-                    } else {
-                        None
-                    };
-                    let changed = HOVERED_LINKS.with(|m| {
-                        let mut m = m.borrow_mut();
-                        let prev = m.get(&k_ev).copied().flatten();
-                        if prev != next {
-                            match next {
-                                Some(v) => {
-                                    m.insert(k_ev.clone(), Some(v));
-                                }
-                                None => {
-                                    m.remove(&k_ev);
-                                }
-                            }
-                            true
-                        } else {
-                            false
-                        }
-                    });
-                    if changed {
-                        window.refresh();
-                    }
-                },
-            );
+            window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, window, _| {
+                if phase != gpui::DispatchPhase::Bubble {
+                    return;
+                }
+                if set_hover(&k_ev, &r_ev, stretch_at(&l_ev, &r_ev, ev.position)) {
+                    window.refresh();
+                }
+            });
         },
     )
+    // Pinned to the top: an absolute element with no inset sits where the
+    // flow would put it, which is below the text, one line too low.
     .absolute()
+    .top_0()
+    .left_0()
     .size_full()
 }
 
-/// The text, with its links clickable (opened in the system browser) and
-/// underlined on hover only; plain text when it has none. Either way
+/// The text, with its links clickable (opened in the system browser, or a
+/// path from the chat's folder) and underlined, faintly at rest and fully
+/// under the pointer; plain text when it has none. Either way
 /// it can be selected to copy part of it (`select.rs`).
 fn linked(
     id: ElementId,
@@ -841,17 +982,27 @@ fn linked(
     t: &Theme,
 ) -> AnyElement {
     let key = SharedString::from(format!("{id:?}"));
+    let stretches: Vec<(std::ops::Range<usize>, SharedString, bool)> = targets(spans)
+        .into_iter()
+        .map(|(r, tgt)| {
+            let underlined = matches!(tgt, Target::Link(_) | Target::Path(_));
+            let words = hover_words(&tgt);
+            // A link whose text is already its address needs no bubble
+            // saying it again.
+            let words = match text.get(r.clone()) {
+                Some(shown) if says_the_same(shown, &words) => SharedString::default(),
+                _ => words,
+            };
+            (r, words, underlined)
+        })
+        .collect();
     let runs = super::select::prepare(&key, &text, runs, t.colors.primary_tint);
     let text = StyledText::new(text).with_runs(runs);
     let layout = text.layout().clone();
     let code = code_ranges(spans);
     let files = file_chips(spans);
-    let link_ranges: Vec<std::ops::Range<usize>> = targets(spans)
-        .into_iter()
-        .filter_map(|(r, tgt)| matches!(tgt, Target::Link(_)).then_some(r))
-        .collect();
     let el = linked_text(id, spans, text);
-    let el = if code.is_empty() && link_ranges.is_empty() {
+    let el = if code.is_empty() && stretches.is_empty() {
         el
     } else {
         // The chips paint first, then text + hover underlines; file icons last.
@@ -859,12 +1010,12 @@ fn linked(
             .relative()
             .when(!code.is_empty(), |d| d.child(chips(layout.clone(), code, t)))
             .child(el)
-            .when(!link_ranges.is_empty(), |d| {
+            .when(!stretches.is_empty(), |d| {
                 d.child(link_underlines(
                     key.clone(),
                     layout.clone(),
-                    link_ranges,
-                    t.extra.reply_link.opacity(0.65),
+                    stretches,
+                    t.extra.reply_link,
                 ))
             })
             .when(!files.is_empty(), |d| {
@@ -1190,6 +1341,9 @@ enum Target {
     Link(String),
     /// A file chip: the file's name or path, opened from the chat's folder.
     File(String),
+    /// A link to a path (`[the plan](docs/PLAN.md)`): opened from the
+    /// chat's folder, like a file chip.
+    Path(String),
 }
 
 /// The clickable stretches of laid-out text: its links (neighbouring spans
@@ -1197,6 +1351,8 @@ enum Target {
 fn targets(spans: &[Span]) -> Vec<(std::ops::Range<usize>, Target)> {
     let mut out: Vec<(std::ops::Range<usize>, Target)> = vec![];
     let mut at = 0;
+    // The address of the link the last pushed stretch belongs to.
+    let mut last_link: Option<String> = None;
     for (s, lead, body, trail) in laid(spans) {
         let len = body.len();
         // A link's code keeps its padding inside the link.
@@ -1208,10 +1364,23 @@ fn targets(spans: &[Span]) -> Vec<(std::ops::Range<usize>, Target)> {
         if let Some(url) = &s.link {
             // Neighbouring spans of one link (bold inside it) join up.
             match out.last_mut() {
-                Some((r, Target::Link(u))) if u == url && r.end == from => r.end = to,
-                _ => out.push((from..to, Target::Link(url.clone()))),
+                Some((r, _)) if last_link.as_deref() == Some(url.as_str()) && r.end == from => {
+                    r.end = to
+                }
+                _ => out.push((
+                    from..to,
+                    match file_link(url) {
+                        Some(path) => Target::Path(path),
+                        None => Target::Link(url.clone()),
+                    },
+                )),
             }
-        } else if s.code && file_like(&s.text) {
+            last_link = Some(url.clone());
+            at += lead + len + trail;
+            continue;
+        }
+        last_link = None;
+        if s.code && file_like(&s.text) {
             out.push((from..to, Target::File(s.text.clone())));
         }
         at += lead + len + trail;
@@ -1225,27 +1394,45 @@ fn linked_text(id: ElementId, spans: &[Span], text: StyledText) -> AnyElement {
         return text.into_any_element();
     }
     let ranges: Vec<_> = found.iter().map(|(r, _)| r.clone()).collect();
-    let found = std::rc::Rc::new(found);
-    let (open, tip) = (found.clone(), found);
+    let open = std::rc::Rc::new(found);
     InteractiveText::new(id, text)
         .on_click(ranges, move |i, window, cx| match &open[i].1 {
             Target::Link(url) => open_link(url, cx),
-            Target::File(name) => window.dispatch_action(
+            Target::File(name) | Target::Path(name) => window.dispatch_action(
                 Box::new(super::OpenFileChip {
                     name: name.clone().into(),
                 }),
                 cx,
             ),
         })
-        .tooltip(move |ix, window, cx| {
-            let (_, target) = tip.iter().find(|(r, _)| r.contains(&ix))?;
-            let words = match target {
-                Target::Link(url) => url.clone(),
-                Target::File(name) => format!("Open {name}"),
-            };
-            Some(gpui::component::tooltip::Tooltip::new(words).build(window, cx))
-        })
         .into_any_element()
+}
+
+/// A link to a path in the chat's folder (`docs/PLAN.md`, `./src/a.rs#L4`):
+/// the path, without any `#part` or `?query`. None for an address with a
+/// scheme (`https:`, `mailto:`, `javascript:`) or a link to a heading only.
+fn file_link(url: &str) -> Option<String> {
+    let u = url.trim();
+    let scheme = u.find(':').is_some_and(|i| {
+        i > 1
+            && u[..i]
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+    });
+    if scheme || u.starts_with("//") {
+        return None;
+    }
+    let path = u.split(['#', '?']).next().unwrap_or_default();
+    let path = path.replace("%20", " ");
+    let path = path.trim_start_matches("./").trim();
+    (!path.is_empty()).then(|| path.to_string())
+}
+
+/// Whether a link can do anything when clicked: open in the browser or
+/// mail app, or open a file in the chat's folder. Anything else
+/// (`javascript:`, `file:`, a link to a heading) reads as plain text.
+fn usable_link(url: &str) -> bool {
+    openable(url) || file_link(url).is_some()
 }
 
 /// Open a link from a reply: web and mail addresses go to the system's
@@ -1356,7 +1543,8 @@ fn run_list(
         runs.push(TextRun {
             len: shown.len(),
             font: f,
-            // Links take reply_link (#f5f5f5) with hover-only underline via `link_underlines`;
+            // Links take reply_link (#f5f5f5) with a faint underline that
+            // firms up on hover (`link_underlines`);
             // inline code sits on a neutral pill.
             color: if s.link.is_some() {
                 t.extra.reply_link
@@ -2350,6 +2538,18 @@ pub fn lang_of(path: &str) -> &str {
 mod tests {
 
     #[test]
+    fn a_link_that_shows_its_address_says_it_once() {
+        assert!(says_the_same(
+            "https://docs.kodact.dev/chat",
+            "https://docs.kodact.dev/chat"
+        ));
+        assert!(says_the_same("kodact.dev", "https://www.kodact.dev/"));
+        assert!(says_the_same("help@kodact.dev", "mailto:help@kodact.dev"));
+        assert!(!says_the_same("the release notes", "https://kodact.dev/releases/0.9"));
+        assert!(!says_the_same("support", "mailto:help@kodact.dev"));
+    }
+
+    #[test]
     fn front_matter_reads_as_yaml_not_a_heading() {
         let out = super::fence_front_matter("---\nname: KodAct\ncolors: x\n---\n# Title\n");
         assert_eq!(out, "```yaml\nname: KodAct\ncolors: x\n```\n# Title\n");
@@ -2754,6 +2954,70 @@ mod tests {
         assert!(!openable("javascript:alert(1)"));
         assert!(!openable("file:///etc/passwd"));
         assert!(!openable("docs/readme.md"));
+    }
+
+    #[test]
+    fn path_links_open_from_the_folder() {
+        assert_eq!(file_link("docs/PLAN.md"), Some("docs/PLAN.md".into()));
+        assert_eq!(file_link("./src/a.rs#L4"), Some("src/a.rs".into()));
+        assert_eq!(
+            file_link("notes/my%20plan.md?x=1"),
+            Some("notes/my plan.md".into())
+        );
+        assert_eq!(file_link("C:/work/a.md"), Some("C:/work/a.md".into()));
+        assert_eq!(file_link("#usage"), None);
+        assert_eq!(file_link("https://x.test/a.md"), None);
+        assert_eq!(file_link("mailto:a@b.test"), None);
+        assert_eq!(file_link("javascript:alert(1)"), None);
+        assert_eq!(file_link("file:///etc/passwd"), None);
+        assert_eq!(file_link("//cdn.test/x.js"), None);
+    }
+
+    #[test]
+    fn links_that_open_nothing_read_as_text() {
+        let b = parse("[run](javascript:alert(1)), [top](#usage) and [the plan](docs/PLAN.md).");
+        let Block::Para(p) = &b[0] else {
+            panic!("{:?}", b[0])
+        };
+        let links: Vec<(&str, &str)> = p
+            .iter()
+            .filter_map(|s| s.link.as_deref().map(|l| (s.text.as_str(), l)))
+            .collect();
+        assert_eq!(links, [("the plan", "docs/PLAN.md")]);
+        // A path link opens as a file, not in the browser.
+        assert!(matches!(
+            targets(p).as_slice(),
+            [(_, Target::Path(path))] if path == "docs/PLAN.md"
+        ));
+    }
+
+    #[test]
+    fn one_link_in_two_styles_is_one_stretch() {
+        let spans = [
+            Span {
+                text: "the ".into(),
+                link: Some("docs/a.md".into()),
+                ..Default::default()
+            },
+            Span {
+                text: "plan".into(),
+                bold: true,
+                link: Some("docs/a.md".into()),
+                ..Default::default()
+            },
+            Span {
+                text: "next".into(),
+                link: Some("docs/b.md".into()),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(
+            targets(&spans),
+            vec![
+                (0..8, Target::Path("docs/a.md".into())),
+                (8..12, Target::Path("docs/b.md".into())),
+            ]
+        );
     }
 
     #[test]
