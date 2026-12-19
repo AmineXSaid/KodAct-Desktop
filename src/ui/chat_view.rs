@@ -1410,7 +1410,7 @@ fn waiting_line(t: &crate::theme::Theme, detail: Option<String>, docked: bool) -
         .flex()
         .items_center()
         .gap(t.space.tight)
-        .min_h(px(24.))
+        .min_h(px(WORKING_MARK + 2.))
         .mt(px(4.))
         .text_size(t.text.body_sm)
         // The hand in plum, as everywhere a chat waits on you.
@@ -1453,6 +1453,9 @@ fn waiting_line(t: &crate::theme::Theme, detail: Option<String>, docked: bool) -
 /// KodAct's working line: the ember mark (`activity.rs`), the step in bold
 /// words, then for how long and about how much it has written. The mark
 /// alone moves: the words hold still so they can be read.
+/// The working line's mark, px: big enough that its rings read as 3D.
+const WORKING_MARK: f32 = 26.;
+
 fn working_line(
     t: &crate::theme::Theme,
     activity: Activity,
@@ -1474,24 +1477,26 @@ fn working_line(
         .min_h(px(24.))
         .mt(px(4.))
         .text_size(t.text.body_sm)
-        // The mark in blue, as everywhere work is going on; the
+        // The garnet gyro, as everywhere work is going on; the
         // words say what kind of step it is. In the lead gutter, so it
         // stands in the column of the calls above it.
         .child(
             super::lead(
                 // Thinking: one slow moon; any other work: three fast ones.
+                // Drawn at WORKING_MARK, wider than the gutter: it spills
+                // evenly both sides, so its rings have room to turn.
                 if activity == Activity::Thinking {
-                    super::activity::thinking(t, f32::from(t.size.icon_sm), "working-mark-think")
+                    super::activity::thinking(t, WORKING_MARK, "working-mark-think")
                 } else {
                     super::activity::heat(
                         t,
-                        f32::from(t.size.icon_sm),
+                        WORKING_MARK,
                         SharedString::from(format!("working-mark-{activity:?}")),
                     )
                 },
                 t,
             )
-            .mr(px(2.)),
+            .mr(px(6.)),
         )
         .child({
             // New words rise into place as the old give way.

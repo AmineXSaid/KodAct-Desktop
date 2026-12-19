@@ -51,13 +51,13 @@ fn mix(a: Hsla, b: Hsla, k: f32) -> Hsla {
 /// work in progress (the working line, a chat in the sidebar, a task, an
 /// agent, a running step).
 ///
-/// Drawn as a lit sphere with three moons orbiting it fast, in the working
-/// blue (`moons.rs`).
+/// Drawn as a garnet ball inside two thin rings that turn in 3D, a bead on
+/// each (`moons.rs`).
 pub fn heat(t: &crate::theme::Theme, size: f32, id: impl Into<ElementId>) -> AnyElement {
     super::moons::moons(t, super::moons::Orbit::Working, size, id)
 }
 
-/// Thinking: one moon circling the sphere slowly, in the reasoning sky.
+/// Thinking: the same gyro, slower, with one bead.
 pub fn thinking(t: &crate::theme::Theme, size: f32, id: impl Into<ElementId>) -> AnyElement {
     super::moons::moons(t, super::moons::Orbit::Thinking, size, id)
 }

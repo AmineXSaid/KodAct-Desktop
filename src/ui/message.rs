@@ -1511,9 +1511,11 @@ fn thinking(
                 .items_center()
                 .justify_center()
                 .child(if streaming {
+                    // Wider than its 16 px slot, spilling evenly both
+                    // sides, so the turning rings can be seen.
                     super::activity::thinking(
                         t,
-                        f32::from(t.size.icon_sm),
+                        22.,
                         SharedString::from(format!("think-moon-{key}")),
                     )
                 } else {
