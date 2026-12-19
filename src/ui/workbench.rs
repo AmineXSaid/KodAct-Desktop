@@ -650,6 +650,9 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                 live,
                 key,
             };
+            let plan_live =
+                v.working && todos.iter().any(|(s, _)| *s == ToolStatus::Running);
+            let browser_live = agent_browsing(v.messages, v.working);
             super::lens::Lens::new(
                 vec![
                     item(
@@ -658,7 +661,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                         "icons/rows-3.svg",
                         None,
                         false,
-                        "",
+                        "1",
                     ),
                     // The Plan's count is in its list's head ("3 of 5"),
                     // so its tab doesn't say it again.
@@ -667,8 +670,8 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                         "Plan",
                         "icons/square-check.svg",
                         None,
-                        false,
-                        "1",
+                        plan_live,
+                        "2",
                     ),
                     item(
                         PanelTab::Agents,
@@ -676,7 +679,7 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                         "icons/network.svg",
                         of(v.agents.len() - running, v.agents.len()),
                         running > 0,
-                        "2",
+                        "3",
                     ),
                     // Files counts its own ("In this chat 3"), as Plan does.
                     item(
@@ -685,21 +688,22 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                         "icons/file.svg",
                         None,
                         false,
-                        "3",
+                        "4",
                     ),
                     item(
                         PanelTab::Browser,
                         "Browser",
                         "icons/globe.svg",
                         None,
-                        false,
-                        "4",
+                        browser_live,
+                        "5",
                     ),
                 ]
                 .into_iter()
                 .filter(|i| v.subagents || i.which != PanelTab::Agents)
                 .collect(),
                 v.tab,
+                v.width < 360.,
                 state.clone(),
             )
         },

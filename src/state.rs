@@ -2361,6 +2361,8 @@ pub enum Confirm {
         chat: usize,
         body: String,
     },
+    /// Ask KodAct to commit, push and open a pull request?
+    CreatePr { chat: usize },
 }
 
 /// A command `/` offers, and the group it is listed under.
@@ -10322,6 +10324,11 @@ fix everything under 8, render it again to check, then tell me the scores before
     }
 
     pub fn close_panel(&mut self, cx: &mut Context<Self>) {
+        self.doc_live = None;
+        self.doc_finding = false;
+        self.sheet_edits.clear();
+        self.sheet_extra_rows.clear();
+        self.sheet_extra_cols.clear();
         self.doc = None;
         self.panel = None;
         self.panel_full = false;

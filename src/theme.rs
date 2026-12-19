@@ -1425,6 +1425,10 @@ pub struct Sizes {
     pub side_gear: Pixels,       // 14: Settings at the sidebar's foot
     pub side_branch: Pixels,     // 120: the most a project row's branch takes
     pub side_leading: f32,       // 1.2
+    pub lens_open: Pixels,          // 136: the side panel's open view pill
+    pub lens_open_narrow: Pixels,   // 104: the open view pill when the panel is tight
+    pub lens_closed: Pixels,        // 30: a closed view tab in the Lens
+    pub lens_h: Pixels,             // 28: the Lens tab row's height
 }
 
 impl Default for Sizes {
@@ -1566,6 +1570,10 @@ impl Default for Sizes {
             side_gear: px(14.),
             side_branch: px(120.),
             side_leading: 1.2,
+            lens_open: px(136.),
+            lens_open_narrow: px(104.),
+            lens_closed: px(30.),
+            lens_h: px(28.),
         }
     }
 }

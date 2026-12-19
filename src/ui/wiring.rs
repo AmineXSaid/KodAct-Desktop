@@ -128,6 +128,13 @@ pub fn render(t: &Theme, nodes: Vec<Node>, key: &str) -> AnyElement {
                     .text_color(t.colors.text_subtle)
                     .children(when),
             )
+            .when(n.on_click.is_some(), |d| {
+                d.child(super::icon(
+                    "icons/chevron-right.svg",
+                    t.size.icon_xs,
+                    t.colors.text_subtle,
+                ))
+            })
             .when_some(n.tip.clone(), |d, tip| {
                 d.tooltip(move |w, cx| gpui::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
             })

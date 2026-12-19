@@ -259,6 +259,10 @@ fn render() -> String {
         ),
         ("tool_btn", z.tool_btn, "a toolbar button"),
         ("thumb_rail", z.thumb_rail, "the thumbnail rail"),
+        ("lens_open", z.lens_open, "the side panel's open view pill"),
+        ("lens_open_narrow", z.lens_open_narrow, "the open view pill when the panel is tight"),
+        ("lens_closed", z.lens_closed, "a closed view tab in the Lens"),
+        ("lens_h", z.lens_h, "the Lens tab row's height"),
     ] {
         let _ = writeln!(w, "- `{name}`: {}px, {role}", px(v));
     }

@@ -27,6 +27,7 @@ use crate::theme::Theme;
 
 /// A file the chat changed, with its first change in the transcript.
 struct Changed {
+    target: SharedString,
     name: SharedString,
     /// As the card lists it: the folder and the name ("ui/markdown.rs").
     label: SharedString,
@@ -78,6 +79,7 @@ fn changes(messages: &[Message]) -> Vec<Changed> {
                     out.push((
                         c.target.clone(),
                         Changed {
+                            target: c.target.clone(),
                             label: label.into(),
                             name: name.into(),
                             adds,
@@ -371,21 +373,38 @@ fn environment(
         .text_size(t.text.body_sm)
         .child(line(
             "Runs on",
-            div()
-                .id("session-remote")
-                .map(|d| super::button::reachable(d, t))
-                .min_w_0()
-                .cursor_pointer()
-                .hover(move |d| d.text_color(hover))
-                .tooltip(|w, cx| {
-                    gpui::component::tooltip::Tooltip::new("Remote connection (Ctrl+Alt+O)")
+            {
+                let bg_hover = t.colors.hover;
+                div()
+                    .id("session-remote")
+                    .map(|d| super::button::reachable(d, t))
+                    .min_w_0()
+                    .px(t.space.xs)
+                    .mx(-t.space.xs)
+                    .rounded(t.radius.small)
+                    .flex()
+                    .items_center()
+                    .gap(t.space.tight)
+                    .cursor_pointer()
+                    .hover(move |d| d.bg(bg_hover).text_color(hover))
+                    .tooltip(|w, cx| {
+                        let shortcut = super::shortcuts::keys("secondary-alt-o").join("+");
+                        gpui::component::tooltip::Tooltip::new(format!(
+                            "Remote connection ({shortcut})"
+                        ))
                         .build(w, cx)
-                })
-                .child(text(runs_on.into()))
-                .on_click(|_, window, cx| {
-                    window.dispatch_action(Box::new(crate::OpenRemoteMenu), cx)
-                })
-                .into_any_element(),
+                    })
+                    .child(div().min_w_0().flex_1().child(text(runs_on.into())))
+                    .child(super::icon(
+                        "icons/chevron-right.svg",
+                        t.size.icon_xs,
+                        t.colors.text_subtle,
+                    ))
+                    .on_click(|_, window, cx| {
+                        window.dispatch_action(Box::new(crate::OpenRemoteMenu), cx)
+                    })
+                    .into_any_element()
+            },
         ))
         .child(line(
             "Folder",
@@ -492,46 +511,7 @@ fn move_chat(state: &Entity<AppState>, chat: usize, at: gpui::Point<gpui::Pixels
     })
 }
 
-/// The thinking budgets offered: the model's default, none, then a few
-/// sizes (tokens).
-pub const BUDGETS: [(Option<u32>, &str); 5] = [
-    (None, "Auto"),
-    (Some(0), "Off"),
-    (Some(4_000), "4K"),
-    (Some(16_000), "16K"),
-    (Some(32_000), "32K"),
-];
-
-/// How long the model may think before it answers: KodAct CLI's
-/// `set_max_thinking_tokens`, for every chat from its next request.
-pub(super) fn thinking(t: &Theme, state: &Entity<AppState>, s: &AppState) -> AnyElement {
-    let mut seg = super::button::Segmented::new("session-thinking", "Thinking budget");
-    for (tokens, label) in BUDGETS {
-        let st = state.clone();
-        seg = seg.option(label, s.thinking_budget == tokens, move |_, _, cx| {
-            st.update(cx, |s, cx| s.set_thinking_budget(tokens, cx))
-        });
-    }
-    div()
-        .flex()
-        .flex_col()
-        .gap(t.space.sm)
-        .child(div().flex().child(seg))
-        .child(
-            div()
-                .text_size(t.text.caption)
-                .text_color(t.colors.text_muted)
-                .child(match s.thinking_budget {
-                    None => "The model thinks as long as it usually does.".to_string(),
-                    Some(0) => "The model answers without thinking first.".to_string(),
-                    Some(n) => format!(
-                        "The model thinks for at most {} tokens a reply.",
-                        n / 1000 * 1000
-                    ),
-                }),
-        )
-        .into_any_element()
-}
+pub(super) const PR_PROMPT: &str = "Commit these changes on a new branch, push it, and open a pull request with gh: a clear title, and a summary of what changed and why.";
 
 /// The most nodes the wiring draws before it sums up the rest.
 const WIRED: usize = 8;
@@ -880,7 +860,14 @@ fn quiet_kind(name: &str) -> &'static str {
     }
 }
 
-fn changed(t: &Theme, state: &Entity<AppState>, files: &[Changed], pr: bool) -> AnyElement {
+fn changed(
+    t: &Theme,
+    state: &Entity<AppState>,
+    chat: usize,
+    busy: bool,
+    files: &[Changed],
+    pr: bool,
+) -> AnyElement {
     let hover = t.colors.hover;
     if files.is_empty() {
         return div()
@@ -895,12 +882,17 @@ fn changed(t: &Theme, state: &Entity<AppState>, files: &[Changed], pr: bool) -> 
         .gap(px(2.))
         .children(files.iter().enumerate().map(|(i, f)| {
             let (st, (m, b)) = (state.clone(), f.at);
+            let st_diff = state.clone();
+            let target = f.target.clone();
+            let diff_msg = f.last.0;
+            let grp: SharedString = format!("session-file-row-{i}").into();
             // A file changed meanwhile rises in at the top, as the rest
             // make room.
             let id = SharedString::from(format!("session-file-in-{}", f.label));
             let row = div()
                 .id(("session-file", i))
                 .map(|d| super::button::reachable(d, t))
+                .group(grp.clone())
                 .flex()
                 .items_center()
                 .gap(t.space.sm)
@@ -909,6 +901,9 @@ fn changed(t: &Theme, state: &Entity<AppState>, files: &[Changed], pr: bool) -> 
                 .rounded(t.radius.button)
                 .cursor_pointer()
                 .hover(move |d| d.bg(hover))
+                .tooltip(|w, cx| {
+                    gpui::component::tooltip::Tooltip::new("Jump to edit in chat").build(w, cx)
+                })
                 .text_size(t.text.body_sm)
                 .text_color(t.colors.text)
                 // A quiet Tabler mark for its kind, grey as the rest of
@@ -924,6 +919,28 @@ fn changed(t: &Theme, state: &Entity<AppState>, files: &[Changed], pr: bool) -> 
                         .child(f.label.clone()),
                 )
                 .child(super::message::diff_counts(f.adds, f.dels, t))
+                .when(f.adds > 0 || f.dels > 0, |d| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .invisible()
+                            .group_hover(grp.clone(), |d| d.visible())
+                            .child(
+                                super::button::Button::icon(
+                                    ("session-file-diff", i),
+                                    "icons/panel-right.svg",
+                                    "Open diff in side panel",
+                                )
+                                .compact()
+                                .on_click(move |_, _, cx| {
+                                    cx.stop_propagation();
+                                    st_diff.update(cx, |s, cx| {
+                                        s.open_change(chat, diff_msg, &target, None, cx)
+                                    });
+                                }),
+                            ),
+                    )
+                })
                 // To where it changed, in the conversation.
                 .on_click(move |_, _, cx| st.update(cx, |s, cx| s.jump_to_block(m, b, cx)));
             super::motion::row_in_full(row, id, i, t)
@@ -931,24 +948,21 @@ fn changed(t: &Theme, state: &Entity<AppState>, files: &[Changed], pr: bool) -> 
         // Create PR, across the card's foot, once the work is done.
         .when(pr, |d| {
             let st = state.clone();
-            d.child(
-                div().pt(t.space.sm).child(
-                    super::button::Button::secondary("session-pr", "Create PR")
-                        .compact()
-                        .with_icon("icons/git-pull-request.svg")
-                        .animated(true)
-                        .on_click(move |_, _, cx| {
-                            st.update(cx, |s, cx| {
-                                s.send(
-                                    "Commit these changes on a new branch, push it, and open a pull request \
-                                     with gh: a clear title, and a summary of what changed and why."
-                                        .into(),
-                                    cx,
-                                )
-                            })
-                        }),
-                ),
-            )
+            let mut pr_btn = super::button::Button::secondary("session-pr", "Create PR")
+                .compact()
+                .with_icon("icons/git-pull-request.svg")
+                .animated(true)
+                .disabled(busy)
+                .on_click(move |_, _, cx| {
+                    st.update(cx, |s, cx| {
+                        s.confirm = Some(crate::state::Confirm::CreatePr { chat });
+                        cx.notify();
+                    })
+                });
+            if busy {
+                pr_btn = pr_btn.describe("Wait for the reply to finish").tooltip(true);
+            }
+            d.child(div().pt(t.space.sm).child(pr_btn))
         })
         .into_any_element()
 }
@@ -1081,7 +1095,7 @@ pub fn body(t: &Theme, state: &Entity<AppState>, s: &AppState, chat: usize) -> A
                 super::message::diff_counts(adds, dels, t).into_any_element()
             }),
             // A worktree chat finishes its work from the Worktree card.
-            changed(t, state, &files, in_folder && c.worktree.is_none()),
+            changed(t, state, chat, s.busy(), &files, in_folder && c.worktree.is_none()),
         ));
     div()
         .px(t.space.md)

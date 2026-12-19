@@ -303,6 +303,22 @@ pub fn popover(
                 .flex()
                 .flex_col()
                 .gap(px(2.))
+                .when(shown.is_empty(), |d| {
+                    let msg = match on {
+                        Filter::Running => "No running agents.",
+                        Filter::Failed => "No failed agents.",
+                        Filter::All => "No agents.",
+                    };
+                    d.child(
+                        div()
+                            .px(t.space.md)
+                            .py(t.space.lg)
+                            .text_center()
+                            .text_size(t.text.caption)
+                            .text_color(t.colors.text_muted)
+                            .child(msg),
+                    )
+                })
                 .children(rows)
                 .cued(Ground::flat(t.colors.surface), t),
         );
