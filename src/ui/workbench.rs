@@ -332,8 +332,12 @@ fn tasks(
     };
     let st = state.clone();
     let hover = t.colors.hover;
-    let head = div()
-        .id("plan-tasks-toggle")
+    let head = super::button::reachable(div().id("plan-tasks-toggle"), t)
+        .role(gpui::accesskit::Role::Button)
+        .aria_label(SharedString::from(format!(
+            "Tasks, {done} of {n}, {}",
+            if folded { "collapsed" } else { "expanded" }
+        )))
         .flex()
         .items_center()
         .gap(t.space.tight)

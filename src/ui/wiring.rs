@@ -88,6 +88,9 @@ pub fn render(t: &Theme, nodes: Vec<Node>, key: &str) -> AnyElement {
         let when = if n.hot { Some("now".into()) } else { n.when.clone() };
         let hover = t.colors.hover;
         let (wash, heat) = (t.heat_wash(), t.heat());
+        let clickable = n.on_click.is_some();
+        let kind_label = n.kind.label();
+        let row_name = n.name.clone();
         let row = div()
             .id(SharedString::from(format!("{row_key}-{i}")))
             .flex()
@@ -99,14 +102,25 @@ pub fn render(t: &Theme, nodes: Vec<Node>, key: &str) -> AnyElement {
             .text_size(t.size.text_small)
             .text_color(t.colors.text)
             .when(n.hot, |d| d.bg(wash))
-            .when(!n.hot && n.on_click.is_some(), |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
+            .when(!n.hot && clickable, |d| d.hover(move |s| s.bg(hover)))
+            .when(clickable, |d| {
+                let aria = if count.is_empty() {
+                    SharedString::from(format!("{kind_label}: {row_name}"))
+                } else {
+                    SharedString::from(format!("{kind_label}: {row_name} ({count})"))
+                };
+                super::button::reachable(d, t)
+                    .cursor_pointer()
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label(aria)
+            })
             .child(
                 div()
                     .w(t.size.bench_label)
                     .flex_none()
                     .text_size(t.size.text_meta)
-                    .text_color(t.colors.text_subtle)
-                    .child(n.kind.label()),
+                    .text_color(t.colors.text_muted)
+                    .child(kind_label),
             )
             .child(div().flex_1().min_w_0().truncate().child(n.name.clone()))
             .child(
@@ -125,14 +139,14 @@ pub fn render(t: &Theme, nodes: Vec<Node>, key: &str) -> AnyElement {
                     .justify_end()
                     .font_family(t.font_mono.clone())
                     .text_size(t.size.text_tiny)
-                    .text_color(t.colors.text_subtle)
+                    .text_color(t.colors.text_muted)
                     .children(when),
             )
-            .when(n.on_click.is_some(), |d| {
+            .when(clickable, |d| {
                 d.child(super::icon(
                     "icons/chevron-right.svg",
                     t.size.icon_xs,
-                    t.colors.text_subtle,
+                    t.colors.text_muted,
                 ))
             })
             .when_some(n.tip.clone(), |d, tip| {

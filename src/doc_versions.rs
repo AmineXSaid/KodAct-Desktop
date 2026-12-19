@@ -243,6 +243,8 @@ pub struct Hit {
     pub page: Option<usize>,
     /// A workbook's sheet and cell (row, column).
     pub cell: Option<(usize, (usize, usize))>,
+    /// Approximate vertical position in the document (`0.0..=1.0`) for scrolling.
+    pub fraction: Option<f32>,
     /// The words around it, and the match itself.
     pub before: String,
     pub hit: String,
@@ -314,6 +316,7 @@ fn plain(s: &str) -> String {
 /// there are in all.
 pub fn find_text(text: &str, query: &str, limit: usize) -> (Vec<Hit>, usize) {
     let lines: Vec<&str> = text.lines().collect();
+    let span = lines.len().saturating_sub(1).max(1) as f32;
     let (mut out, mut total) = (vec![], 0);
     for (i, line) in lines.iter().enumerate() {
         for (a, b) in find_ci(line, query.trim()) {
@@ -332,6 +335,7 @@ pub fn find_text(text: &str, query: &str, limit: usize) -> (Vec<Hit>, usize) {
                 place,
                 page,
                 cell: None,
+                fraction: Some((i as f32 / span).clamp(0.0, 1.0)),
                 before: tail(&before, 40),
                 hit: line[a..b].to_string(),
                 after: head(&plain(&line[b..]), 60),
@@ -361,6 +365,7 @@ pub fn find_cells(sheets: &[crate::office::Sheet], query: &str, limit: usize) ->
                         ),
                         page: None,
                         cell: Some((si, (r, c))),
+                        fraction: None,
                         before: tail(&cell.text[..a], 30),
                         hit: cell.text[a..b].to_string(),
                         after: head(&cell.text[b..], 40),
@@ -463,17 +468,18 @@ mod tests {
         assert_eq!(total, 2);
         assert_eq!(hits[0].place, "Slide 3");
         assert_eq!(hits[0].page, Some(2));
+        assert_eq!(hits[0].fraction, Some(1.0));
         assert_eq!(
             (hits[0].before.as_str(), hits[0].hit.as_str()),
             ("", "Licences")
         );
         assert_eq!(hits[0].after, ": 700, licences renegotiated");
         assert_eq!(hits[1].hit, "licences");
-        let memo = "# Q3 memo\n\nTravel rises to 520 EUR.";
+        let memo = "# Q3 memo\n\nTravel rises to 520 EUR.\nAnother note.\nFinal line.";
         let (hits, _) = find_text(memo, "RISES", 10);
         assert_eq!(
-            (hits[0].place.as_str(), hits[0].page),
-            ("the section “Q3 memo”", None)
+            (hits[0].place.as_str(), hits[0].page, hits[0].fraction),
+            ("the section “Q3 memo”", None, Some(0.5))
         );
         assert_eq!(
             find_text(memo, "  ", 10).1,
