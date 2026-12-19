@@ -20,6 +20,67 @@ use crate::theme::Theme;
 /// The narrowest the title gets before the row's other parts wrap below it.
 const TITLE_MIN: f32 = 140.;
 
+/// The panel's run for the agent call at `b`: the reply's nth agent call is
+/// the chat's nth run, or failing that the run with the call's task.
+pub fn run_of<'a>(
+    call: &ToolCall,
+    b: usize,
+    blocks: &[Block],
+    cx: &'a ItemContext,
+) -> Option<&'a crate::state::AgentRun> {
+    let nth = cx.agent_offset
+        + blocks[..b]
+            .iter()
+            .filter(|blk| matches!(blk, Block::Tool(tc) if crate::state::is_agent_tool(&tc.target)))
+            .count();
+    let task = call.note.as_deref().unwrap_or("Sub-agent task");
+    cx.agents
+        .get(nth)
+        .or_else(|| cx.agents.iter().find(|r| r.task == task))
+}
+
+/// Where an agent stands, as its card and row show it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum State {
+    Waiting,
+    Running,
+    Stalled,
+    Done,
+    Failed,
+    Stopped,
+    Interrupted,
+}
+
+/// Where the agent call `call` (with its run, if known) stands now.
+pub fn state(
+    call: &ToolCall,
+    run: Option<&crate::state::AgentRun>,
+    now: std::time::Instant,
+) -> State {
+    let running = run.is_some_and(|r| r.ended.is_none()) || call.status == ToolStatus::Running;
+    let stopped = run.is_some_and(|r| r.stopped)
+        || call.status == ToolStatus::Declined
+        || call.output.starts_with(crate::state::AGENT_STOPPED);
+    if stopped {
+        State::Stopped
+    } else if call.status == ToolStatus::Interrupted {
+        State::Interrupted
+    } else if run.is_some_and(|r| r.failed) || call.status == ToolStatus::Failed {
+        State::Failed
+    } else if running && run.is_some_and(|r| r.waiting) {
+        State::Waiting
+    } else if running
+        && call.status == ToolStatus::Running
+        && run.is_some_and(|r| super::agent_roster::is_stalled(r, now))
+    {
+        State::Stalled
+    } else if running {
+        State::Running
+    } else {
+        State::Done
+    }
+}
+
 pub fn render(
     call: &ToolCall,
     b: usize,
@@ -27,16 +88,8 @@ pub fn render(
     cx: &ItemContext,
     t: &Theme,
 ) -> AnyElement {
-    let nth = cx.agent_offset
-        + blocks[..b]
-            .iter()
-            .filter(|blk| matches!(blk, Block::Tool(tc) if crate::state::is_agent_tool(&tc.target)))
-            .count();
     let fallback_task = call.note.clone().unwrap_or_else(|| "Sub-agent task".into());
-    let run = cx
-        .agents
-        .get(nth)
-        .or_else(|| cx.agents.iter().find(|r| r.task == fallback_task.as_ref()));
+    let run = run_of(call, b, blocks, cx);
 
     let key = format!("{}-{}-{b}", cx.chat, cx.index);
     let title: String = run
@@ -80,10 +133,15 @@ pub fn render(
     let mark: AnyElement = if stalled {
         icon("icons/clock.svg", t.size.icon_sm, t.colors.text_subtle).into_any_element()
     } else if running {
-        super::activity::heat(
+        super::agents_card::ring(
+            if run.is_some_and(|r| r.waiting) {
+                t.extra.waits
+            } else {
+                t.extra.accent
+            },
+            !run.is_some_and(|r| r.waiting),
+            &format!("agent-turn-{key}"),
             t,
-            f32::from(t.size.icon_sm),
-            SharedString::from(format!("agent-turn-{key}")),
         )
     } else if stopped {
         icon("icons/square.svg", t.size.icon_sm, t.colors.text_subtle).into_any_element()
@@ -95,14 +153,7 @@ pub fn render(
         )
         .into_any_element()
     } else if failed {
-        div()
-            .size(t.size.icon_sm)
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(div().size(px(6.)).rounded(px(3.)).bg(t.extra.danger))
-            .into_any_element()
+        super::agents_card::ring(t.extra.danger, false, &format!("agent-turn-{key}"), t)
     } else {
         icon("icons/check.svg", t.size.icon_sm, t.colors.text_muted).into_any_element()
     };
@@ -167,7 +218,7 @@ pub fn render(
         .py(t.space.xs + px(2.))
         // Rows hold, so a card's corners: a pill's would eat the text.
         .rounded(t.radius.card)
-        .when(inspected, |d| d.bg(t.colors.primary_tint.opacity(0.65)))
+        .when(inspected, |d| d.bg(t.colors.hover))
         .hover(move |s| s.bg(hover_bg))
         .child(
             div()
@@ -196,13 +247,8 @@ pub fn render(
                     d.child(
                         div()
                             .flex_none()
-                            .px(t.space.xs + px(2.))
-                            .py(px(1.))
-                            .rounded(t.radius.small)
-                            .bg(t.colors.hover)
-                            .text_size(t.text.caption - px(0.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(t.colors.text_muted)
+                            .text_size(t.text.caption)
+                            .text_color(t.colors.text_subtle)
                             .child(k),
                     )
                 })
@@ -221,22 +267,19 @@ pub fn render(
                                 .flex()
                                 .items_center()
                                 .gap(px(4.))
-                                .px(t.space.sm)
+                                .px(t.space.xs + px(2.))
                                 .h(px(20.))
                                 .rounded(t.radius.compact)
-                                .border_1()
-                                .border_color(t.extra.border_strong)
-                                .bg(t.colors.surface)
                                 .text_size(t.text.caption)
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(t.colors.text_muted)
+                                .text_color(t.colors.text_subtle)
                                 .cursor_pointer()
                                 .map(crate::ui::button::press)
                                 .hover(move |s| s.bg(btn_hover))
                                 .child(icon(
                                     "icons/square.svg",
                                     t.size.icon_xs,
-                                    t.colors.text_muted,
+                                    t.colors.text_subtle,
                                 ))
                                 .child("Stop")
                                 .on_click(move |_, _, app| {
@@ -261,16 +304,16 @@ pub fn render(
                         .text_size(t.text.caption)
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(if inspected {
-                            t.colors.primary
+                            t.colors.text_strong
                         } else {
-                            t.colors.text_muted
+                            t.colors.text_subtle
                         })
                         .child(if inspected { "Inspecting" } else { "Inspect" })
                         .child(icon(
                             "icons/chevron-right.svg",
                             t.size.icon_xs,
                             if inspected {
-                                t.colors.primary
+                                t.colors.text_strong
                             } else {
                                 t.colors.text_subtle
                             },
@@ -287,12 +330,8 @@ pub fn render(
                 .text_size(t.text.caption)
                 .text_color(if waits_on_you {
                     t.extra.waits
-                } else if stalled || interrupted {
+                } else if running && !stalled {
                     t.colors.text_muted
-                } else if running {
-                    t.extra.working
-                } else if failed {
-                    t.extra.danger
                 } else {
                     t.colors.text_subtle
                 })

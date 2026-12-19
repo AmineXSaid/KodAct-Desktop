@@ -57,6 +57,9 @@ pub struct Waiting {
     /// Its place among the asks waiting in the chat (from 1), and how many.
     pub nth: usize,
     pub of: usize,
+    /// Every ask waiting in the chat, oldest first, as (message, block):
+    /// "Allow all" answers them in one go.
+    pub all: Vec<(usize, usize)>,
 }
 
 fn row_call(blocks: &[Block], info: &PermInfo) -> Option<ToolCall> {
@@ -133,6 +136,7 @@ pub fn waiting(s: &AppState) -> Option<Waiting> {
         note,
         nth: nth + 1,
         of: all.len(),
+        all,
     })
 }
 
@@ -336,10 +340,33 @@ pub fn render(t: &Theme, state: &Entity<AppState>, cx: &gpui::App) -> Option<Any
                     .on_click(answer(Verdict::AllowedAlways)),
             )
         })
-        .child(
-            hint(Button::accent(id("allow"), "Allow once").compact(), keys.0)
-                .on_click(answer(Verdict::Allowed)),
-        );
+        .child({
+            // With several waiting, "Allow all" is the filled answer and
+            // this one steps back beside it.
+            let once = if w.of > 1 {
+                Button::ghost(id("allow"), "Allow once")
+            } else {
+                Button::accent(id("allow"), "Allow once")
+            };
+            hint(once.compact(), keys.0).on_click(answer(Verdict::Allowed))
+        })
+        .when(w.of > 1, |d| {
+            let st = state.clone();
+            let all = w.all.clone();
+            d.child(
+                Button::accent(id("all"), format!("Allow all {}", w.of))
+                    .compact()
+                    .describe("Allows each waiting ask once, so the agents can carry on")
+                    .tooltip(true)
+                    .on_click(move |_, _, app| {
+                        st.update(app, |s, cx| {
+                            for &(m, b) in &all {
+                                s.answer(chat, m, b, Verdict::Allowed, cx);
+                            }
+                        })
+                    }),
+            )
+        });
     // A command can be changed before it runs: the card in the chat opens
     // with the field (the keys' command only, as E does).
     let editable = keyed && w.kind == ToolKind::Bash && s.waiting_command().is_some();
