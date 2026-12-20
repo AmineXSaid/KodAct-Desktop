@@ -420,7 +420,7 @@ pub fn items(trig: &Trigger, s: &AppState) -> Vec<Item> {
         }
         for m in ModeId::ALL
             .into_iter()
-            .filter(|m| *m != ModeId::Bypass || s.bypass_allowed)
+            .filter(|m| *m != ModeId::Bypass || s.bypass_available())
         {
             let name = m.label().to_lowercase().replace(' ', "-");
             if !seen.insert(name.clone()) {

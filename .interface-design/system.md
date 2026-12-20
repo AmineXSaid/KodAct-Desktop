@@ -159,7 +159,7 @@ Contrast is the WCAG ratio of text on `stage`, of a colour on `surface`, or of w
 | `skill` | `#5a44c0` | 6.9:1 | `#b4a2ff` | 8.6:1 | a skill named in the composer, bold |
 | `mode_auto` | `#6247c7` | 6.5:1 | `#a08cf2` | 6.8:1 | Auto mode |
 | `mode_plan` | `#1f75cb` | 4.7:1 | `#428fdc` | 5.6:1 | Plan mode |
-| `mode_bypass` | `#a32c12` | 7.2:1 | `#ec5941` | 5.5:1 | Bypass permissions |
+| `mode_bypass` | `#a32c12` | 7.2:1 | `#ec5941` | 5.5:1 | Dangerous mode |
 
 ### Contrast floors
 - Meaningful text: 4.5:1 on every surface and hover wash.

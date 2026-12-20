@@ -1,5 +1,5 @@
 //! The composer's setup chip: one chip for how the next turn runs, in place
-//! of three. It says the mode and the reasoning level ("Auto-edit · High"),
+//! of three. It says the mode and the reasoning level ("Accept edits · High"),
 //! and "Worktree" when the chat will get its own. Its menu holds all three:
 //! the modes (`mode_menu`), the reasoning levels (`reasoning_menu`) and,
 //! before a chat starts in a git project, the worktree switch
@@ -242,9 +242,9 @@ mod tests {
 
     #[test]
     fn the_chip_says_the_mode_then_the_level() {
-        assert_eq!(summary(ModeId::AcceptEdits, Some("High")), "Auto-edit · High");
+        assert_eq!(summary(ModeId::AcceptEdits, Some("High")), "Accept edits · High");
         assert_eq!(summary(ModeId::Manual, Some("Auto")), "Manual · Auto");
-        assert_eq!(summary(ModeId::Bypass, None), "Bypass");
+        assert_eq!(summary(ModeId::Bypass, None), "Dangerous");
         assert_eq!(summary(ModeId::Plan, Some("No reasoning")), "Plan · No reasoning");
     }
 }

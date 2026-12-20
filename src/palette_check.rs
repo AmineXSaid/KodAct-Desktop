@@ -631,10 +631,10 @@ fn the_mark_reads_on_every_surface() {
 /// (OKLab hue, degrees: the family's band, both ends included.)
 pub const HUES: [(&str, &str, (f32, f32)); 10] = [
     ("crimson", "KodAct itself and the one primary action: the mark, New chat, Send", (345., 15.)),
-    ("red", "a fault or a destructive choice: an error, a removed line, Bypass permissions", (20., 45.)),
+    ("red", "a fault or a destructive choice: an error, a removed line, Dangerous mode", (20., 45.)),
     ("amber", "work under way and what stops it: running, stopped, a nudge", (50., 85.)),
     ("gold", "memory: what KodAct keeps between chats", (86., 100.)),
-    ("green", "a change that landed: success, an added line, a reply ready for review, Edit automatically", (125., 165.)),
+    ("green", "a change that landed: success, an added line, a reply ready for review, Accept edits", (125., 165.)),
     ("plum", "a chat waits on you: a question, a permission", (315., 340.)),
     ("sea", "which project a row belongs to: the sidebar's project folders", (166., 229.)),
     ("blue", "the model's own work: a chat at work, its reasoning, its tools, Plan mode", (230., 261.)),

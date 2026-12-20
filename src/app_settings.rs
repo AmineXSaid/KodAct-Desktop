@@ -13,7 +13,7 @@
 //!   "terminal.scrollback": 10000,
 //!   "terminal.fontSize": 13,
 //!   "terminal.cursorStyle": "block",
-//!   "kodact.autoApproveSafeCommands": true,
+//!   "kodact.askBeforeWebAccess": false,
 //!   "agents.omp.writeRemoteModels": false
 //! }
 //! ```
@@ -61,14 +61,6 @@ pub struct Settings {
     pub font_size: f32,
     #[serde(rename = "terminal.cursorStyle")]
     pub cursor_style: CursorStyle,
-    /// Harmless shell commands run without a prompt: reads in every mode,
-    /// edits to project files in Edit automatically. Deletions always ask.
-    /// Forge (before the rename) called it `forge.autoApproveSafeCommands`.
-    #[serde(
-        rename = "kodact.autoApproveSafeCommands",
-        alias = "forge.autoApproveSafeCommands"
-    )]
-    pub auto_approve_safe_commands: bool,
     /// Web searches and page reads (WebSearch, WebFetch) ask first, as
     /// other tools do. Off: they only read the web, so they run without a
     /// card in every mode, Manual too, and agents working side by side
@@ -93,7 +85,6 @@ impl Default for Settings {
             scrollback: 10_000,
             font_size: 13.,
             cursor_style: CursorStyle::Block,
-            auto_approve_safe_commands: true,
             ask_before_web: false,
             omp_write_remote_models: false,
         }
@@ -209,7 +200,7 @@ pub struct WindowState {
     /// Light or dark, and which theme (`theme::Look::id`), from Settings.
     pub dark: bool,
     pub theme: String,
-    /// You allowed Bypass permissions behind its warning: it stays offered,
+    /// You allowed Dangerous mode behind its warning: it stays offered,
     /// and a chat reopened in Bypass starts in it.
     pub bypass_allowed: bool,
     /// A system notification when a chat needs you and KodAct isn't in front.
@@ -320,14 +311,6 @@ mod tests {
         assert_eq!(s.server_install_dir, "~/.kodact");
         let s = Settings::parse(r#"{"remote.serverInstallDir": "relative/dir"}"#);
         assert_eq!(s.server_install_dir, "~/.kodact");
-    }
-
-    #[test]
-    fn forges_setting_name_still_reads() {
-        let s = Settings::parse(r#"{"forge.autoApproveSafeCommands": false}"#);
-        assert!(!s.auto_approve_safe_commands);
-        let s = Settings::parse(r#"{"kodact.autoApproveSafeCommands": false}"#);
-        assert!(!s.auto_approve_safe_commands);
     }
 
     #[test]

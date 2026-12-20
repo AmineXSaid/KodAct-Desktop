@@ -26,7 +26,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
     (
         "Modes",
         &[
-            "The mode says how much KodAct may do without asking. Manual asks before each edit; Edit automatically makes edits without asking; Plan explores and presents a plan before editing. To be taught as you go, in any mode, type /kodact:expert and what you want to learn. Shift+Tab cycles the mode inside a chat; Settings → General picks where new chats start.",
+            "The mode is KodAct CLI's permission mode: how much KodAct may do without asking. Manual asks before edits and commands; Accept edits makes edits in the project without asking; Auto does the job and stops only before damage or sending something out; Plan reads and plans, changing nothing; Don't ask never asks and refuses what isn't allowed; Dangerous asks nothing at all. Your allow, ask and deny rules (Settings, Permissions) hold in every mode. To be taught as you go, in any mode, type /kodact:expert and what you want to learn. Shift+Tab cycles Manual, Auto and Plan (and Dangerous once allowed), as in KodAct CLI; Settings → General picks where new chats start, unless a settings file names a defaultMode.",
         ],
     ),
     (

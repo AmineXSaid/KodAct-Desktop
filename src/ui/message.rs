@@ -4029,7 +4029,12 @@ fn answer_line(
     t: &Theme,
 ) -> AnyElement {
     let denied = verdict == Verdict::Denied;
+    let switched = info
+        .switch_to
+        .filter(|_| matches!(verdict, Verdict::AllowedAlways | Verdict::AllowedChat))
+        .map(|m| format!("Allowed, switched to {}", m.label()));
     let word = match verdict {
+        _ if switched.is_some() => switched.as_deref().unwrap_or_default(),
         Verdict::Denied => "Denied",
         Verdict::AllowedAlways => "Always allowed",
         Verdict::AllowedChat => "Allowed for this chat",
@@ -4045,7 +4050,10 @@ fn answer_line(
     let what: String = info
         .offer
         .as_deref()
-        .and_then(|r| r.strip_prefix("Bash(")?.strip_suffix(":*)").map(str::to_string))
+        .and_then(|r| {
+            let c = r.strip_prefix("Bash(")?;
+            c.strip_suffix(":*)").or(c.strip_suffix(" *)")).map(str::to_string)
+        })
         .or_else(|| {
             call.map(|c| match c.kind {
                 ToolKind::Bash => c.target.split_whitespace().take(2).collect::<Vec<_>>().join(" "),
@@ -4199,7 +4207,7 @@ fn permission_card(
             Verdict::Denied => ("Denied", t.extra.danger_tint, t.extra.danger),
             Verdict::KeepPlanning => ("Keep planning", t.extra.warning_tint, t.extra.warning),
             Verdict::PlanAutoAccept => (
-                "Approved · Edit automatically",
+                "Approved · Auto",
                 t.extra.success_tint,
                 t.extra.success,
             ),
@@ -4608,25 +4616,37 @@ fn permission_card(
                 .on_click(toggle(cx, b))
         });
     // "Always allow" and the rule it adds, in mono: `cargo bench *`.
-    let (always, always_rule) = match info.offer.as_deref() {
-        Some(rule) => {
+    let (always, always_rule) = match (info.offer.as_deref(), info.switch_to) {
+        (Some(rule), _) => {
             let (tool, content) = rule.split_once('(').unwrap_or((rule, ""));
             let content = content.trim_end_matches(')');
-            match (tool, content.strip_suffix(":*")) {
+            match (tool, content.strip_suffix(":*").or(content.strip_suffix(" *"))) {
                 ("Bash", Some(c)) => ("Always allow".to_string(), Some(format!("{c} *"))),
                 _ => (crate::state::always_label(Some(rule)), None),
             }
         }
-        None => (crate::state::always_label(None), None),
+        // KodAct CLI suggests a mode, not a rule (an edit in the project):
+        // its own prompt says "Yes, and switch to Auto".
+        (None, Some(mode)) => (format!("Yes, and switch to {}", mode.label()), None),
+        (None, None) if info.add_dir.is_some() => (
+            "Allow the folder for this chat".to_string(),
+            info.add_dir.as_ref().map(|d| d.to_string()),
+        ),
+        (None, None) => (crate::state::always_label(None), None),
     };
     // For this chat: the same rule, kept with the chat only.
     let chat_tip = match &info.offer {
         Some(rule) => format!("Adds the rule {rule} until this chat ends, even if KodAct restarts."),
         None => "KodAct won't ask again for this in this chat.".to_string(),
     };
-    let always_tip = match (&info.offer, info.scope) {
-        (Some(rule), Some(scope)) => format!("Adds the rule {rule}, {scope}."),
-        (Some(rule), None) => format!("Adds the rule {rule}."),
+    let always_tip = match (&info.offer, info.scope, info.switch_to) {
+        (Some(rule), Some(scope), _) => format!("Adds the rule {rule}, {scope}."),
+        (Some(rule), None, _) => format!("Adds the rule {rule}."),
+        (None, _, Some(mode)) => format!("Allows this, and this chat goes on in {}: {}", mode.label(), mode.description()),
+        (None, _, None) if info.add_dir.is_some() => format!(
+            "Adds {} to this chat's working folders, so KodAct works there as in the project.",
+            info.add_dir.as_deref().unwrap_or_default()
+        ),
         _ => "KodAct won't ask again for this.".to_string(),
     };
     // Said in words when nothing above shows it.
@@ -4673,15 +4693,15 @@ fn permission_card(
         ));
     // The answers on a tray of their own along the card's foot (Signal).
     let tray = super::ask_card::tray(t)
-        // A plan: start on it (edits automatically, or each one asked), or
-        // keep planning; as KodAct for VS Code has it.
+        // A plan: KodAct CLI's own three answers. Start on it and switch
+        // to Auto, start on it asking before each edit, or keep planning.
         .when(is_plan, |d| {
             d.child(
-                Button::accent(id("plan-auto"), "Yes, edit automatically")
+                Button::accent(id("plan-auto"), "Yes, and switch to Auto")
                     .on_click(answer(Verdict::PlanAutoAccept)),
             )
             .child(
-                Button::ghost(id("plan-manual"), "Yes, ask before edits")
+                Button::ghost(id("plan-manual"), "Yes, and ask before each edit")
                     .on_click(answer(Verdict::PlanApprove)),
             )
             .child(div().flex_1())
@@ -4731,13 +4751,14 @@ fn permission_card(
                     .on_click(answer(Verdict::Allowed)),
             )
             .when(!info.every_time, |d| {
-                d.child(
+                // A mode switch already lasts for this chat: one button says it.
+                d.when(info.switch_to.is_none() && info.add_dir.is_none(), |d| d.child(
                     Button::ghost(id("chat"), "Allow for this chat")
                         .hint(ASK_CHAT_KEY)
                         .describe(chat_tip.clone())
                         .tooltip(true)
                         .on_click(answer(Verdict::AllowedChat)),
-                )
+                ))
                 .child(
                     Button::ghost(id("always"), always)
                         .note(always_rule.unwrap_or_default())

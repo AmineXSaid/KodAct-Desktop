@@ -1,5 +1,5 @@
 //! The confirm window: "Delete this chat?", or "Revert these files?" with
-//! the files KodAct CLI's dry run named, or "Allow Bypass permissions?". A small window over a scrim; Enter
+//! the files KodAct CLI's dry run named, or "Allow Dangerous mode?". A small window over a scrim; Enter
 //! confirms, Esc or a click outside cancels. It takes the keyboard when it
 //! opens.
 
@@ -212,11 +212,11 @@ impl Render for ConfirmWindow {
                 )
             }
             Confirm::Bypass => (
-                "Allow Bypass permissions?",
+                "Allow Dangerous mode?",
                 "KodAct runs every tool without asking you first".into(),
-                "Edits, deletions, commands and web requests all go ahead with no answer card, in any project. Use it only in a throwaway folder or a sandbox. Once allowed, Bypass is offered in each chat's mode menu and by Shift+Tab; no chat changes mode until you pick it.".into(),
+                "Edits, deletions, commands and web requests all go ahead with no answer card, in any project; only your deny rules still stop a call. Use it only in a throwaway folder or a sandbox. Once allowed, Dangerous is offered in each chat's mode menu and by Shift+Tab after Plan, as in KodAct CLI; no chat changes mode until you pick it.".into(),
                 vec![],
-                "Allow Bypass",
+                "Allow Dangerous",
             ),
             Confirm::CreatePr { .. } => (
                 "Ask KodAct to open a pull request?",

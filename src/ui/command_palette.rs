@@ -1304,7 +1304,7 @@ impl CommandPalette {
         }
         for m in ModeId::ALL
             .into_iter()
-            .filter(|m| *m != ModeId::Bypass || s.bypass_allowed)
+            .filter(|m| *m != ModeId::Bypass || s.bypass_available())
         {
             out.push(Command {
                 // A control names its action.

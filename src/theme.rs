@@ -820,10 +820,10 @@ pub struct ExtraColors {
     pub side_meta: Hsla,
     pub side_mark: Hsla,
     // Permission modes, as KodAct for VS Code tints them (forge-tokens.css).
-    pub mode_edit: Hsla,   // Edit automatically
+    pub mode_edit: Hsla,   // Accept edits
     pub mode_auto: Hsla,   // Auto
     pub mode_plan: Hsla,   // Plan
-    pub mode_bypass: Hsla, // Bypass permissions
+    pub mode_bypass: Hsla, // Dangerous
     // A skill named in the composer (`/code-review`): bold, in its own colour.
     pub skill: Hsla,
     // A workbook KodAct made, as a card in its reply: a soft violet wash and
