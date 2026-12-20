@@ -444,6 +444,19 @@ pub struct InboxAsk {
     pub kind: AskKind,
 }
 
+/// A permission question one of the chat's sub-agents waits on, as its
+/// Agents tab shows it (`AppState::agent_ask`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AgentAsk {
+    /// Its card in the chat.
+    pub msg: usize,
+    pub block: usize,
+    /// What it wants, in words: "wants to run a command".
+    pub wants: &'static str,
+    /// The command, file or address it names.
+    pub code: Option<SharedString>,
+}
+
 /// How an ask is answered in the inbox.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AskKind {
@@ -2130,6 +2143,10 @@ struct Live {
     _relays: Vec<std::sync::Arc<crate::relay::Relay>>,
 }
 
+/// The demo's questions from an agent's call begin so: they hold that agent,
+/// not the whole reply.
+const DEMO_AGENT_ASK: &str = "demo-agent-";
+
 /// A permission question KodAct is waiting on, and where its card is.
 struct Ask {
     request_id: String,
@@ -2691,10 +2708,6 @@ pub struct AppState {
     pub design_thumbs: std::collections::HashMap<std::path::PathBuf, Thumb>,
     design_thumb_queue: std::collections::VecDeque<std::path::PathBuf>,
     design_thumbs_running: bool,
-    /// The Agents tab's pill strip: its scroll, and the pill it last
-    /// brought into view (`agent_strip.rs`).
-    pub agent_strip: gpui::ScrollHandle,
-    pub agent_strip_at: std::cell::Cell<Option<usize>>,
     /// The jumper row to give the keyboard focus on the next frame: the
     /// agent's index, or `usize::MAX` for the current one (as the list
     /// opens), so ↑ ↓ Enter work at once (`agent_jumper.rs`).
@@ -2730,10 +2743,13 @@ pub struct AppState {
     pub design_extra: Vec<(usize, std::path::PathBuf)>,
     /// Each chat's sub-agents, in the order they started (`agents_view.rs`).
     pub agents: std::collections::HashMap<usize, Vec<AgentRun>>,
-    /// Sub-agent prompt cards opened to show their full prompt, by agent id.
+    /// Sub-agent prompts folded shut on their page (open by default), by agent id.
     pub agents_open: std::collections::HashSet<String>,
     /// Which sub-agent is focused in the Agents panel, by chat id.
     pub selected_agent: std::collections::HashMap<usize, String>,
+    /// Chats whose Agents tab shows one agent's own page (its prompt and
+    /// every step) rather than the overview of all of them.
+    pub agent_page: std::collections::HashSet<usize>,
     /// The Agents panel is expanded across the main session area (Full View).
     pub panel_full: bool,
     /// A diagram in the panel fits its width (else it shows at actual size).
@@ -3341,8 +3357,6 @@ impl AppState {
             design_thumbs: Default::default(),
             design_thumb_queue: Default::default(),
             design_thumbs_running: false,
-            agent_strip: Default::default(),
-            agent_strip_at: Default::default(),
             agent_jumper_focus: Default::default(),
             design_next: None,
             design_anchors: Default::default(),
@@ -3360,6 +3374,7 @@ impl AppState {
             agents: std::collections::HashMap::new(),
             agents_open: std::collections::HashSet::new(),
             selected_agent: std::collections::HashMap::new(),
+            agent_page: std::collections::HashSet::new(),
             panel_full: false,
             doc_fit: true,
             doc_below: false,
@@ -9707,14 +9722,60 @@ fix everything under 8, render it again to check, then tell me the scores before
         }
     }
 
-    /// Focus a specific sub-agent in the right-side Agents inspector.
+    /// Open a sub-agent's own page in the right-side Agents tab.
     pub fn select_agent(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Some(chat) = self.current {
             self.selected_agent.insert(chat, id.to_string());
+            self.agent_page.insert(chat);
         }
         self.doc = None;
         self.panel = Some(PanelTab::Agents);
         cx.notify();
+    }
+
+    /// The open chat's Agents tab shows one agent's page, not the overview.
+    pub fn agent_page_open(&self) -> bool {
+        self.current.is_some_and(|c| self.agent_page.contains(&c))
+    }
+
+    /// Back from an agent's page to the overview of all the chat's agents.
+    pub fn show_agents_overview(&mut self, cx: &mut Context<Self>) {
+        if let Some(chat) = self.current {
+            self.agent_page.remove(&chat);
+        }
+        self.ui_toggles.remove(crate::ui::AGENT_JUMPER);
+        cx.notify();
+    }
+
+    /// The permission question `run` waits on in `chat`: its card's place
+    /// and what it would run or touch, so the Agents tab can answer it.
+    pub fn agent_ask(&self, chat: usize, run: &AgentRun) -> Option<AgentAsk> {
+        if run.ended.is_some() {
+            return None;
+        }
+        let ask = self.asks.get(&chat)?.iter().find(|a| {
+            run.steps.iter().any(|s| s.id == a.tool_use_id)
+        })?;
+        let step = run.steps.iter().find(|s| s.id == ask.tool_use_id);
+        let field = |k: &str| ask.input[k].as_str().map(str::to_string);
+        let code = field("command")
+            .or_else(|| field("file_path"))
+            .or_else(|| field("url"))
+            .or_else(|| field("query"))
+            .or_else(|| step.map(|s| s.detail.clone()).filter(|d| !d.is_empty()));
+        let wants = match step.map(|s| s.kind) {
+            Some(ToolKind::Bash) => "wants to run a command",
+            Some(ToolKind::Edit) | Some(ToolKind::Write) => "wants to change a file",
+            Some(ToolKind::Web) | Some(ToolKind::WebSearch) => "wants to go on the web",
+            Some(ToolKind::Read) | Some(ToolKind::Search) => "wants to read files",
+            _ => "wants to use a tool",
+        };
+        Some(AgentAsk {
+            msg: ask.msg,
+            block: ask.block,
+            wants,
+            code: code.map(Into::into),
+        })
     }
 
     /// Move to the previous or next sub-agent in `chat` (`delta` = -1 or +1).
@@ -9875,6 +9936,7 @@ fix everything under 8, render it again to check, then tell me the scores before
         if !self.focus_agent_for_block(chat, msg, block) {
             return;
         }
+        self.agent_page.insert(chat);
         self.doc = None;
         self.panel = Some(PanelTab::Agents);
         cx.notify();
@@ -13624,6 +13686,11 @@ fix everything under 8, render it again to check, then tell me the scores before
             .then(|| self.take_ask(chat, msg, block))
             .flatten();
         if let Some(ask) = ask {
+            // The demo's agent goes on as it would with KodAct: its call
+            // runs (or doesn't), and it finishes.
+            if ask.request_id.starts_with(DEMO_AGENT_ASK) {
+                self.demo_agent_answered(chat, &ask.tool_use_id, verdict);
+            }
             if verdict == Verdict::AllowedAlways {
                 if let Some(rule) = rule_name(&ask.suggestions) {
                     self.set_decider(chat, msg, block, Decider::Rule(rule.into()));
@@ -18477,9 +18544,42 @@ impl AppState {
         }
     }
 
+    /// A demo agent's question answered: its call ends, and so does it.
+    fn demo_agent_answered(&mut self, chat: usize, call: &str, verdict: Verdict) {
+        let allowed = !matches!(verdict, Verdict::Denied | Verdict::Pending);
+        let now = std::time::Instant::now();
+        if let Some(run) = self
+            .agents
+            .get_mut(&chat)
+            .and_then(|runs| runs.iter_mut().find(|r| r.steps.iter().any(|s| s.id == call)))
+        {
+            if let Some(step) = run.steps.iter_mut().find(|s| s.id == call) {
+                step.status = if allowed { ToolStatus::Done } else { ToolStatus::Declined };
+                step.ended = Some(now);
+            }
+            run.ended = Some(now);
+            run.heard = now;
+            run.said = if allowed {
+                "Ran it after you allowed it, and finished.".into()
+            } else {
+                "You said no, so it finished without running it.".into()
+            };
+        }
+    }
+
     fn waiting_on_permission(&self, chat: usize) -> bool {
+        // An agent's question holds only that agent: the others go on.
+        let agent_asks: Vec<(usize, usize)> = self
+            .asks
+            .get(&chat)
+            .into_iter()
+            .flatten()
+            .filter(|a| a.request_id.starts_with(DEMO_AGENT_ASK))
+            .map(|a| (a.msg, a.block))
+            .collect();
         self.chats.iter().find(|c| c.id == chat).is_some_and(|c| {
-            matches!(c.messages.last(), Some(Message::Assistant { blocks }) if blocks.iter().any(|b| matches!(b, Block::Permission { verdict: Verdict::Pending, .. })))
+            let msg = c.messages.len().saturating_sub(1);
+            matches!(c.messages.last(), Some(Message::Assistant { blocks }) if blocks.iter().enumerate().any(|(b, block)| matches!(block, Block::Permission { verdict: Verdict::Pending, .. }) && !agent_asks.contains(&(msg, b))))
         })
     }
 
@@ -18490,6 +18590,50 @@ impl AppState {
     }
 
     fn apply(&mut self, chat: usize, step: Step, cx: &mut Context<Self>) {
+        // An agent's call asks: its card in the reply, and the question
+        // behind it, so the agent waits on you as it would with KodAct.
+        if let Step::AgentAsk(call, tool, input, title) = &step {
+            let kind = crate::backend::tool_call(tool, input).kind;
+            let at = self.chat_mut(chat).and_then(|c| {
+                let msg = c.messages.len().checked_sub(1)?;
+                let Some(Message::Assistant { blocks }) = c.messages.get_mut(msg) else {
+                    return None;
+                };
+                // The call it asks about is its row, as KodAct shows it.
+                let mut call_row = crate::backend::tool_call(tool, input);
+                call_row.status = ToolStatus::Running;
+                let row = blocks.len();
+                blocks.push(Block::Tool(call_row));
+                let block = blocks.len();
+                blocks.push(Block::Permission {
+                    title: (*title).into(),
+                    detail: SharedString::default(),
+                    verdict: Verdict::Pending,
+                    info: PermInfo {
+                        kind: Some(kind),
+                        row: Some(row),
+                        at: Some(std::time::SystemTime::now()),
+                        ..Default::default()
+                    },
+                });
+                c.version += 1;
+                Some((msg, block))
+            });
+            if let Some((msg, block)) = at {
+                self.asks.entry(chat).or_default().push(Ask {
+                    request_id: format!("{DEMO_AGENT_ASK}{call}"),
+                    tool_use_id: (*call).to_string(),
+                    tool_name: (*tool).to_string(),
+                    input: input.clone(),
+                    suggestions: serde_json::Value::Null,
+                    msg,
+                    block,
+                });
+                self.sync_agent_waits(chat);
+            }
+            cx.notify();
+            return;
+        }
         // A page streaming: the live view, as for a real Write.
         if let Step::Draft(path, content) = &step {
             if crate::design::live::is_page(path) {
@@ -18932,6 +19076,9 @@ enum Step {
     Failed(String),
     /// AskUserQuestion with this input: its card waits on your answers.
     Question(serde_json::Value),
+    /// A sub-agent's call (its id, tool and input) waits on you: its card,
+    /// titled so, and the question KodAct would be holding.
+    AgentAsk(&'static str, &'static str, serde_json::Value, &'static str),
     /// More output from the running call, a line at a time.
     Out(String),
     /// The context as KodAct counted it: tokens the messages take.
@@ -18959,7 +19106,7 @@ impl Step {
             Step::ToolStart(..) => 350,
             Step::ToolDiff(_) | Step::ToolImages(_) => 0,
             Step::ToolDone(..) => 900,
-            Step::Ask(..) | Step::Question(_) => 300,
+            Step::Ask(..) | Step::Question(_) | Step::AgentAsk(..) => 300,
             Step::Failed(_) => 600,
             Step::Out(_) => 280,
             Step::Context(_) | Step::Headline(_) | Step::GoalCheck(_) => 0,
@@ -19815,6 +19962,7 @@ fn demo_six_agents() -> Vec<Step> {
         end("b2", "12 Python files, 1,840 lines, all under scripts/.", false),
         done("b4", "b4b"),
         tool("b4", "b4c", "Bash", json!({ "command": "ls -la services/api", "description": "Look inside services/api" })),
+        Step::AgentAsk("b4c", "Bash", json!({ "command": "ls -la services/api", "description": "Look inside services/api" }), "Allow this command?"),
         done("b3", "b3b"),
         tool("b3", "b3c", "Read", json!({ "file_path": "README.md" })),
         done("b6", "b6b"),
@@ -19825,12 +19973,10 @@ fn demo_six_agents() -> Vec<Step> {
         end("b1", "23 .rs files in 4 crates; the entry point is src/main.rs.", false),
         done("b3", "b3c"),
         end("b3", "Two READMEs: the root one and docs/README.md.", false),
-        done("b4", "b4c"),
-        end("b4", "Top level: src, docs, scripts, services (api, worker), web.", false),
         done("b6", "b6c"),
         end("b6", "One Cargo workspace with 4 members.", false),
     ]);
-    s.extend(words("Five of six agents finished: 23 Rust files in 4 crates, 12 Python files, two READMEs, one Cargo workspace. The sticker HTML isn't in this checkout.", Step::Say));
+    s.extend(words("Four agents finished: 23 Rust files in 4 crates, 12 Python files, two READMEs, one Cargo workspace. The sticker HTML isn't in this checkout, and the directory listing waits on your answer.", Step::Say));
     s
 }
 

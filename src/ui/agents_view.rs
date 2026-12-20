@@ -1,10 +1,10 @@
-//! The side panel's Agents tab: a focused sub-agent inspector.
-//!
-//! Switch between sub-agents across the top bar (or `<` `>`), expand
-//! "Message from parent agent" for the prompt, and follow an interleaved
-//! chronological stream of prose and expandable tool steps (active step
-//! outlined in the primary accent). Full View expands the inspector across
-//! the session column.
+//! The side panel's Agents tab. It opens on the overview of every agent
+//! (`agents_overview.rs`); clicking one opens its own page, drawn here: the
+//! way back to All agents, which agent of how many (`<` `>` and the jumper
+//! step between them), its state as a pill in its colour, a clock of its
+//! steps, what it was asked, its answer or latest words, and an interleaved
+//! chronological stream of prose and expandable tool steps. Full View
+//! expands it across the session column.
 
 use std::time::{Duration, Instant};
 
@@ -79,9 +79,13 @@ pub struct View<'a> {
     pub full: bool,
     pub copied: Option<SharedString>,
     pub scale: f32,
-    /// The pill strip's scroll, and the pill it last brought into view.
-    pub strip: &'a gpui::ScrollHandle,
-    pub strip_at: &'a std::cell::Cell<Option<usize>>,
+    /// One agent's own page shows, not the overview of all of them.
+    pub page: bool,
+    /// The chat the agents work for, and the questions they wait on.
+    pub chat: Option<usize>,
+    pub asks: &'a [(String, crate::state::AgentAsk)],
+    /// The page's clock spans the panel's width less its margins.
+    pub clock_width: gpui::Pixels,
     /// The jumper row to focus next (`AppState::agent_jumper_focus`).
     pub jumper_focus: &'a std::cell::Cell<Option<usize>>,
 }
@@ -253,6 +257,18 @@ pub fn render(
         )
         .into_any_element();
     }
+    // The overview of every agent, until you open one.
+    if !v.page {
+        return super::agents_overview::render(
+            super::agents_overview::View {
+                runs: v.runs,
+                chat: v.chat,
+                asks: v.asks,
+            },
+            state,
+            t,
+        );
+    }
 
     let active_idx = super::agent_roster::current(v.runs, v.selected);
     let run = &v.runs[active_idx];
@@ -269,16 +285,10 @@ pub fn render(
         .unwrap_or(now)
         .saturating_duration_since(run.started);
 
-    // ---- 1. Top Agent Switcher Bar ----
-    let compact_split = !v.full && v.runs.len() > 1;
-    let equal_row = compact_split && v.runs.len() <= 3;
-
+    // ---- 1. The way back, and which agent of how many ----
     let jumper_open = ui_toggles.contains(super::AGENT_JUMPER);
-    // The jumper ("4/9 ▾") only where the cards can't all show at once; a
-    // few agents are all in the row, so the row alone switches between them
-    // (← → step through them, Ctrl Shift J opens the list).
-    let many = v.runs.len() > 3;
-    let jumper = (many || jumper_open).then(|| {
+    let compact_split = !v.full && v.runs.len() > 1;
+    let jumper = (v.runs.len() > 1).then(|| {
         div()
             .relative()
             .flex_none()
@@ -303,19 +313,13 @@ pub fn render(
                 }),
             )
     });
-
-    let tabs_strip = super::agent_strip::render(
-        v.runs,
-        active_idx,
-        equal_row,
-        v.strip,
-        v.strip_at,
-        &state,
-        t,
-    );
-
-    // One row: the agents as cards, then the jumper (many agents) and Full
-    // view, as quiet as the panel's other tabs. ← → step between the cards.
+    let step_button = |id: &'static str, path: &'static str, describe: &'static str, delta: isize| {
+        let st = state.clone();
+        super::button::Button::icon(id, path, describe)
+            .compact()
+            .on_click(move |_, _, cx| st.update(cx, |s, cx| s.cycle_agent(delta, cx)))
+    };
+    let back = state.clone();
     let cycler = state.clone();
     let switcher = div()
         .on_key_down(move |ev, _, cx| {
@@ -328,16 +332,28 @@ pub fn render(
             cycler.update(cx, |s, cx| s.cycle_agent(delta, cx));
         })
         .flex_none()
-        .px(t.space.md)
-        .py(t.space.sm)
+        .h(px(40.))
+        .pl(t.space.sm)
+        .pr(t.space.sm)
         .border_b_1()
         .border_color(t.colors.border)
         .bg(t.extra.panel)
         .flex()
         .items_center()
-        .gap(t.space.sm)
-        .child(div().flex_1().min_w_0().child(tabs_strip))
-        .children(jumper);
+        .gap(t.space.xs)
+        .child(
+            super::button::Button::ghost("agents-back", "All agents")
+                .compact()
+                .with_icon("icons/chevron-left.svg")
+                .describe("Back to the overview of every agent")
+                .on_click(move |_, _, cx| back.update(cx, |s, cx| s.show_agents_overview(cx))),
+        )
+        .child(div().flex_1())
+        .children(jumper)
+        .when(v.runs.len() > 1, |d| {
+            d.child(step_button("agents-prev", "icons/chevron-left.svg", "Previous agent (←)", -1))
+                .child(step_button("agents-next", "icons/chevron-right.svg", "Next agent (→)", 1))
+        });
 
     // ---- 2. Focused Agent Header + At-a-Glance Summary Strip ----
     let stopper = state.clone();
@@ -371,7 +387,7 @@ pub fn render(
             ToolStatus::Failed => t.extra.danger,
             ToolStatus::Interrupted => t.colors.text_muted,
             ToolStatus::Declined => t.colors.text_subtle,
-            ToolStatus::Done => t.colors.text_muted,
+            ToolStatus::Done => t.extra.success,
         }
     };
     let working_now = status == ToolStatus::Running && !stalled && !waits_on_you && !run.stopping;
@@ -440,36 +456,48 @@ pub fn render(
                 .gap(t.space.sm)
                 .text_size(t.text.caption)
                 .text_color(t.colors.text_muted)
-                .when(!run.kind.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .px(t.space.sm)
-                            .py(px(1.))
-                            .rounded(t.radius.small)
-                            .bg(t.colors.hover)
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(t.colors.text)
-                            .child(run.kind.clone()),
-                    )
-                })
-                .when(working_now, |d| {
-                    d.child(super::activity::heat(
-                        t,
-                        f32::from(t.size.icon_xs),
-                        SharedString::from(format!("agent-head-heat-{}", run.id)),
-                    ))
-                })
+                // Its state as a pill in its colour, as the overview shows it.
                 .child(
                     div()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(status_color)
-                        .child(status_text),
+                        .flex()
+                        .items_center()
+                        .gap(t.space.xs)
+                        .h(px(20.))
+                        .px(t.space.sm)
+                        .rounded(t.radius.pill)
+                        .bg(status_color.opacity(0.13))
+                        .when(working_now, |d| {
+                            d.child(super::activity::heat(
+                                t,
+                                f32::from(t.size.icon_xs),
+                                SharedString::from(format!("agent-head-heat-{}", run.id)),
+                            ))
+                        })
+                        .when(waits_on_you, |d| {
+                            d.child(icon("icons/hand.svg", t.size.icon_xs, status_color))
+                        })
+                        .child(
+                            div()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(status_color)
+                                .child(status_text),
+                        ),
                 )
+                // The kind only when it says something: most are general-purpose.
+                .when(!matches!(run.kind.as_str(), "" | "general-purpose" | "agent"), |d| {
+                    d.child("·").child(run.kind.clone())
+                })
                 .when(!run.steps.is_empty(), |d| {
                     d.child("·").child(super::agent_roster::step_summary(
                         done_count,
                         fail_count,
                         run.steps.len(),
+                    ))
+                })
+                .when(working_now, |d| {
+                    d.child("·").child(format!(
+                        "last step {}",
+                        super::agents_overview::ago(now.saturating_duration_since(run.heard))
                     ))
                 })
                 .when(fail_count > 0, |d| {
@@ -485,6 +513,23 @@ pub fn render(
                     )
                 }),
         )
+        // Its run as a clock: a tick per step, a dot where it is now.
+        .when(!run.steps.is_empty(), |d| {
+            let phase = super::agents_overview::Phase::of(run, now);
+            d.child(
+                div()
+                    .pt(t.space.xs)
+                    .child(super::agents_overview::clock(
+                        run,
+                        phase,
+                        run.started,
+                        took.max(std::time::Duration::from_secs(1)),
+                        now,
+                        v.clock_width,
+                        t,
+                    )),
+            )
+        })
         .when(!touched_files.is_empty(), |d| {
             let extra = touched_files.len().saturating_sub(3);
             let hover_bg = t.colors.hover;
@@ -658,7 +703,9 @@ pub fn render(
     });
 
     // ---- 4. Collapsible "Message from parent agent" Card ----
-    let prompt_open = open.contains(&run.id);
+    // What it was asked shows open: the page is where you read it. Folding
+    // it shut is remembered by agent.
+    let prompt_open = !open.contains(&run.id);
     let prompt_toggle = state.clone();
     let prompt_id = run.id.clone();
     let prompt_hover = t.colors.hover;
@@ -666,7 +713,7 @@ pub fn render(
         let header = super::button::KeyRow::new(
             SharedString::from(format!("agent-prompt-{}", run.id)),
             SharedString::from(format!(
-                "Message from parent agent, {}",
+                "What it was asked, {}",
                 if prompt_open { "expanded" } else { "collapsed" }
             )),
             div()
@@ -691,7 +738,7 @@ pub fn render(
                         } else {
                             t.colors.text_muted
                         })
-                        .child("Parent instruction"),
+                        .child("Asked"),
                 )
                 .when(!prompt_open, |d| {
                     d.child(
@@ -1003,6 +1050,16 @@ pub fn render(
         .pt(t.space.md + px(2.))
         .pb(t.space.xxl)
         .child(header_block)
+        // What it waits on you for, answered here as on the overview.
+        .children(
+            v.asks
+                .iter()
+                .find(|(id, _)| *id == run.id)
+                .filter(|_| waits_on_you)
+                .map(|(_, ask)| {
+                    super::agents_overview::needs_you(run, ask, v.chat, true, &state, t)
+                }),
+        )
         // Answer first: show Final response / Failure summary prominently before scrolling through steps.
         .children(final_answer)
         .children(prompt_card)
