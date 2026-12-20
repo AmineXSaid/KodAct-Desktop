@@ -306,7 +306,7 @@ impl Render for PermissionsEditor {
                                     div()
                                         .text_size(t.text.caption)
                                         .text_color(t.colors.text_muted)
-                                        .child(format!("Chats here start in the {mode} mode (defaultMode); KodAct's mode menu changes it per chat.")),
+                                        .child(format!("Chats here start in the {} mode (defaultMode); the mode menu changes it per chat.", crate::modes::ModeId::from_cli(mode).map_or(mode.as_str(), |m| m.label()))),
                                 );
                             }
                             for (kind, rule) in list {

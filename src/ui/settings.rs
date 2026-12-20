@@ -883,7 +883,7 @@ impl Settings {
         // One of a few: the segmented control, as Appearance above it.
         let mut modes = super::button::Segmented::new("default-mode", "New chats start in");
         for m in crate::modes::ModeId::ALL {
-            if m == crate::modes::ModeId::Bypass && !bypass {
+            if m == crate::modes::ModeId::Bypass && (!bypass || crate::modes::bypass_blocked()) {
                 continue;
             }
             let state = self.state.clone();
@@ -895,7 +895,7 @@ impl Settings {
             });
         }
         let state = self.state.clone();
-        let bypass_row = super::button::Switch::new("bypass", bypass, "Bypass permissions")
+        let bypass_row = super::button::Switch::new("bypass", bypass, "Dangerous mode")
             .on_toggle(move |on, _, cx| {
                 state.update(cx, |s, cx| {
                     // Turning it on asks first (the confirm window); off is at once.
@@ -1118,7 +1118,7 @@ impl Settings {
                 vec![Self::row(
                     t,
                     "New chats start in",
-                    Some("Shift+Tab changes the mode inside a chat."),
+                    Some("Unless a project or a KodAct settings file (permissions.defaultMode) names one. Shift+Tab changes the mode inside a chat."),
                     // As wide as its choices, as Appearance's.
                     div().flex().child(modes).into_any_element(),
                     true,
@@ -1131,8 +1131,8 @@ impl Settings {
                 vec![
                     Self::row(
                         t,
-                        "Bypass permissions",
-                        Some("Lets KodAct run any tool without asking. Only for throwaway folders or a sandbox."),
+                        "Dangerous mode",
+                        Some("Offers KodAct CLI's bypassPermissions mode: it runs any tool without asking. Only for throwaway folders or a sandbox."),
                         bypass_row.into_any_element(),
                         false,
                     ),

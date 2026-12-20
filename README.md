@@ -38,8 +38,8 @@ the rename is lost; the app follows the same rules as the CLI:
 - The config folder (`%APPDATA%\Forge`, `~/.config/forge`) is used until a
   `KodAct` one exists, so chats, endpoints and keys stay. Keys saved in
   Windows Credential Manager under `Forge` are still read.
-- `forge.autoApproveSafeCommands` still reads; `.forgeproject` setups still
-  import, their files landing under the project's own names.
+- `.forgeproject` setups still import, their files landing under the
+  project's own names.
 
 KodAct edits Word, Excel, PowerPoint and PDF files with Python and five
 libraries. You install neither: the Windows installer carries its own
@@ -155,17 +155,31 @@ Page Up/Down and Ctrl+Home/End move through the list.
 
 ### Modes
 
-- **Manual** and **Expert** ask before each edit. Commands that only read
-  (`ls`, `git log`, `grep`) run without asking.
-- **Edit automatically** edits files without asking, and runs commands that
-  only read or only write files inside the project (`echo … > notes.txt`,
-  `mkdir`). Deleting (`rm`, `git rm`), moving over a path, raising privileges
-  (`sudo`) and rewriting or pushing history still ask.
-- **Plan** explores and proposes; it edits nothing until you approve.
-- **Bypass permissions** asks for nothing, once allowed in Settings.
+The modes are KodAct CLI's permission modes, with its names and rules: the
+desktop decides nothing about a tool call itself, it shows what KodAct CLI
+asks. Your allow, ask and deny rules (Settings › Permissions) hold in every
+mode.
 
-`kodact.autoApproveSafeCommands: false` in the settings file makes every
-command ask, in every mode.
+- **Manual** reads and searches freely; asks before editing files or running
+  shell commands.
+- **Accept edits** reads and edits files in the project automatically; asks
+  before running shell commands.
+- **Auto** does the job without asking; stops only before damage (deletes,
+  sudo, history rewrites, writes outside the project and /tmp, secrets) or
+  something leaving your machine (push, publish, uploads, ssh).
+- **Plan** reads anything and plans; changes nothing until the plan is
+  approved ("Yes, and switch to Auto", "Yes, and ask before each edit", or
+  keep planning).
+- **Don't ask** never prompts: reads and pre-allowed tools run, anything that
+  would ask is denied.
+- **Dangerous** (`bypassPermissions`) asks for nothing, once allowed in
+  Settings, and never when managed settings turn it off.
+
+Shift+Tab cycles Manual, Auto and Plan (and Dangerous once allowed), as in
+KodAct CLI. A new chat starts in its project's mode, else in the
+`permissions.defaultMode` of KodAct's settings files, else in Settings › New
+chats start in. Web searches and page reads run without a card unless
+`kodact.askBeforeWebAccess` is on.
 
 ### Replies
 
@@ -343,7 +357,7 @@ settings" in the command palette writes one with every key):
 | `terminal.scrollback` | `10000` | lines kept above the screen |
 | `terminal.fontSize` | `13` | the terminal's text size |
 | `terminal.cursorStyle` | `block` | `block`, `bar` or `underline` |
-| `kodact.autoApproveSafeCommands` | `true` | commands that only read (any mode) or only edit project files (Edit automatically) run without asking |
+| `kodact.askBeforeWebAccess` | `false` | web searches and page reads ask first, as other tools do |
 
 Changes apply the next time they're used; no restart.
 

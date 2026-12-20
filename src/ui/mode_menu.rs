@@ -1,8 +1,8 @@
-//! The permission modes, as a section of the composer's setup menu
-//! (`setup_chip.rs`): a "Mode" header with the Shift+Tab hint, then one row
-//! per mode: icon, name over its description, and a check on the current
-//! one. Picking Bypass the first time shows its warning before it is
-//! allowed.
+//! The permission modes, KodAct CLI's six, as a section of the composer's
+//! setup menu (`setup_chip.rs`): a "Mode" header with the Shift+Tab hint,
+//! then one row per mode: icon, KodAct CLI's name and its few-word rule, and
+//! a check on the current one. Picking Dangerous the first time shows its
+//! warning before it is allowed; managed settings can turn it off.
 
 use gpui::{div, prelude::*, px, App, Entity, FontWeight, Hsla, IntoElement, SharedString};
 
@@ -71,18 +71,16 @@ fn small_button(
 pub fn section(t: &Theme, state: &Entity<AppState>, cx: &App) -> gpui::Div {
     let s = state.read(cx);
     let (current, allowed, warning) = (s.mode, s.bypass_allowed, s.bypass_warning);
+    let blocked = crate::modes::bypass_blocked();
     let active_bg = t.colors.hover;
     let mut rows = div().flex().flex_col().gap(px(2.));
     // One by one as the menu opens (`motion::cascade`).
     let mut n = 0;
-    // Don't ask is listed only while this chat is in it (KodAct CLI chose it).
-    let shown = ModeId::ALL
-        .into_iter()
-        .chain((current == ModeId::DontAsk).then_some(ModeId::DontAsk));
-    for mode in shown {
+    for mode in ModeId::ALL {
         let picked = mode == current;
         let st = state.clone();
         let row_fg = tint(t, mode).unwrap_or(t.colors.text);
+        let off = mode == ModeId::Bypass && blocked;
         rows = super::motion::cascade(rows, &mut n, "mode-in", t, 
             div()
                 .id(SharedString::from(format!("mode-{}", mode.label())))
@@ -93,10 +91,10 @@ pub fn section(t: &Theme, state: &Entity<AppState>, cx: &App) -> gpui::Div {
                 .items_center()
                 .gap(px(10.))
                 .rounded(t.radius.button)
-                .cursor_pointer()
-                .map(crate::ui::button::press)
+                .when(!off, |d| d.cursor_pointer().map(crate::ui::button::press))
+                .when(off, |d| d.opacity(0.45))
                 .when(picked, |d| crate::theme::selected(t, d))
-                .when(!picked, |d| d.hover(move |d| d.bg(active_bg)))
+                .when(!picked && !off, |d| d.hover(move |d| d.bg(active_bg)))
                 .child(icon(mode.icon(), t.size.icon, row_fg))
                 // One line each, so the setup menu fits above its chip; what
                 // a mode does is its tooltip.
@@ -108,15 +106,24 @@ pub fn section(t: &Theme, state: &Entity<AppState>, cx: &App) -> gpui::Div {
                         .font_weight(if picked { FontWeight::MEDIUM } else { FontWeight::NORMAL })
                         .child(mode.label()),
                 )
+                // KodAct CLI's few words for the mode, as its status line shows them.
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(t.text.caption)
+                        .text_color(t.colors.text_subtle)
+                        .child(mode.rule()),
+                )
                 .tooltip(move |window, cx| {
                     gpui::component::tooltip::Tooltip::new(match mode {
-                        ModeId::Bypass if !allowed => "Asks you first. KodAct will not ask for approval before running potentially dangerous commands",
+                        ModeId::Bypass if blocked => "Turned off by your organization's managed settings (disableBypassPermissionsMode).",
+                        ModeId::Bypass if !allowed => "Asks you first. Runs all tools, file edits, and shell commands without asking for confirmation.",
                         m => m.description(),
                     })
                     .build(window, cx)
                 })
                 .child(div().w(px(14.)).flex_none().when(picked, |d| d.child(icon("icons/check.svg", t.size.icon_sm, t.colors.text))))
-                .on_click(move |_, _, cx| st.update(cx, |s, cx| s.set_mode(mode, cx))),
+                .when(!off, |d| d.on_click(move |_, _, cx| st.update(cx, |s, cx| s.set_mode(mode, cx)))),
         );
     }
 
@@ -139,7 +146,7 @@ pub fn section(t: &Theme, state: &Entity<AppState>, cx: &App) -> gpui::Div {
                     .gap(px(8.))
                     .child(icon("icons/triangle-alert.svg", t.size.icon_sm, danger))
                     .child(div().flex_1().min_w_0().text_size(t.text.caption).text_color(t.colors.text).child(
-                        "Bypass permissions lets KodAct run any command and edit any file without asking, including commands that delete files or reach the network. Use it only in a sandbox or a throwaway copy.",
+                        "Dangerous mode lets KodAct run any command and edit any file without asking, including commands that delete files or reach the network. Your deny rules still hold. Use it only in a sandbox or a throwaway copy.",
                     )),
             )
             .child(
@@ -153,7 +160,7 @@ pub fn section(t: &Theme, state: &Entity<AppState>, cx: &App) -> gpui::Div {
                             cx.notify();
                         })
                     }))
-                    .child(small_button(t, "bypass-allow", "Allow bypass", Some(t.extra.fill_danger)).on_click(move |_, _, cx| allow.update(cx, |s, cx| s.allow_bypass(cx)))),
+                    .child(small_button(t, "bypass-allow", "Allow Dangerous", Some(t.extra.fill_danger)).on_click(move |_, _, cx| allow.update(cx, |s, cx| s.allow_bypass(cx)))),
             )
     });
 

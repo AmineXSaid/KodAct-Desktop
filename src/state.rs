@@ -304,7 +304,8 @@ pub enum Verdict {
     /// Allowed for the rest of this chat, through KodAct restarts.
     AllowedChat,
     Denied,
-    /// A plan approved, its edits then made without asking.
+    /// A plan approved, and the chat switched to Auto (KodAct CLI's
+    /// "Yes, and switch to Auto").
     PlanAutoAccept,
     /// A plan approved, each edit then asked about.
     PlanApprove,
@@ -564,7 +565,7 @@ pub enum Decider {
     Rule(SharedString),
     /// Nobody: the reply was stopped while it waited, so it was denied.
     Stopped,
-    /// The mode you switched to while it waited (Edit automatically).
+    /// The mode you switched to while it waited: KodAct CLI decided it again.
     Mode(SharedString),
 }
 
@@ -677,6 +678,12 @@ pub struct PermInfo {
     /// The command as KodAct asked to run it, when you edited it before
     /// allowing.
     pub edited: Option<SharedString>,
+    /// While it waits: the mode "Always allow" switches the chat to, when
+    /// that is what KodAct CLI suggests (an edit in the project: Auto).
+    pub switch_to: Option<ModeId>,
+    /// While it waits: the folder "Always allow" adds to the chat's working
+    /// folders, when that is what KodAct CLI suggests.
+    pub add_dir: Option<SharedString>,
 }
 
 /// One question AskUserQuestion puts to you, and what you chose.
@@ -839,76 +846,39 @@ pub fn always_label(rule: Option<&str>) -> String {
     format!("Always allow {what}")
 }
 
-/// Programs used through a subcommand: their rule keeps it (`git push`,
-/// `npm test`), as allowing all of git or npm is not what the click meant.
-const SUBCOMMANDED: &[&str] = &[
-    "git",
-    "npm",
-    "pnpm",
-    "yarn",
-    "bun",
-    "cargo",
-    "docker",
-    "kubectl",
-    "go",
-    "pip",
-    "pip3",
-    "uv",
-    "poetry",
-    "dotnet",
-    "gh",
-    "brew",
-    "apt",
-    "apt-get",
-    "systemctl",
-    "terraform",
-];
-
-/// A command rule widened to the command itself: `rm perm_a.txt` allows
-/// `rm`, `git push origin main` allows `git push`, never one set of options
-/// or files (`Bash(rm:*)`, `Bash(git push:*)`).
-fn command_of(rule: &str) -> String {
-    let first = rule
-        .trim_end_matches(":*")
-        .split(['&', '|', ';'])
-        .next()
-        .unwrap_or("")
-        .trim();
-    let mut words = first
-        .split_whitespace()
-        .skip_while(|w| w.contains('=') && !w.starts_with('-') && !w.starts_with('='));
-    let Some(program) = words.next() else {
-        return rule.trim_end_matches(":*").to_string();
-    };
-    let program = program.rsplit(['/', '\\']).next().unwrap_or(program);
-    match words.next() {
-        Some(sub)
-            if SUBCOMMANDED.contains(&program)
-                && !sub.starts_with('-')
-                && !sub.contains(['/', '\\', '.']) =>
-        {
-            format!("{program} {sub}")
-        }
-        _ => program.to_string(),
-    }
-}
-
-/// A question's suggested rules with each command rule widened to its
-/// command (`command_of`), so "Always allow" names and saves `rm`, not
-/// `rm perm_a.txt`.
-fn command_rules(mut suggestions: serde_json::Value) -> serde_json::Value {
+/// A question's suggestions as KodAct CLI offers them: its "Always allow"
+/// rule is kept as it wrote it (`git commit *`, `python3 -m unittest *`;
+/// never a bare interpreter or wrapper, which would allow anything), and an
+/// edit's switch to Accept edits becomes the switch to Auto, as KodAct CLI's
+/// own prompt makes it ("Yes, and switch to Auto").
+fn cli_suggestions(mut suggestions: serde_json::Value) -> serde_json::Value {
     for s in suggestions.as_array_mut().into_iter().flatten() {
-        if s["type"] != "addRules" {
-            continue;
-        }
-        for r in s["rules"].as_array_mut().into_iter().flatten() {
-            let shell = matches!(r["toolName"].as_str(), Some("Bash" | "PowerShell"));
-            if let (true, Some(c)) = (shell, r["ruleContent"].as_str().filter(|c| !c.is_empty())) {
-                r["ruleContent"] = format!("{}:*", command_of(c)).into();
-            }
+        if s["type"] == "setMode" && s["mode"] == "acceptEdits" {
+            s["mode"] = "auto".into();
         }
     }
     suggestions
+}
+
+/// The folder "Always allow" adds to the chat's working folders, when that
+/// is what KodAct CLI suggests (a path outside the project): its own prompt
+/// says "Allow <folder> for this session".
+pub fn dir_offer(suggestions: &serde_json::Value) -> Option<String> {
+    suggestions
+        .as_array()?
+        .iter()
+        .filter(|s| s["type"] == "addDirectories")
+        .find_map(|s| s["directories"].as_array()?.first()?.as_str().map(str::to_string))
+}
+
+/// The mode "Always allow" switches the chat to, when that is what KodAct
+/// CLI suggests (an edit in the project): Auto.
+pub fn mode_offer(suggestions: &serde_json::Value) -> Option<ModeId> {
+    suggestions
+        .as_array()?
+        .iter()
+        .filter(|s| s["type"] == "setMode")
+        .find_map(|s| ModeId::from_cli(s["mode"].as_str()?))
 }
 
 /// The rule "Always allow" adds, from a question's suggestions
@@ -2359,7 +2329,7 @@ pub enum Confirm {
         msg: usize,
         files: Vec<String>,
     },
-    /// Allow Bypass permissions (it runs every tool without asking)?
+    /// Allow Dangerous mode (it runs every tool without asking)?
     Bypass,
     /// Restart to update while chats are still working (they stop)?
     RestartToUpdate,
@@ -2584,13 +2554,13 @@ pub struct AppState {
     /// chat, and every few minutes while the greeting shows.
     pub greeting_seed: u64,
     greeting_timer: Option<Task<()>>,
-    /// The current chat's mode (Manual, Edit automatically, Plan, Bypass).
+    /// The current chat's mode: one of KodAct CLI's six.
     pub mode: ModeId,
     /// Modes chats keep when reopened (see `ModeId::kept`), by chat.
     kept_modes: std::collections::HashMap<usize, ModeId>,
     /// The mode new chats start in (Settings > General).
     pub default_mode: ModeId,
-    /// Bypass permissions has been allowed, behind its warning.
+    /// Dangerous mode has been allowed, behind its warning.
     pub bypass_allowed: bool,
     /// Tell the system when a chat needs you while KodAct isn't in front
     /// (`notify.rs`); Settings > General.
@@ -2633,6 +2603,9 @@ pub struct AppState {
     /// Profiles whose reasoning is being checked (`detect_reasoning`).
     pub reasoning_checking: std::collections::HashSet<String>,
     pub bypass_warning: bool,
+    /// Questions that were waiting when you switched mode, with the mode:
+    /// if KodAct CLI then withdraws one, the switch decided it.
+    switched_asks: std::collections::HashMap<String, ModeId>,
     pub dark: bool,
     /// The theme picked in Settings (light or dark is `dark`).
     pub look: crate::theme::Look,
@@ -3204,7 +3177,7 @@ impl AppState {
             })
             .unwrap_or_else(|| projects[0].clone());
         let project_dir = first.path.clone();
-        Self {
+        let mut state = Self {
             onboarding: user_name.is_none(),
             first_run: user_name.is_none(),
             user_name,
@@ -3317,6 +3290,7 @@ impl AppState {
             reasoning_checking: Default::default(),
             reasoning_open: false,
             bypass_warning: false,
+            switched_asks: std::collections::HashMap::new(),
             dark: crate::app_settings::load_window().dark,
             look: crate::theme::Look::from_id(&crate::app_settings::load_window().theme)
                 .unwrap_or_default(),
@@ -3560,7 +3534,11 @@ impl AppState {
             map: None,
             settings_profile: crate::setting_profiles::active(),
             next_id,
-        }
+        };
+        // The first chat starts as a new one does: KodAct CLI's defaultMode
+        // in the project's settings files counts from launch.
+        state.sync_mode();
+        state
     }
 
     /// The demo's other chats, as the Signal scene's sidebar lists them:
@@ -4641,7 +4619,9 @@ impl AppState {
                 self.select_profile(&m, cx);
             }
         }
-        if self.chat().is_some_and(|c| c.project != id) {
+        // A chat that isn't started yet starts as this project says: its
+        // own mode, else KodAct CLI's defaultMode in its settings files.
+        if self.current.is_none() || self.chat().is_some_and(|c| c.project != id) {
             self.current = None;
             self.sync_mode();
         }
@@ -5539,17 +5519,20 @@ impl AppState {
         cx.notify();
     }
 
-    /// The mode for the chat now showing: what it kept, else the setting's.
+    /// The mode for the chat now showing: what it kept, else where a new
+    /// chat starts: its project's mode, else KodAct CLI's own
+    /// `permissions.defaultMode`, else yours (Settings, New chats start in).
     fn sync_mode(&mut self) {
-        // A new chat starts in its project's mode, when it has one.
         let start = self
             .project(self.current_project)
             .and_then(|p| p.default_mode)
+            .or_else(|| self.settings_default_mode())
             .unwrap_or(self.default_mode);
+        let available = self.bypass_available();
         self.mode = self
             .current
             .and_then(|id| self.kept_modes.get(&id).copied())
-            .unwrap_or_else(|| crate::modes::initial(start, self.bypass_allowed));
+            .unwrap_or_else(|| crate::modes::initial(start, available));
     }
 
     fn keep_mode(&mut self) {
@@ -5585,41 +5568,39 @@ impl AppState {
         }
     }
 
-    /// Whether KodAct answers a permission request itself (`approve`): a
-    /// command that only reads, in any mode but Bypass, or that only edits
-    /// project files, in Edit automatically. Deletions always ask.
-    fn auto_approves(&self, chat: usize, tool: &str, input: &serde_json::Value) -> bool {
-        let (working_directory, home_directory) = match self.chat_remote(chat) {
-            // Paths starting `~` there never count as inside the project.
-            Some(r) => (r.path, String::new()),
-            None => {
-                let Some(dir) = self
-                    .chats
-                    .iter()
-                    .find(|c| c.id == chat)
-                    .and_then(|c| self.project(c.project))
-                    .map(|p| p.path.to_string_lossy().into_owned())
-                else {
-                    return false;
-                };
-                let home = crate::rules::home_dir()
-                    .map(|h| h.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                (dir, home)
-            }
-        };
-        crate::approve::auto_approves_command(&crate::approve::AutoApproveInput {
-            tool_name: tool.to_string(),
-            command: input["command"].as_str().map(str::to_string),
-            permission_mode: Some(self.chat_mode(chat).permission().cli_name().to_string()),
-            working_directory,
-            home_directory,
-            enabled: crate::app_settings::get().auto_approve_safe_commands,
-        })
+    /// Whether Dangerous may be used: you allowed it, and managed settings
+    /// don't turn it off (KodAct CLI refuses it then).
+    pub fn bypass_available(&self) -> bool {
+        self.bypass_allowed && !crate::modes::bypass_blocked()
     }
 
-    /// Pick a mode. Bypass, not yet allowed, shows its warning instead.
+    /// The mode KodAct CLI would start a chat in from its own settings
+    /// (`permissions.defaultMode`): yours, the project's, the project's
+    /// local one, the settings profile and managed policy, in KodAct CLI's
+    /// order.
+    fn settings_default_mode(&self) -> Option<ModeId> {
+        let project = self.project(self.current_project).map(|p| p.path.clone());
+        let mut files: Vec<std::path::PathBuf> = crate::forge_files::Layer::ALL
+            .into_iter()
+            .filter(|l| project.is_some() || *l == crate::forge_files::Layer::User)
+            .filter_map(|l| l.path(project.as_deref().unwrap_or(std::path::Path::new(""))))
+            .collect();
+        files.extend(
+            self.settings_profile
+                .as_deref()
+                .and_then(crate::setting_profiles::path_of),
+        );
+        files.push(crate::modes::MANAGED_SETTINGS.into());
+        crate::modes::settings_default_mode(&files)
+    }
+
+    /// Pick a mode. Dangerous, not yet allowed, shows its warning instead;
+    /// turned off by managed settings, it isn't offered at all.
     pub fn set_mode(&mut self, mode: ModeId, cx: &mut Context<Self>) {
+        if mode == ModeId::Bypass && crate::modes::bypass_blocked() {
+            self.show_toast("Dangerous mode is turned off by your organization's managed settings.", cx);
+            return;
+        }
         if mode == ModeId::Bypass && !self.bypass_allowed {
             self.modes_open = true;
             self.bypass_warning = true;
@@ -5635,11 +5616,23 @@ impl AppState {
                     self.requests
                         .insert(id, Request::SetMode { chat, from, mode });
                 }
-            }
-            // A question already waiting that the new mode allows is
-            // answered by it, as if it had been asked now.
-            if let Some(chat) = self.current {
-                for (msg, block) in self.allowed_by_mode(chat) {
+                // A question already waiting is KodAct CLI's to decide again
+                // in the new mode: it withdraws the ones the mode now decides
+                // (`control_cancel_request`), and their cards say the switch
+                // answered them.
+                let waiting: Vec<String> = self
+                    .asks
+                    .get(&chat)
+                    .into_iter()
+                    .flatten()
+                    .map(|a| a.request_id.clone())
+                    .collect();
+                for id in waiting {
+                    self.switched_asks.insert(id, mode);
+                }
+                // The demo has no KodAct CLI behind it: it decides as KodAct
+                // CLI would.
+                for (msg, block) in self.demo_allowed_by_mode(chat) {
                     self.answer(chat, msg, block, Verdict::Allowed, cx);
                     self.set_decider(chat, msg, block, Decider::Mode(mode.label().into()));
                 }
@@ -5648,39 +5641,26 @@ impl AppState {
         cx.notify();
     }
 
-    /// The question `chat` waits on, when its mode now allows it without
-    /// asking: an edit in Edit automatically, anything with permissions
-    /// bypassed, a command the mode lets run (`auto_approves`).
-    fn allowed_by_mode(&self, chat: usize) -> Vec<(usize, usize)> {
+    /// The demo's questions `chat` waits on that its mode now decides
+    /// without a card (`demo_mode_allows`).
+    fn demo_allowed_by_mode(&self, chat: usize) -> Vec<(usize, usize)> {
+        let mode = self.chat_mode(chat);
         self.asks
             .get(&chat)
             .into_iter()
             .flatten()
-            .filter(|ask| self.mode_allows(chat, ask))
+            .filter(|ask| ask.request_id.starts_with(DEMO_AGENT_ASK) || self.sessions.get(&chat).is_none())
+            .filter(|ask| {
+                let kind = Some(crate::backend::tool_call(&ask.tool_name, &ask.input).kind);
+                demo_mode_allows(mode, kind)
+            })
             .map(|ask| (ask.msg, ask.block))
             .collect()
     }
 
-    /// The chat's mode now allows `ask` without a card.
-    fn mode_allows(&self, chat: usize, ask: &Ask) -> bool {
-        let mode = self.chat_mode(chat);
-        let edit = matches!(
-            ask.tool_name.as_str(),
-            "Edit" | "MultiEdit" | "Write" | "NotebookEdit"
-        );
-        // Auto lets edits through as Edit automatically does; a command
-        // KodAct CLI still asks about in Auto is one it judged risky.
-        let allowed = match mode.permission().cli_name() {
-            "bypassPermissions" => crate::modes::bypasses(mode, &ask.tool_name),
-            "acceptEdits" | "auto" if edit => true,
-            _ => self.auto_approves(chat, &ask.tool_name, &ask.input),
-        };
-        allowed
-    }
-
     /// Shift+Tab.
     pub fn cycle_mode(&mut self, cx: &mut Context<Self>) {
-        let next = crate::modes::next(self.mode, self.bypass_allowed);
+        let next = crate::modes::next(self.mode, self.bypass_available());
         self.set_mode(next, cx);
     }
 
@@ -13666,6 +13646,7 @@ fix everything under 8, render it again to check, then tell me the scores before
             }
             (_, note) => note,
         };
+        let mut switch_to = None;
         if let Some(c) = self.chat_mut(chat) {
             if let Some(Message::Assistant { blocks }) = c.messages.get_mut(msg) {
                 if let Some(Block::Permission {
@@ -13677,9 +13658,15 @@ fix everything under 8, render it again to check, then tell me the scores before
                         info.at = Some(std::time::SystemTime::now());
                         info.note = note.clone().map(Into::into);
                     }
+                    switch_to = info.switch_to;
                 }
             }
             c.version += 1;
+        }
+        // "Yes, and switch to Auto": the chat goes on in that mode (KodAct
+        // CLI confirms it with its status; the demo has only this).
+        if let (Some(mode), Verdict::AllowedAlways | Verdict::AllowedChat) = (switch_to, verdict) {
+            self.mode_reported(chat, mode);
         }
         // A real question: KodAct waits on this answer.
         let ask = (verdict != Verdict::Pending)
@@ -13709,8 +13696,8 @@ fix everything under 8, render it again to check, then tell me the scores before
             // A plan's own answers set the mode in the same reply.
             let plan = match verdict {
                 Verdict::PlanAutoAccept => Some((
-                    crate::backend::PlanChoice::AutoAcceptEdits,
-                    ModeId::AcceptEdits,
+                    crate::backend::PlanChoice::SwitchToAuto,
+                    ModeId::Auto,
                 )),
                 Verdict::PlanApprove => {
                     Some((crate::backend::PlanChoice::ApproveEdits, ModeId::Manual))
@@ -14489,29 +14476,24 @@ fix everything under 8, render it again to check, then tell me the scores before
                     self.show_toast("Reloaded plugins, skills and commands.", cx);
                 }
             }
-            "plan" => {
-                self.set_mode(ModeId::Plan, cx);
-                self.show_toast("Switched to Plan mode.", cx);
-            }
-            "manual" => {
-                self.set_mode(ModeId::Manual, cx);
-                self.show_toast("Switched to Manual mode.", cx);
-            }
-            "edit-automatically" => {
-                self.set_mode(ModeId::AcceptEdits, cx);
-                self.show_toast("Switched to Edit automatically mode.", cx);
-            }
-            "auto" => {
-                self.set_mode(ModeId::Auto, cx);
-                self.show_toast("Switched to Auto mode.", cx);
+            "plan" | "manual" | "edit-automatically" | "auto" | "dont-ask" => {
+                let mode = match key.as_str() {
+                    "plan" => ModeId::Plan,
+                    "manual" => ModeId::Manual,
+                    "edit-automatically" => ModeId::AcceptEdits,
+                    "auto" => ModeId::Auto,
+                    _ => ModeId::DontAsk,
+                };
+                self.set_mode(mode, cx);
+                self.show_toast(format!("Switched to {} mode.", mode.label()), cx);
             }
             "bypass-permissions" => {
-                if self.bypass_allowed {
+                if self.bypass_available() {
                     self.set_mode(ModeId::Bypass, cx);
-                    self.show_toast("Switched to Bypass permissions mode.", cx);
+                    self.show_toast("Switched to Dangerous mode.", cx);
                 } else {
-                    self.bypass_warning = true;
-                    cx.notify();
+                    // Its warning first, or the managed-settings notice.
+                    self.set_mode(ModeId::Bypass, cx);
                 }
             }
             "goal" => {
@@ -14868,7 +14850,7 @@ fix everything under 8, render it again to check, then tell me the scores before
                         return;
                     }
                     // The chat's mode answers what it allows, as KodAct CLI
-                    // would never have asked: an edit under Auto-edit.
+                    // would never have asked: an edit under Accept edits.
                     if asked {
                         let _ = this.update(cx, |s, cx| s.demo_allow_by_mode(id, cx));
                     }
@@ -15992,37 +15974,17 @@ fix everything under 8, render it again to check, then tell me the scores before
                 input,
                 suggestions,
             } => {
-                // "Always allow" allows the command, not this one use of it.
-                let suggestions = command_rules(suggestions);
-                // The chip says Bypass: no card, whatever mode the engine
-                // thinks it is in. It is told again, so it stops asking.
-                if crate::modes::bypasses(self.chat_mode(chat), &tool_name) {
-                    if let Some(l) = self.sessions.get(&chat) {
-                        let _ =
-                            l.session
-                                .answer(&request_id, true, crate::backend::Scope::Once, &input, &suggestions, None);
-                        let _ = l.session.set_mode(ModeId::Bypass);
-                    }
-                    return;
-                }
+                // KodAct CLI asked: its mode, its rules and its working
+                // directories have already decided that this call needs you,
+                // so the desktop doesn't second-guess it with rules of its own.
+                // "Always allow" offers the rule KodAct CLI suggested.
+                let suggestions = cli_suggestions(suggestions);
                 // A web search or a page read only reads the web: it runs
                 // without a card in every mode, Manual too, unless you asked
                 // for cards (`kodact.askBeforeWebAccess`). Agents searching
                 // side by side would otherwise stack a card per search.
                 if crate::backend::reads_web(&tool_name)
                     && !crate::app_settings::get().ask_before_web
-                {
-                    if let Some(l) = self.sessions.get(&chat) {
-                        let _ =
-                            l.session
-                                .answer(&request_id, true, crate::backend::Scope::Once, &input, &suggestions, None);
-                    }
-                    return;
-                }
-                // A harmless command, for the mode the chat is in, runs
-                // without a card: its tool row already shows it.
-                if !crate::backend::always_asks(&tool_name)
-                    && self.auto_approves(chat, &tool_name, &input)
                 {
                     if let Some(l) = self.sessions.get(&chat) {
                         let _ =
@@ -16056,6 +16018,8 @@ fix everything under 8, render it again to check, then tell me the scores before
                     kind: Some(crate::backend::tool_call(&tool_name, &input).kind),
                     offer: rule_name(&suggestions).filter(|_| offers).map(Into::into),
                     scope: rule_scope(&suggestions).filter(|_| offers),
+                    switch_to: mode_offer(&suggestions).filter(|_| offers),
+                    add_dir: dir_offer(&suggestions).filter(|_| offers).map(Into::into),
                     every_time: !offers,
                     // When it asked: the card counts how long it has waited.
                     at: Some(std::time::SystemTime::now()),
@@ -16103,8 +16067,26 @@ fix everything under 8, render it again to check, then tell me the scores before
                 });
                 if let Some(ask) = at {
                     let (m, b) = (ask.msg, ask.block);
-                    self.answer(chat, m, b, Verdict::Denied, cx);
-                    self.set_decider(chat, m, b, Decider::Stopped);
+                    // Withdrawn after you switched mode: KodAct CLI decided it
+                    // in the new mode. Plan and Don't ask refuse what they don't
+                    // allow; the others let it run.
+                    match self.switched_asks.remove(&request_id) {
+                        Some(mode) => {
+                            let ran = !matches!(mode, ModeId::Plan | ModeId::DontAsk)
+                                || (mode == ModeId::Plan
+                                    && matches!(
+                                        ask.tool_name.as_str(),
+                                        "Read" | "Glob" | "Grep" | "LS" | "WebFetch" | "WebSearch"
+                                    ));
+                            let verdict = if ran { Verdict::Allowed } else { Verdict::Denied };
+                            self.answer(chat, m, b, verdict, cx);
+                            self.set_decider(chat, m, b, Decider::Mode(mode.label().into()));
+                        }
+                        None => {
+                            self.answer(chat, m, b, Verdict::Denied, cx);
+                            self.set_decider(chat, m, b, Decider::Stopped);
+                        }
+                    }
                 }
             }
             Event::Immediate { text, is_error } => {
@@ -18515,8 +18497,8 @@ impl AppState {
     }
 
     /// The demo's question just asked, answered by the chat's mode when the
-    /// mode allows it (`allowed_by_mode`'s rule for a real question): an
-    /// edit in Auto-edit or Auto, anything with permissions bypassed. The
+    /// mode allows it, as KodAct CLI would decide it: an edit in Accept
+    /// edits or Auto, a routine command in Auto, anything in Dangerous. The
     /// card shows the mode decided it.
     fn demo_allow_by_mode(&mut self, chat: usize, cx: &mut Context<Self>) {
         let mode = self.chat_mode(chat);
@@ -18923,14 +18905,17 @@ impl AppState {
                     Block::Tool(t) => Some(t.kind),
                     _ => None,
                 });
-                // "Always allow" names a command by its first two words.
-                let offer: SharedString = match row.map(|r| &blocks[r]) {
+                // What KodAct CLI would offer: for a command, a rule on its
+                // first two words (`cargo bench *`); for an edit in the
+                // project, the switch to Auto.
+                let offer: Option<SharedString> = match row.map(|r| &blocks[r]) {
                     Some(Block::Tool(t)) if t.kind == ToolKind::Bash => {
                         let words: Vec<&str> = t.target.split_whitespace().take(2).collect();
-                        format!("Bash({}:*)", words.join(" ")).into()
+                        Some(format!("Bash({} *)", words.join(" ")).into())
                     }
-                    _ => "Edit".into(),
+                    _ => None,
                 };
+                let switch_to = offer.is_none().then_some(ModeId::Auto);
                 blocks.push(Block::Permission {
                     title: title.into(),
                     detail: detail.into(),
@@ -18938,8 +18923,9 @@ impl AppState {
                     info: PermInfo {
                         kind,
                         row,
-                        offer: Some(offer),
-                        scope: Some("in this project, for you"),
+                        scope: offer.as_ref().map(|_| "in this project, for you"),
+                        offer,
+                        switch_to,
                         at: Some(std::time::SystemTime::now()),
                         ..Default::default()
                     },
@@ -20118,12 +20104,13 @@ fn demo_ten_agents() -> Vec<Step> {
 /// The demo's planned task: a plan, its task list, a look in the browser
 /// and the files it made, which the side panel's tabs show.
 /// Whether a chat in `mode` lets the demo's call of `kind` run without its
-/// card, as `allowed_by_mode` does for KodAct CLI's questions.
+/// card, as KodAct CLI's modes decide (the demo's commands are routine ones).
 fn demo_mode_allows(mode: ModeId, kind: Option<ToolKind>) -> bool {
     let edit = matches!(kind, Some(ToolKind::Edit | ToolKind::Write));
-    match mode.permission().cli_name() {
-        "bypassPermissions" => true,
-        "acceptEdits" | "auto" => edit,
+    match mode {
+        ModeId::Bypass => true,
+        ModeId::AcceptEdits => edit,
+        ModeId::Auto => edit || matches!(kind, Some(ToolKind::Bash)),
         _ => false,
     }
 }
@@ -21468,15 +21455,11 @@ mod tests {
 
     #[test]
     fn a_chat_rule_is_the_suggested_rule_or_the_tool() {
-        let sugg = super::command_rules(serde_json::json!([
-            {"type": "addRules", "destination": "localSettings", "rules": [{"toolName": "Bash", "ruleContent": "npm test -- --watch"}]}
+        // KodAct CLI's suggested rule, as it wrote it.
+        let sugg = super::cli_suggestions(serde_json::json!([
+            {"type": "addRules", "destination": "localSettings", "rules": [{"toolName": "Bash", "ruleContent": "npm test *"}]}
         ]));
-        // The rule is widened to the command, so the next `npm test` matches.
-        assert_eq!(super::chat_rule("Bash", &sugg), "Bash(npm test:*)");
-        let again = super::command_rules(serde_json::json!([
-            {"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "npm test src/a.test.ts"}]}
-        ]));
-        assert_eq!(super::chat_rule("Bash", &again), super::chat_rule("Bash", &sugg));
+        assert_eq!(super::chat_rule("Bash", &sugg), "Bash(npm test *)");
         // Nothing suggested: the tool itself.
         assert_eq!(super::chat_rule("Edit", &serde_json::json!([{"type": "setMode"}])), "Edit");
     }
@@ -21637,27 +21620,34 @@ mod tests {
     }
 
     #[test]
-    fn always_allow_allows_the_command_not_one_use_of_it() {
+    fn always_allow_is_the_rule_kodact_cli_offers() {
         let rule = |c: &str| {
-            let v = super::command_rules(
+            let v = super::cli_suggestions(
                 serde_json::json!([{"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": c}], "destination": "localSettings"}]),
             );
             super::rule_name(&v).unwrap()
         };
-        assert_eq!(rule("rm perm_a.txt"), "Bash(rm:*)");
-        assert_eq!(rule("rm -rf build"), "Bash(rm:*)");
-        assert_eq!(rule("python3 -c \"print(1)\""), "Bash(python3:*)");
-        assert_eq!(rule("/usr/bin/curl -s https://x"), "Bash(curl:*)");
-        assert_eq!(rule("git push origin main"), "Bash(git push:*)");
-        assert_eq!(rule("npm test:*"), "Bash(npm test:*)");
-        assert_eq!(rule("git -C repo status"), "Bash(git:*)");
-        assert_eq!(rule("FOO=1 make build && make test"), "Bash(make:*)");
-        assert_eq!(
-            super::always_label(Some(&rule("rm perm_a.txt"))),
-            "Always allow rm"
-        );
+        // Never widened past what KodAct CLI chose: `python3 -m unittest *`
+        // is not every python3 program, an exact command stays exact.
+        assert_eq!(rule("python3 -m unittest *"), "Bash(python3 -m unittest *)");
+        assert_eq!(rule("python3 -c \"print(1)\""), "Bash(python3 -c \"print(1)\")");
+        assert_eq!(rule("git commit *"), "Bash(git commit *)");
+        assert_eq!(super::always_label(Some(&rule("git commit *"))), "Always allow git commit");
+        // An edit's switch to Accept edits is the switch to Auto, as in KodAct CLI.
+        let edit = super::cli_suggestions(serde_json::json!([
+            {"type": "setMode", "mode": "acceptEdits", "destination": "session"}
+        ]));
+        assert_eq!(edit[0]["mode"], "auto");
+        assert_eq!(super::mode_offer(&edit), Some(crate::modes::ModeId::Auto));
+        assert_eq!(super::rule_name(&edit), None);
+        // A path outside the project: KodAct CLI offers its folder.
+        let dir = serde_json::json!([
+            {"type": "addDirectories", "directories": ["/srv/data"], "destination": "session"}
+        ]);
+        assert_eq!(super::dir_offer(&dir).as_deref(), Some("/srv/data"));
+        assert_eq!(super::mode_offer(&dir), None);
         // Other tools' rules are left as they are.
-        let web = super::command_rules(
+        let web = super::cli_suggestions(
             serde_json::json!([{"type": "addRules", "rules": [{"toolName": "WebFetch", "ruleContent": "domain:docs.rs"}]}]),
         );
         assert_eq!(super::rule_name(&web).unwrap(), "WebFetch(domain:docs.rs)");

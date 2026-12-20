@@ -181,7 +181,7 @@ fn block(out: &mut String, b: &Block) {
                 Verdict::AllowedAlways => "always allowed",
                 Verdict::AllowedChat => "allowed for this chat",
                 Verdict::Denied => "denied",
-                Verdict::PlanAutoAccept => "approved, edits automatically",
+                Verdict::PlanAutoAccept => "approved, switched to Auto",
                 Verdict::PlanApprove => "approved, edits asked one by one",
                 Verdict::KeepPlanning => "sent back to keep planning",
             };

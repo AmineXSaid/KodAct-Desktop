@@ -557,7 +557,7 @@ fn render() -> String {
             |t| t.extra.mode_bypass,
             |t| t.extra.mode_bypass,
             |t| t.colors.surface,
-            "Bypass permissions",
+            "Dangerous mode",
         ),
     ];
     let ratio = |t: &Theme, fg: Pick, bg: Pick| format!("{:.1}:1", contrast(fg(t), bg(t)));

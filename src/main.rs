@@ -6,13 +6,9 @@
 // Debug builds keep the console, for logs.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-// Which shell commands run without asking, per mode (KodAct for VS Code's
-// rules). Called when a chat's CLI asks for permission (state.rs); the
-// Edit-automatically hook (`edit_mode_asks`) is KodAct CLI's job now.
 #[cfg_attr(not(test), allow(dead_code))]
 mod acp;
 mod agents;
-mod approve;
 mod assets;
 mod attach;
 mod avatars;

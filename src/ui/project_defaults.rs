@@ -53,7 +53,7 @@ pub fn card(t: &Theme, s: &AppState, id: usize, state: gpui::Entity<AppState>) -
     let mode_choices = std::iter::once((None, "Yours")).chain(
         ModeId::ALL
             .into_iter()
-            .filter(|m| *m != ModeId::Bypass || s.bypass_allowed)
+            .filter(|m| *m != ModeId::Bypass || s.bypass_available())
             .map(|m| (Some(m), m.label())),
     );
     for (i, (m, shown)) in mode_choices.enumerate() {

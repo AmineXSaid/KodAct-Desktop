@@ -1287,11 +1287,12 @@ pub fn skip_questions_line(request_id: &str) -> Value {
         "response": { "behavior": "deny", "message": QUESTIONS_SKIPPED } } })
 }
 
-/// How a plan is answered: start on it with edits approved automatically or
-/// one by one, or keep planning.
+/// How a plan is answered, as KodAct CLI's own plan prompt offers it: start
+/// on it and switch to Auto, start on it asking before each edit (Manual),
+/// or keep planning.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PlanChoice {
-    AutoAcceptEdits,
+    SwitchToAuto,
     ApproveEdits,
     KeepPlanning,
 }
@@ -1305,7 +1306,7 @@ pub fn plan_answer_line(request_id: &str, choice: PlanChoice, input: &Value) -> 
             "updatedPermissions": [{ "type": "setMode", "mode": mode, "destination": "session" }] })
     };
     let response = match choice {
-        PlanChoice::AutoAcceptEdits => set_mode("acceptEdits"),
+        PlanChoice::SwitchToAuto => set_mode("auto"),
         PlanChoice::ApproveEdits => set_mode("default"),
         PlanChoice::KeepPlanning => json!({ "behavior": "deny",
             "message": "The user wants to keep planning. Don't start on the plan: ask what to change, and refine it with them." }),
@@ -2214,12 +2215,13 @@ mod tests {
     #[test]
     fn plans_are_answered_with_a_mode_or_kept() {
         let input = json!({"plan": "p"});
-        let auto = plan_answer_line("r1", PlanChoice::AutoAcceptEdits, &input);
+        // KodAct CLI's "Yes, and switch to Auto".
+        let auto = plan_answer_line("r1", PlanChoice::SwitchToAuto, &input);
         let r = &auto["response"]["response"];
         assert_eq!(r["behavior"], "allow");
         assert_eq!(
             r["updatedPermissions"][0],
-            json!({"type": "setMode", "mode": "acceptEdits", "destination": "session"})
+            json!({"type": "setMode", "mode": "auto", "destination": "session"})
         );
         let manual = plan_answer_line("r1", PlanChoice::ApproveEdits, &input);
         assert_eq!(
