@@ -567,6 +567,95 @@ const OPEN_LAG_MS: u64 = 40;
 /// And rises this far as it fades in.
 const OPEN_RISE_PX: f32 = 8.;
 
+/// How a bar (the sidebar, the side panel) moves as it opens or closes. The
+/// bar and its toggle's icon in the title bar both read their place from
+/// [`bar_open_at`], so the icon moves in step with the bar it opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BarMove {
+    /// One eased move over `panel_in_ms`: the sidebar between its rail and
+    /// its width (both ways), the side panel opening below the chat.
+    Ease,
+    /// The side panel beside the chat: `slide_in` as it opens, `slide_out`
+    /// (content fades, then the width closes) as it closes.
+    #[default]
+    Slide,
+    /// No motion: it is at rest at once (full screen, below the chat as it
+    /// closes, reduced motion).
+    Still,
+}
+
+/// The theme's durations a bar's move is made of (ms, as set).
+#[derive(Clone, Copy, Debug)]
+pub struct BarTimes {
+    panel_in: u64,
+    pop_in: u64,
+    panel_out: u64,
+    window_in: u64,
+}
+
+impl BarTimes {
+    pub fn of(t: &crate::theme::Theme) -> Self {
+        Self {
+            panel_in: t.size.panel_in_ms,
+            pop_in: t.size.pop_in_ms,
+            panel_out: t.size.panel_out_ms,
+            window_in: t.size.window_in_ms,
+        }
+    }
+}
+
+/// How long a bar's move takes, as played (ms).
+pub fn bar_ms(m: BarMove, opening: bool, t: BarTimes) -> f32 {
+    if reduced_motion() {
+        return 0.;
+    }
+    match m {
+        BarMove::Still => 0.,
+        BarMove::Ease => played(t.panel_in) as f32,
+        BarMove::Slide if opening => (played(OPEN_LAG_MS) as f32
+            + played(t.window_in) as f32)
+            .max(played(t.panel_in) as f32),
+        BarMove::Slide => played(t.pop_in) as f32 + played(t.panel_out) as f32,
+    }
+}
+
+/// How open a bar is (0 shut, 1 open) `elapsed` ms (as played) into its
+/// move. The one curve each bar's width and its toggle's icon both follow.
+pub fn bar_open_at(m: BarMove, opening: bool, elapsed: f32, t: BarTimes) -> f32 {
+    let rest = if opening { 1. } else { 0. };
+    if reduced_motion() {
+        return rest;
+    }
+    match m {
+        BarMove::Still => rest,
+        BarMove::Ease => {
+            let k = gpui::ease_out_quint()((elapsed / bar_ms(m, opening, t).max(1.)).clamp(0., 1.));
+            if opening {
+                k
+            } else {
+                1. - k
+            }
+        }
+        BarMove::Slide if opening => {
+            open_at(
+                elapsed,
+                played(t.panel_in) as f32,
+                played(OPEN_LAG_MS) as f32,
+                played(t.window_in) as f32,
+            )
+            .0
+        }
+        BarMove::Slide => {
+            close_at(
+                elapsed,
+                played(t.pop_in) as f32,
+                played(t.panel_out) as f32,
+            )
+            .1
+        }
+    }
+}
+
 /// The reverse of `slide_in`: the side panel's content fades first (fast),
 /// then its width closes (base) and the chat eases wider.
 pub fn slide_out(
@@ -580,7 +669,8 @@ pub fn slide_out(
         played(t.size.pop_in_ms) as f32,
         played(t.size.panel_out_ms) as f32,
     );
-    let total = fade_ms + width_ms;
+    let total = bar_ms(BarMove::Slide, false, BarTimes::of(t)).max(fade_ms + width_ms);
+    let bar_t = BarTimes::of(t);
     // Linear: each phase eases itself.
     let anim = |name: &str| {
         (
@@ -609,7 +699,7 @@ pub fn slide_out(
                 }),
         )
         .with_animation(wid, wanim, move |d, k| {
-            d.w(px(width * close_at(k * total, fade_ms, width_ms).1))
+            d.w(px(width * bar_open_at(BarMove::Slide, false, k * total, bar_t)))
         })
         .into_any_element()
 }
@@ -636,7 +726,8 @@ pub fn slide_in(
         played(OPEN_LAG_MS) as f32,
     );
     let rise_ms = played(t.size.window_in_ms) as f32;
-    let total = (lag_ms + rise_ms).max(width_ms);
+    let total = bar_ms(BarMove::Slide, true, BarTimes::of(t)).max(1.);
+    let bar_t = BarTimes::of(t);
     let timed = move || gpui::Animation::new(std::time::Duration::from_millis(total as u64));
     // The panel keeps its full width inside, pinned to the wrapper's left
     // edge, so it moves in with that edge rather than being uncovered.
@@ -660,8 +751,7 @@ pub fn slide_in(
                 }),
         )
         .with_animation("side-panel-in", timed(), move |d, k| {
-            let (w, _) = open_at(k * total, width_ms, lag_ms, rise_ms);
-            d.w(px(width * w))
+            d.w(px(width * bar_open_at(BarMove::Slide, true, k * total, bar_t)))
         })
         .into_any_element()
 }
@@ -687,11 +777,16 @@ pub fn split_in(pane: gpui::AnyElement, share: f32, t: &crate::theme::Theme) -> 
     if reduced_motion() {
         return wrap.child(inner.top_0()).into_any_element();
     }
-    wrap.child(
-        inner.with_animation("side-panel-split", once(t.size.panel_in_ms), |d, k| {
+    let total = bar_ms(BarMove::Ease, true, BarTimes::of(t)).max(1.);
+    let bar_t = BarTimes::of(t);
+    wrap.child(inner.with_animation(
+        "side-panel-split",
+        gpui::Animation::new(std::time::Duration::from_millis(total as u64)),
+        move |d, k| {
+            let k = bar_open_at(BarMove::Ease, true, k * total, bar_t);
             d.top(relative(1. - k)).opacity((k * 2.).min(1.))
-        }),
-    )
+        },
+    ))
     .into_any_element()
 }
 
@@ -1191,6 +1286,8 @@ pub fn sidebar_slide(
     }
     let full = if from > to { from } else { to };
     let opening = to > from;
+    let total = bar_ms(BarMove::Ease, opening, BarTimes::of(t)).max(1.);
+    let bar_t = BarTimes::of(t);
     div()
         .relative()
         .flex_none()
@@ -1206,14 +1303,20 @@ pub fn sidebar_slide(
                 .flex()
                 .child(pane),
         )
-        .with_animation(id, once(t.size.panel_in_ms), move |d, k| {
-            let d = d.w(from + (to - from) * k);
-            if opening {
-                d.opacity((0.4 + k).min(1.))
-            } else {
-                d
-            }
-        })
+        .with_animation(
+            id,
+            gpui::Animation::new(std::time::Duration::from_millis(total as u64)),
+            move |d, k| {
+                // Eased as the sidebar toggle's icon is (`bar_open_at`).
+                let k = bar_open_at(BarMove::Ease, true, k * total, bar_t);
+                let d = d.w(from + (to - from) * k);
+                if opening {
+                    d.opacity((0.4 + k).min(1.))
+                } else {
+                    d
+                }
+            },
+        )
         .into_any_element()
 }
 
@@ -1292,6 +1395,52 @@ pub fn gliding(
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    fn times() -> BarTimes {
+        BarTimes::of(&crate::theme::Theme::dark())
+    }
+
+    #[test]
+    fn a_bar_and_its_toggle_share_one_curve() {
+        if reduced_motion() {
+            return;
+        }
+        let t = times();
+        for m in [BarMove::Ease, BarMove::Slide] {
+            for opening in [true, false] {
+                let ms = bar_ms(m, opening, t);
+                assert!(ms > 0.);
+                let (from, to) = if opening { (0., 1.) } else { (1., 0.) };
+                assert!((bar_open_at(m, opening, 0., t) - from).abs() < 1e-3, "{m:?} {opening}");
+                assert!((bar_open_at(m, opening, ms, t) - to).abs() < 1e-3, "{m:?} {opening}");
+                // Never back the wrong way along the move.
+                let mut last = from;
+                for i in 1..=40 {
+                    let v = bar_open_at(m, opening, ms * i as f32 / 40., t);
+                    assert!(if opening { v >= last - 1e-5 } else { v <= last + 1e-5 });
+                    last = v;
+                }
+            }
+        }
+        // Still: at rest at once.
+        assert_eq!(bar_ms(BarMove::Still, true, t), 0.);
+        assert_eq!(bar_open_at(BarMove::Still, false, 0., t), 0.);
+    }
+
+    #[test]
+    fn a_closing_side_panel_holds_its_width_while_its_content_fades() {
+        if reduced_motion() {
+            return;
+        }
+        let t = times();
+        let fade = played(t.pop_in) as f32;
+        assert_eq!(bar_open_at(BarMove::Slide, false, fade * 0.9, t), 1.);
+        assert!(bar_open_at(BarMove::Slide, false, fade + 20., t) < 1.);
+        // The sidebar takes its theme's slow beat; the panel's open matches
+        // the width it grows over.
+        assert_eq!(bar_ms(BarMove::Ease, true, t), played(t.panel_in) as f32);
+        assert!(bar_ms(BarMove::Slide, true, t) >= played(t.panel_in) as f32);
+    }
 
     #[test]
     fn a_fold_eases_between_heights_and_fades_its_content() {
