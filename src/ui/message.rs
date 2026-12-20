@@ -1515,7 +1515,7 @@ fn thinking(
                     // sides, so the turning rings can be seen.
                     super::activity::thinking(
                         t,
-                        22.,
+                        28.,
                         SharedString::from(format!("think-moon-{key}")),
                     )
                 } else {

@@ -1413,8 +1413,15 @@ fn waiting_line(t: &crate::theme::Theme, detail: Option<String>, docked: bool) -
         .min_h(px(WORKING_MARK + 2.))
         .mt(px(4.))
         .text_size(t.text.body_sm)
-        // The hand in plum, as everywhere a chat waits on you.
-        .child(super::lead_icon("icons/hand.svg", t.extra.waits, t).mr(px(2.)))
+        // The gyro holding still and beating, the words in plum, as
+        // everywhere a chat waits on you.
+        .child(
+            super::lead(
+                super::activity::mark(t, Activity::AwaitingYou, WORKING_MARK, "working-mark-awaiting"),
+                t,
+            )
+            .mr(px(6.)),
+        )
         .child(
             div()
                 .flex_none()
@@ -1454,7 +1461,7 @@ fn waiting_line(t: &crate::theme::Theme, detail: Option<String>, docked: bool) -
 /// words, then for how long and about how much it has written. The mark
 /// alone moves: the words hold still so they can be read.
 /// The working line's mark, px: big enough that its rings read as 3D.
-const WORKING_MARK: f32 = 26.;
+const WORKING_MARK: f32 = 34.;
 
 fn working_line(
     t: &crate::theme::Theme,
@@ -1482,18 +1489,15 @@ fn working_line(
         // stands in the column of the calls above it.
         .child(
             super::lead(
-                // Thinking: one slow moon; any other work: three fast ones.
-                // Drawn at WORKING_MARK, wider than the gutter: it spills
-                // evenly both sides, so its rings have room to turn.
-                if activity == Activity::Thinking {
-                    super::activity::thinking(t, WORKING_MARK, "working-mark-think")
-                } else {
-                    super::activity::heat(
-                        t,
-                        WORKING_MARK,
-                        SharedString::from(format!("working-mark-{activity:?}")),
-                    )
-                },
+                // The gyro, moving the way this kind of work does. Drawn at
+                // WORKING_MARK, wider than the gutter: it spills evenly
+                // both sides, so its orbits have room to turn.
+                super::activity::mark(
+                    t,
+                    activity,
+                    WORKING_MARK,
+                    SharedString::from(format!("working-mark-{activity:?}")),
+                ),
                 t,
             )
             .mr(px(6.)),

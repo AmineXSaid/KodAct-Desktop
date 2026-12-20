@@ -29,39 +29,79 @@ use lyon_tessellation::{LineCap, LineJoin, StrokeOptions};
 
 use crate::theme::Theme;
 
-/// What the mark says.
+/// What the mark says: each kind of work has its own motion, in the same
+/// garnet ball and rings, so the dot itself tells you what is going on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Orbit {
+    /// Before the first word: the rings rock slowly, the ball breathes.
+    Waiting,
+    /// Reasoning: a calm, slow precession with one bead.
     Thinking,
+    /// Taking in (reading, searching, fetching): one ring turns round the
+    /// ball like a globe, sweeping it, over a level ring.
+    Reading,
+    /// Writing (code, a document, the reply): the beads race with trails.
+    Writing,
+    /// Running a command or a tool, and the generic mark elsewhere: both
+    /// rings spin fast and cross like a gyroscope.
     Working,
+    /// Agents at work: two beads on each ring, side by side.
+    Agents,
+    /// Waiting on you: the rings hold still and the ball beats twice.
+    AwaitingYou,
+    /// Compacting: the rings draw in to the ball and open out again.
+    Compacting,
+    /// Done: the rings sink into the ball, which cools to grey.
     Stopped,
 }
 
 impl Orbit {
-    /// One full loop of its motion, in ms (the rings make one turn).
+    /// One full loop of its motion, in ms.
     fn lap_ms(self) -> f32 {
         match self {
+            Orbit::Waiting => 3600.,
             Orbit::Thinking => 7200.,
-            Orbit::Working => 4800.,
+            Orbit::Reading => 3000.,
+            Orbit::Writing => 3600.,
+            Orbit::Working => 2400.,
+            Orbit::Agents => 4800.,
+            Orbit::AwaitingYou => 2000.,
+            Orbit::Compacting => 3000.,
             // The rings sinking in, once.
             Orbit::Stopped => 700.,
         }
     }
+
+    /// Every motion that loops.
+    #[cfg(test)]
+    pub const LOOPS: [Orbit; 8] = [
+        Orbit::Waiting,
+        Orbit::Thinking,
+        Orbit::Reading,
+        Orbit::Writing,
+        Orbit::Working,
+        Orbit::Agents,
+        Orbit::AwaitingYou,
+        Orbit::Compacting,
+    ];
 }
 
-/// The ball's radius, in the mark's box (0..1).
-const CORE_R: f32 = 0.15;
-const BEAD_R: f32 = 0.08;
+/// The ball's radius, in the mark's box (0..1): small, so the orbits have
+/// room round it.
+const CORE_R: f32 = 0.12;
+const BEAD_R: f32 = 0.07;
 /// Below this many px the mark is too small for two rings: one ring, a
 /// bigger ball and the grey bead, so it still reads as turning.
 const COMPACT_PX: f32 = 18.;
 const COMPACT_CORE_R: f32 = 0.19;
-/// The outer and inner rings' radii.
-const RING_R: [f32; 2] = [0.37, 0.27];
+/// The outer and inner rings' radii: wide orbits, well clear of the ball.
+const RING_R: [f32; 2] = [0.42, 0.3];
 /// Pieces per ring.
-const SEGS: usize = 48;
+const SEGS: usize = 56;
 /// The camera's distance, in box units: nearer pieces grow, farther shrink.
-const CAMERA: f32 = 4.;
+const CAMERA: f32 = 6.;
+/// Ghost beads behind a writing bead.
+const TRAIL: usize = 5;
 
 /// What a piece is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,6 +133,11 @@ fn rot_x([x, y, z]: [f32; 3], a: f32) -> [f32; 3] {
     [x, y * c - z * s, y * s + z * c]
 }
 
+fn rot_y([x, y, z]: [f32; 3], a: f32) -> [f32; 3] {
+    let (s, c) = a.sin_cos();
+    [x * c + z * s, y, -x * s + z * c]
+}
+
 fn rot_z([x, y, z]: [f32; 3], a: f32) -> [f32; 3] {
     let (s, c) = a.sin_cos();
     [x * c - y * s, x * s + y * c, z]
@@ -113,19 +158,141 @@ fn light(zn: f32, far: f32) -> f32 {
     1. - (1. - far) * ((0.45 - zn) / 0.9).clamp(0., 1.)
 }
 
-/// The two rings' poses at `k` (0..1 of the loop): (tilt, spin).
-fn ring_pose(i: usize, k: f32) -> (f32, f32) {
-    let w = (TAU * k).sin();
-    match i {
-        // Seen from a little above: the near half is the lower half.
-        0 => (-(0.42 + 0.22 * w), TAU * k + 0.3),
-        _ => (-(0.95 - 0.25 * w), -TAU * k + 1.9),
+/// One ring's pose and its beads at a moment.
+struct RingPlan {
+    /// How much of its full radius it has.
+    size: f32,
+    /// Tipped back about the level axis (negative: seen from a little
+    /// above, so the near half is the lower half).
+    tilt: f32,
+    /// Turned about the line of sight.
+    spin: f32,
+    /// Turned about the upright axis, like a globe.
+    globe: f32,
+    /// Where its beads are, in turns round the ring.
+    beads: Vec<f32>,
+    /// Ghost beads trailing each bead.
+    trail: usize,
+    /// Which way its beads run (1 or -1), for the trail to follow.
+    run: f32,
+}
+
+/// Everything that moves, at `k` (0..1 of the loop).
+struct Plan {
+    rings: [RingPlan; 2],
+    /// The ball's size, 1 = still.
+    core: f32,
+    /// How solid the rings are.
+    ring_alpha: f32,
+}
+
+fn ring(size: f32, tilt: f32, spin: f32, globe: f32, beads: Vec<f32>, trail: usize) -> RingPlan {
+    RingPlan { size, tilt, spin, globe, beads, trail, run: 1. }
+}
+
+impl RingPlan {
+    /// Its beads run backwards round it.
+    fn backwards(self) -> Self {
+        Self { run: -1., ..self }
     }
 }
 
-fn on_ring(i: usize, k: f32, angle: f32, r: f32) -> [f32; 3] {
-    let (tilt, spin) = ring_pose(i, k);
-    rot_z(rot_x([angle.cos() * r, 0., angle.sin() * r], tilt), spin)
+/// The motion of `orbit` at `k`. Every term is a whole number of turns
+/// over the loop, so the loop joins up.
+fn plan(orbit: Orbit, k: f32) -> Plan {
+    let a = TAU * k;
+    let (w, w2) = (a.sin(), (2. * a).sin());
+    let (rings, core, ring_alpha) = match orbit {
+        Orbit::Waiting => (
+            [
+                ring(1., -(0.55 + 0.12 * w), 0.3 + 0.18 * a.cos(), 0., vec![k], 0),
+                ring(1., -(1.1 - 0.12 * w), 1.9 - 0.18 * a.cos(), 0., vec![-k + 0.4], 0),
+            ],
+            1. + 0.08 * w2,
+            0.85,
+        ),
+        Orbit::Thinking => (
+            [
+                ring(1., -(0.42 + 0.3 * w), a + 0.3, 0., vec![2. * k], 0),
+                ring(1., -(1. - 0.3 * w), -a + 1.9, 0., vec![], 0),
+            ],
+            1. + 0.04 * w2,
+            1.,
+        ),
+        Orbit::Reading => (
+            [
+                // Upright, turning round the ball like a globe.
+                ring(1., 1.32, 0.18, a, vec![-2. * k + 0.25], 0),
+                // Level, still, its bead running the other way.
+                ring(1., -0.32, 0., 0., vec![2. * k], 0),
+            ],
+            1.,
+            1.,
+        ),
+        Orbit::Writing => (
+            [
+                ring(1., -(0.5 + 0.15 * w), 0.3 + 0.25 * w, 0., vec![4. * k], TRAIL),
+                ring(1., -(1.15 - 0.15 * w), 1.9 - 0.25 * w, 0., vec![-3. * k + 0.4], TRAIL).backwards(),
+            ],
+            1.,
+            1.,
+        ),
+        Orbit::Working => (
+            [
+                ring(1., -(0.5 + 0.35 * w), a + 0.3, 0., vec![3. * k], 0),
+                ring(1., -(1.25 - 0.35 * w), -2. * a + 1.9, 0., vec![-2. * k + 0.4], 0),
+            ],
+            1.,
+            1.,
+        ),
+        Orbit::Agents => (
+            [
+                ring(1., -(0.45 + 0.25 * w), a + 0.3, 0., vec![2. * k, 2. * k + 0.5], 0),
+                ring(1., -(1.1 - 0.25 * w), -a + 1.9, 0., vec![-3. * k + 0.15, -3. * k + 0.65], 0),
+            ],
+            1.,
+            1.,
+        ),
+        Orbit::AwaitingYou => {
+            // Two quick beats, then rest: like a tap on the shoulder.
+            let beat = |c: f32| (-((k - c) / 0.05).powi(2)).exp();
+            let pulse = beat(0.12) + 0.75 * beat(0.32);
+            (
+                [
+                    ring(1. + 0.05 * pulse, -0.55, 0.3, 0., vec![0.27], 0),
+                    ring(1. + 0.05 * pulse, -1.15, 1.9, 0., vec![0.77], 0),
+                ],
+                1. + 0.3 * pulse,
+                0.7 + 0.3 * pulse,
+            )
+        }
+        Orbit::Compacting => {
+            // In to the ball and out again, turning slowly.
+            let size = 0.5 + 0.5 * (0.5 + 0.5 * a.cos());
+            (
+                [
+                    ring(size, -0.55, a + 0.3, 0., vec![2. * k], 0),
+                    ring(size, -1.15, -a + 1.9, 0., vec![-2. * k + 0.4], 0),
+                ],
+                1. + 0.1 * (1. - size),
+                1.,
+            )
+        }
+        Orbit::Stopped => (
+            [
+                ring(1., -0.55, 0.3, 0., vec![0.55], 0),
+                ring(1., -1.15, 1.9, 0., vec![0.75], 0),
+            ],
+            1.,
+            1.,
+        ),
+    };
+    Plan { rings, core, ring_alpha }
+}
+
+fn on_ring(rp: &RingPlan, angle: f32, r: f32) -> [f32; 3] {
+    let p = rot_z(rot_x([angle.cos() * r, 0., angle.sin() * r], rp.tilt), rp.spin);
+    rot_y(p, rp.globe)
 }
 
 /// Every piece of `orbit` at `ms` into its loop, back to front. For
@@ -133,19 +300,20 @@ fn on_ring(i: usize, k: f32, angle: f32, r: f32) -> [f32; 3] {
 pub fn pieces(orbit: Orbit, ms: f32, compact: bool) -> Vec<Piece> {
     let lap = orbit.lap_ms();
     let (k, sink) = match orbit {
-        Orbit::Stopped => (0.18, ease_out(ms / lap)),
+        Orbit::Stopped => (0., ease_out(ms / lap)),
         _ => ((ms / lap).rem_euclid(1.), 0.),
     };
     let keep = 1. - sink;
-    let mut out = Vec::with_capacity(2 * SEGS + 3);
+    let p = plan(orbit, k);
+    let mut out = Vec::with_capacity(2 * SEGS + 16);
     if keep > 0.01 {
         let shown = if compact { 1 } else { RING_R.len() };
-        for (i, &ring) in RING_R.iter().enumerate().take(shown) {
-            let r = ring * (0.4 + 0.6 * keep);
+        for (i, rp) in p.rings.iter().enumerate().take(shown) {
+            let r = RING_R[i] * rp.size * (0.4 + 0.6 * keep);
             for j in 0..SEGS {
                 let a0 = TAU * j as f32 / SEGS as f32;
                 let a1 = TAU * (j + 1) as f32 / SEGS as f32;
-                let (p0, p1) = (on_ring(i, k, a0, r), on_ring(i, k, a1, r));
+                let (p0, p1) = (on_ring(rp, a0, r), on_ring(rp, a1, r));
                 let z = (p0[2] + p1[2]) / 2. / r;
                 let ((x0, y0, _), (x1, y1, _)) = (project(p0), project(p1));
                 out.push(Piece {
@@ -155,28 +323,30 @@ pub fn pieces(orbit: Orbit, ms: f32, compact: bool) -> Vec<Piece> {
                     r: 0.,
                     z,
                     light: light(z, 0.3),
-                    alpha: keep,
+                    alpha: keep * p.ring_alpha,
                 });
             }
-            // The beads: outer three laps a loop, inner two the other way.
-            let showing = i == 0 || orbit != Orbit::Thinking;
-            if showing {
-                let turns = if i == 0 { 3. * k } else { -2. * k + 0.4 };
-                // Small: the one bead is grey, apart from the ball's garnet.
-                let outer = i == 0 && !compact;
-                let p = on_ring(i, k, TAU * turns, r);
-                let (x, y, g) = project(p);
-                let z = p[2] / r;
-                out.push(Piece {
-                    kind: Kind::Bead { outer },
-                    x,
-                    y,
-                    r: BEAD_R * g * keep,
-                    // Just above its own ring's piece.
-                    z: z + 0.01,
-                    light: light(z, 0.5),
-                    alpha: keep,
-                });
+            // Small: the one bead is grey, apart from the ball's garnet.
+            let outer = i == 0 && !compact;
+            for &turns in &rp.beads {
+                // The bead, then its fading trail (writing only).
+                for g in 0..=rp.trail {
+                    let at = turns - rp.run * g as f32 * 0.028;
+                    let q = on_ring(rp, TAU * at, r);
+                    let (x, y, grow) = project(q);
+                    let z = q[2] / r;
+                    let fade = 1. - g as f32 / (rp.trail as f32 + 1.);
+                    out.push(Piece {
+                        kind: Kind::Bead { outer },
+                        x,
+                        y,
+                        r: BEAD_R * grow * keep * (0.45 + 0.55 * fade),
+                        // Just above its own ring's piece.
+                        z: z + 0.01 - g as f32 * 0.001,
+                        light: light(z, 0.5) * (0.35 + 0.65 * fade),
+                        alpha: keep,
+                    });
+                }
             }
         }
     }
@@ -184,7 +354,7 @@ pub fn pieces(orbit: Orbit, ms: f32, compact: bool) -> Vec<Piece> {
         kind: Kind::Core,
         x: 0.5,
         y: 0.5,
-        r: if compact { COMPACT_CORE_R } else { CORE_R } * (1. + 0.25 * sink),
+        r: if compact { COMPACT_CORE_R } else { CORE_R } * p.core * (1. + 0.25 * sink),
         z: 0.,
         light: 1.,
         alpha: 1.,
@@ -438,8 +608,8 @@ mod tests {
 
     #[test]
     fn everything_stays_inside_the_mark() {
-        for orbit in [Orbit::Thinking, Orbit::Working, Orbit::Stopped] {
-            for ms in (0..7200).step_by(41) {
+        for orbit in Orbit::LOOPS.into_iter().chain([Orbit::Stopped]) {
+            for ms in (0..7200).step_by(23) {
                 for compact in [false, true] {
                 for p in pieces(orbit, ms as f32, compact) {
                     let m = 0.03; // half a ring's width at most
@@ -488,12 +658,68 @@ mod tests {
     }
 
     #[test]
-    fn the_loop_joins_up() {
-        let a = pieces(Orbit::Working, 0., false);
-        let b = pieces(Orbit::Working, 4800., false);
-        for (a, b) in beads(&a).iter().zip(beads(&b).iter()) {
-            assert!((a.x - b.x).abs() < 1e-3 && (a.y - b.y).abs() < 1e-3);
+    fn every_loop_joins_up() {
+        for orbit in Orbit::LOOPS {
+            let (a, b) = (pieces(orbit, 0., false), pieces(orbit, orbit.lap_ms(), false));
+            assert_eq!(a.len(), b.len(), "{orbit:?}");
+            for (a, b) in a.iter().zip(&b) {
+                assert!((a.x - b.x).abs() < 1e-3 && (a.y - b.y).abs() < 1e-3, "{orbit:?} {a:?} {b:?}");
+                assert!((a.r - b.r).abs() < 1e-3, "{orbit:?}");
+            }
         }
+    }
+
+    /// Where the beads and the ball are over a loop, to tell motions apart.
+    fn path(orbit: Orbit) -> Vec<(f32, f32, f32)> {
+        (0..40)
+            .flat_map(|i| pieces(orbit, orbit.lap_ms() * i as f32 / 40., false))
+            .filter(|p| !matches!(p.kind, Kind::Ring { .. }))
+            .map(|p| (p.x, p.y, p.r))
+            .collect()
+    }
+
+    #[test]
+    fn each_kind_of_work_moves_its_own_way() {
+        let paths: Vec<_> = Orbit::LOOPS.iter().map(|o| (*o, path(*o))).collect();
+        for (i, (a, pa)) in paths.iter().enumerate() {
+            for (b, pb) in &paths[i + 1..] {
+                let same = pa.len() == pb.len()
+                    && pa.iter().zip(pb).all(|(p, q)| (p.0 - q.0).abs() + (p.1 - q.1).abs() + (p.2 - q.2).abs() < 1e-3);
+                assert!(!same, "{a:?} and {b:?} move alike");
+            }
+        }
+    }
+
+    #[test]
+    fn writing_beads_leave_trails_and_agents_run_four() {
+        assert_eq!(beads(&pieces(Orbit::Writing, 500., false)).len(), 2 * (TRAIL + 1));
+        assert_eq!(beads(&pieces(Orbit::Agents, 500., false)).len(), 4);
+        // A trail fades: each ghost smaller and dimmer than the one ahead.
+        let w = beads(&pieces(Orbit::Writing, 500., false));
+        let lead = w.iter().map(|b| b.r).fold(0., f32::max);
+        assert!(w.iter().filter(|b| b.r < lead * 0.7).count() >= 4);
+    }
+
+    #[test]
+    fn awaiting_you_holds_the_rings_and_beats_the_ball() {
+        let lap = Orbit::AwaitingYou.lap_ms();
+        let at = |k: f32| pieces(Orbit::AwaitingYou, lap * k, false);
+        let core = |p: &[Piece]| p.iter().find(|p| p.kind == Kind::Core).unwrap().r;
+        assert!(core(&at(0.12)) > core(&at(0.7)) * 1.15, "a beat swells the ball");
+        assert_eq!(beads(&at(0.8)).iter().map(|b| (b.x, b.y)).collect::<Vec<_>>(),
+                   beads(&at(0.6)).iter().map(|b| (b.x, b.y)).collect::<Vec<_>>(), "the beads hold");
+    }
+
+    #[test]
+    fn compacting_draws_the_rings_in_and_out() {
+        let lap = Orbit::Compacting.lap_ms();
+        let reach = |k: f32| {
+            rings(&pieces(Orbit::Compacting, lap * k, false))
+                .iter()
+                .map(|p| (p.x - 0.5).hypot(p.y - 0.5))
+                .fold(0., f32::max)
+        };
+        assert!(reach(0.) > reach(0.5) * 1.6);
     }
 
     #[test]
