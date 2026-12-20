@@ -730,6 +730,12 @@ pub struct ExtraColors {
     pub accent_fill: Hsla, // the burgundy as a fill (Send, Save): deeper at night
     // KodAct's mark (`ui/kodact_mark.rs`): its dot and angle, in the accent's hue.
     pub mark_top: Hsla,
+    // The 3D look: one garnet for the working dot's ball (`ui/moons.rs`),
+    // the welcome sphere and every picture from `scripts/render-art`, with
+    // the pictures' greys for the dot's bead and its rings.
+    pub art_garnet: Hsla,
+    pub art_grey: Hsla,
+    pub art_ring: Hsla,
     // Marks drawn on a design page (`ui/design_marks.rs`): the page is
     // usually light whatever the app's mode, so the ink is the look's
     // light-mode link in both modes, over a thin halo for dark pages.
@@ -909,6 +915,9 @@ impl ExtraColors {
                 accent_fg: rgb(0xf5f5f5).into(),
                 accent_fill: rgb(0x861f43).into(),
                 mark_top: rgb(0xc44673).into(),
+                art_garnet: rgb(0xab3262).into(),
+                art_grey: rgb(0x9a9aa0).into(),
+                art_ring: rgb(0xc8c8cc).into(),
                 page_ink: rgb(0x7a1f3d).into(),
                 page_halo: rgb(0xffffff).into(),
                 mark_heat_white: rgb(0xfff6f8).into(),
@@ -1031,6 +1040,9 @@ impl ExtraColors {
                 accent_fg: rgb(0xffffff).into(),
                 accent_fill: rgb(0x7a1f3d).into(),
                 mark_top: rgb(0x7a1f3d).into(),
+                art_garnet: rgb(0x822042).into(),
+                art_grey: rgb(0x8f8a8c).into(),
+                art_ring: rgb(0x18181b).into(),
                 page_ink: rgb(0x7a1f3d).into(),
                 page_halo: rgb(0xffffff).into(),
                 mark_heat_white: rgb(0xfff6f8).into(),

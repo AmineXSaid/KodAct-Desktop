@@ -194,18 +194,13 @@ pub fn pieces(orbit: Orbit, ms: f32, compact: bool) -> Vec<Piece> {
     out
 }
 
-/// The ball's colour: garnet while working or thinking, grey once stopped.
+/// The ball's colour: the 3D pictures' garnet while working or thinking,
+/// grey once stopped.
 fn core_colour(orbit: Orbit, t: &Theme) -> Hsla {
     match orbit {
         Orbit::Stopped => t.colors.text_subtle,
-        _ => t.extra.accent,
+        _ => t.extra.art_garnet,
     }
-}
-
-/// The grey of the inner bead.
-fn grey(t: &Theme) -> Hsla {
-    let c: Hsla = if t.is_dark { gpui::rgb(0xd6d2d3).into() } else { gpui::rgb(0x8f8a8c).into() };
-    c
 }
 
 fn rgb_of(c: Hsla) -> [f32; 3] {
@@ -218,8 +213,9 @@ fn pack([r, g, b]: [f32; 3]) -> u32 {
     q(r) << 16 | q(g) << 8 | q(b)
 }
 
-/// A shaded matte ball, `d` device pixels across, in `base` lit from the
-/// upper left, dimmed toward `ground` by `light` (1 = full). Straight-alpha
+/// A shaded ball, `d` device pixels across, in `base` lit from the upper
+/// left the way the 3D pictures are: a soft fill keeps the far side in
+/// colour, with a small gloss. Dimmed toward `ground` by `light` (1 = full). Straight-alpha
 /// BGRA, as GPUI draws it. Made once per look and size.
 pub fn ball_pixels(base: [f32; 3], ground: [f32; 3], light: f32, d: u32) -> Vec<u8> {
     let l = {
@@ -232,12 +228,16 @@ pub fn ball_pixels(base: [f32; 3], ground: [f32; 3], light: f32, d: u32) -> Vec<
         let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
         [v[0] / n, v[1] / n, v[2] / n]
     };
+    // The pictures' soft studio light: never darker than 70% of the colour.
+    const FILL: f32 = 0.1;
     let ramp = |t: f32, i: usize| {
-        let (dark, mid) = (base[i] * 0.10, base[i] * 0.62);
+        // The pictures' ray-marched light lands their middle tone on the
+        // colour itself, a little deeper in shadow and lighter where lit.
+        let (dark, mid, top) = (base[i] * 0.70, base[i], (base[i] * 1.18).min(1.));
         if t < 0.55 {
             dark + (mid - dark) * (t / 0.55)
         } else {
-            mid + (base[i] - mid) * ((t - 0.55) / 0.45)
+            mid + (top - mid) * ((t - 0.55) / 0.45)
         }
     };
     const SS: usize = 4;
@@ -255,8 +255,8 @@ pub fn ball_pixels(base: [f32; 3], ground: [f32; 3], light: f32, d: u32) -> Vec<
                         continue;
                     }
                     let nz = (1. - d2).sqrt();
-                    let diff = (fx * l[0] + fy * l[1] + nz * l[2]).max(0.).powf(0.9);
-                    let spec = (fx * h[0] + fy * h[1] + nz * h[2]).max(0.).powi(18) * 0.22 * 0.9;
+                    let diff = FILL + (1. - FILL) * (fx * l[0] + fy * l[1] + nz * l[2]).max(0.).powf(0.9);
+                    let spec = (fx * h[0] + fy * h[1] + nz * h[2]).max(0.).powi(60) * 0.55 * 0.9;
                     let rim = (1. - nz).powi(3) * (-(fx * l[0] + fy * l[1])).clamp(0., 1.) * 0.35;
                     for i in 0..3 {
                         let mut c = ramp(diff, i);
@@ -361,10 +361,10 @@ pub fn moons(t: &Theme, orbit: Orbit, side: f32, id: impl Into<ElementId>) -> An
     let look = Arc::new(Look {
         core: core_colour(orbit, t),
         // A little lighter than the ball, so the bead stands apart from it.
-        garnet: super::activity::blend(t.extra.accent, gpui::white(), 0.22),
-        grey: grey(t),
+        garnet: super::activity::blend(t.extra.art_garnet, gpui::white(), 0.12),
+        grey: t.extra.art_grey,
         ground: t.colors.canvas,
-        ring: t.colors.text_strong,
+        ring: t.extra.art_ring,
     });
     let id: ElementId = id.into();
     let lap = orbit.lap_ms();
@@ -513,5 +513,29 @@ mod tests {
         assert_eq!(at(10, 10)[3], 255, "the middle is solid");
         // BGRA: the red channel is the third.
         assert!(at(6, 6)[2] > at(14, 14)[2], "upper left is brighter than lower right");
+    }
+
+    #[test]
+    fn the_far_side_keeps_its_colour_like_the_3d_pictures() {
+        let d = 20;
+        let base = [0.67, 0.2, 0.38];
+        let px = ball_pixels(base, [0., 0., 0.], 1., d);
+        // The darkest solid pixel is still well over half the colour's red,
+        // as on the pictures, not the old near-black shadow.
+        let darkest = (0..(d * d) as usize)
+            .filter(|i| px[i * 4 + 3] == 255)
+            .map(|i| px[i * 4 + 2])
+            .min()
+            .unwrap();
+        assert!(f32::from(darkest) > base[0] * 255. * 0.5, "darkest red {darkest}");
+    }
+
+    #[test]
+    fn the_dot_wears_the_3d_pictures_garnet() {
+        for t in [Theme::dark(), Theme::light()] {
+            for orbit in [Orbit::Working, Orbit::Thinking] {
+                assert_eq!(core_colour(orbit, &t).to_rgb(), t.extra.art_garnet.to_rgb());
+            }
+        }
     }
 }

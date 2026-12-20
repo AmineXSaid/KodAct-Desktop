@@ -369,7 +369,7 @@ fn render() -> String {
     );
     // Each row: the token, then the pair whose contrast is shown.
     type Pick = fn(&Theme) -> Hsla;
-    let rows: [(&str, Pick, Pick, Pick, &str); 27] = [
+    let rows: [(&str, Pick, Pick, Pick, &str); 30] = [
         (
             "text_strong",
             |t| t.colors.text_strong,
@@ -460,6 +460,27 @@ fn render() -> String {
             |t| t.extra.mark_top,
             |t| t.extra.stage,
             "KodAct's mark, both strokes (`ui/kodact_mark.rs`)",
+        ),
+        (
+            "art_garnet",
+            |t| t.extra.art_garnet,
+            |t| t.extra.art_garnet,
+            |t| t.extra.stage,
+            "the 3D garnet: the working dot's ball, the welcome sphere and the pictures (`ui/moons.rs`, `scripts/render-art`)",
+        ),
+        (
+            "art_grey",
+            |t| t.extra.art_grey,
+            |t| t.extra.art_grey,
+            |t| t.extra.stage,
+            "the working dot's grey bead, the pictures' grey",
+        ),
+        (
+            "art_ring",
+            |t| t.extra.art_ring,
+            |t| t.extra.art_ring,
+            |t| t.extra.stage,
+            "the working dot's rings, before they fade toward the ground",
         ),
         (
             "page_ink",
@@ -612,6 +633,7 @@ fn render() -> String {
         ("One meaning per hue", "Every coloured token belongs to one family and each family means one thing (palette_check::HUES checks every token's OKLab hue against its band): crimson is KodAct and the one primary action; red a fault or a destructive choice; amber work under way and what stops it; gold memory; green a change that landed; plum a chat that waits on you, and nothing else; sea (teal to sky) and indigo which project a row belongs to, the sidebar's project folders; blue the model's own work (reasoning, tools, Plan mode); violet what you add or let run on its own (skills, Auto mode). Everything else is ink: inline code, links, selection, focus.", "2026-12-11"),
         ("Signal: work is heat", "Work in progress takes one colour of its own, the ember (`extra.ember`, `live`), held at least 25 degrees of hue from the burgundy and readable as text on every surface. The working mark (`activity3d.rs`), KodAct's own `./<` in depth: the dot, the slash and the angle cut as three solid pieces. Working, in ember, the dot orbits the slash (heating as it passes in front, hidden behind it), the slash turns on its long axis, and the angle pushes ahead as each orbit ends; it replaces every spinner wherever something runs: the working line, a chat in the sidebar, a task, a todo, an agent, a slash command. Waiting on you, it sways slowly in the mark's colours; cooled, it rests in muted ink; under reduced motion, the rest pose. Done work cools to ink. The `./<` mark stays the brand at rest.", "2026-11-30"),
         ("Burgundy, and ink for the rest", "The accent is `#7a1f3d` (`#e0889f` at night) and keeps only the main action, the mark and a waiting dot. Links (underlined), focus, selection and switches become ink, so burgundy is the only colour on screen; errors move to a brick red held at least 25 degrees of hue away from it. Every right-side panel shares one header (44px), one background (`panel`) and one chrome (`ui/panel_chrome.rs`).", "2026-11-23"),
+        ("One garnet for the 3D look", "The owner saw that the Thinking dot and the 3D pictures did not match: the dot was the bright mark garnet (`#c44673`) with a flat light and near-white rings, the pictures a deeper garnet with a soft studio light. Both now meet at one 3D garnet (`art_garnet`, `#ab3262` at night, `#822042` by day) for the dot's ball, the welcome sphere and every picture, and the dot takes the pictures' soft light, grey bead and greyer rings (`art_grey`, `art_ring`). Marks, links and fills keep their own garnets.", "2026-12-20"),
         ("Garnet on one black", "The owner found the night accent pink on the black: it becomes garnet, the burgundy as marks (`#c44673`, held at 3:1 on a hovered row and 25 degrees of hue from the error red) and as fills (`#861f43` for Send, Save and filled buttons, `#94234a` under the pointer). The setup window takes the app's own black (#000000, cards #111111) and garnet, so the first screen you see matches every screen after it.", "2026-12-16"),
         ("One panel choreography", "Opening, the side panel's width slides in (slow, 280ms) and its content rises 8px and fades in 40ms behind it; closing, the content fades first (fast, 120ms) and then the width closes (base, 200ms). A file opened from the Files tab is pushed in 24px from the right over the list, which dims back; going back reverses it. A tab switch cross-fades with a 6px shift toward the tab, under an ink underline that slides between tabs. Moving the panel below the chat slides it up into its share. Full screen has no shimmer bar. Reduced motion keeps every end state with no movement.", "2026-11-23"),
         ("A neutral wash for the open row", "The accent stays for the action; the open chat and the open screen lift by a grey wash.", "2026-10-23"),
