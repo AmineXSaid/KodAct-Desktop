@@ -637,7 +637,7 @@ impl Workspace {
         });
         let s = self.state.read(cx);
         let compact = is_compact(window, &t);
-        let (_, side_w) = sidebar_room(s, compact, &t);
+        let (sidebar_open, side_w) = sidebar_room(s, compact, &t);
         let session_fits = Self::session_fits_width(
             f32::from(window.viewport_size().width),
             side_w,
@@ -682,8 +682,8 @@ impl Workspace {
                 .when(on, |d| crate::theme::selected(&t, d))
                 .when(!on, |d| d.hover(move |st| st.bg(hover)))
                 .on_hover(super::anim_icon::track(id))
-                // Its animated icon: the panel toggle replays as it is clicked
-                // (on and off), the others play while hovered.
+                // Its animated icon plays while hovered. (The bar toggles
+                // draw their own, in step with their bars: `bar_toggle`.)
                 .child({
                     use super::anim_icon::{anim_icon, for_icon, hovered, Play};
                     let color = if on { ink } else { t.colors.text_muted };
@@ -693,11 +693,7 @@ impl Workspace {
                             id,
                             t.size.icon,
                             color,
-                            if a == "sidebar" {
-                                Play::Replay { n: on as u64, first: false }
-                            } else {
-                                Play::Hold { on: hovered(id) }
-                            },
+                            Play::Hold { on: hovered(id) },
                         ),
                         None => icon(path, t.size.icon, color).into_any_element(),
                     }
@@ -769,16 +765,29 @@ impl Workspace {
                 .h_full()
                 .pr(t.space.sm)
                 .child(
-                    // The brand and the project, as the mock's title bar sets
-                    // them: the mark, the name, then the folder you are in.
-                    // The sidebar, back and forward have no button here:
-                    // Ctrl+B and Alt+Left/Right still work, and each is in the
-                    // palette.
+                    // The sidebar's toggle, mirroring the side panel's at the
+                    // other end, then the brand and the project, as the mock's
+                    // title bar sets them: the mark, the name, then the folder
+                    // you are in. Back and forward have no button here:
+                    // Alt+Left/Right still work, and each is in the palette.
                     div()
                         .flex_1()
                         .flex()
                         .items_center()
                         .gap(t.space.xs)
+                        .child(
+                            super::bar_toggle::button(
+                                "toggle-sidebar",
+                                super::bar_toggle::Edge::Left,
+                                format!("Sidebar ({})", shortcut("B")).into(),
+                                sidebar_open,
+                                super::motion::BarMove::Ease,
+                                &t,
+                            )
+                            .on_click(cx.listener(|_, _, window, cx| {
+                                window.dispatch_action(Box::new(ToggleSidebar), cx)
+                            })),
+                        )
                         .child(
                             div()
                                 .flex_none()
@@ -889,12 +898,15 @@ impl Workspace {
                         ),
                     )
                 })
+                // Its icon moves in step with the panel (`bar_toggle`).
                 .child(
-                    toggle(
+                    super::bar_toggle::button(
                         "toggle-side-panel",
-                        "icons/panel-right.svg",
-                        "Side panel (Ctrl+Shift+E)",
+                        super::bar_toggle::Edge::Right,
+                        format!("Side panel ({})", shortcut("Shift E")).into(),
                         panel_on,
+                        if panel_on { frames.panel_moves.0 } else { frames.panel_moves.1 },
+                        &t,
                     )
                     .on_click(cx.listener(|_, _, window, cx| {
                         window.dispatch_action(Box::new(TogglePanel), cx)
@@ -1213,7 +1225,7 @@ impl Render for Workspace {
         let title_f = p.title.frame(title_now, t.size.menu_out_ms, window);
         let chat_f = p.chat.frame(chat_now, t.size.menu_out_ms, window);
         let toast_f = p.toast.frame(toast_now, t.size.window_out_ms, window);
-        let bar = {
+        let mut bar = {
             let s = self.state.read(cx);
             let (sw, ta, ap) = (s.switcher_open, s.tasks_open, s.approvals_open);
             // Opened: the keyboard comes here from the composer, so ↑↓, Y,
@@ -1231,6 +1243,7 @@ impl Render for Workspace {
                     .approvals
                     .frame(ap.then_some(()), out, window)
                     .map(|f| f.1),
+                panel_moves: (super::motion::BarMove::Slide, super::motion::BarMove::Slide),
             }
         };
         let s = self.state.read(cx);
@@ -1298,6 +1311,25 @@ impl Render for Workspace {
         let doc_full_active = doc_full_t > 0.001;
         // With full-screen active, the side column stands beside the chat.
         let below = s.doc_below && !panel_full && !doc_full_active;
+        // The panel's toggle moves as the column below does (`side_col`):
+        // beside the chat it slides in and out, below it it rises in and
+        // goes at once, and full screen it neither slides in nor out.
+        bar.panel_moves = {
+            use super::motion::BarMove;
+            let opening = if panel_full {
+                BarMove::Still
+            } else if below {
+                BarMove::Ease
+            } else {
+                BarMove::Slide
+            };
+            let closing = if below || panel_full || doc_full_settled {
+                BarMove::Still
+            } else {
+                BarMove::Slide
+            };
+            (opening, closing)
+        };
         // The terminal dock, kept while it slides back out.
         let dock_f = self.presence.dock.frame(
             s.terminal_open.then_some(()),
@@ -3288,6 +3320,9 @@ struct BarFrames {
     switcher: Option<bool>,
     tasks: Option<bool>,
     approvals: Option<bool>,
+    /// How the side panel moves as it opens, and as it closes, where it
+    /// sits now: its toggle's icon follows the same move.
+    panel_moves: (super::motion::BarMove, super::motion::BarMove),
 }
 
 /// A window to draw (its key), and whether it is leaving.
