@@ -801,9 +801,8 @@ pub struct ExtraColors {
     pub reply_link: Hsla,
     // Your message's bubble: the raised graphite ground (white by day), no tint.
     pub user_bubble: Hsla,
-    // The icon of a folded row, by kind: reasoning (sky), a nudge
-    // (marigold). A failure uses `danger`. UI parts: 3:1 on the session.
-    pub thought: Hsla,
+    // The icon of a folded nudge row (marigold); a finished thought takes
+    // `art_garnet`, a failure `danger`. UI parts: 3:1 on the session.
     pub nudge: Hsla,
     // What waits on you (the hand: a question, a permission): plum, the
     // burgundy's quiet cousin, a hue nothing else uses, so "your turn" sits
@@ -949,7 +948,6 @@ impl ExtraColors {
                 composer_edge_focus: hsla(0., 0., 1., 0.26),
                 reply_link: rgb(0xf5f5f5).into(),
                 user_bubble: rgb(0x1d1d1d).into(),
-                thought: rgb(0x7cc0f5).into(),
                 nudge: rgb(0xffc85a).into(),
                 waits: rgb(0xcf9bd0).into(),
                 waits_tint: Hsla::from(rgb(0xcf9bd0)).opacity(0.14),
@@ -1075,7 +1073,6 @@ impl ExtraColors {
                 composer_edge_focus: ink(0.30),
                 reply_link: rgb(0x18181b).into(),
                 user_bubble: rgb(0xececee).into(),
-                thought: rgb(0x2f7cc0).into(),
                 nudge: rgb(0x9a6400).into(),
                 waits: rgb(0x7a3d78).into(),
                 waits_tint: Hsla::from(rgb(0x7a3d78)).opacity(0.10),

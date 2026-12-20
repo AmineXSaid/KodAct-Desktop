@@ -1519,7 +1519,9 @@ fn thinking(
                         SharedString::from(format!("think-moon-{key}")),
                     )
                 } else {
-                    icon("icons/bubble-text.svg", t.size.step_icon, t.extra.thought).into_any_element()
+                    // The finished thought keeps the dot's garnet, so the
+                    // line holds one colour before and after.
+                    icon("icons/bubble-text.svg", t.size.step_icon, t.extra.art_garnet).into_any_element()
                 }),
         )
         .child({
