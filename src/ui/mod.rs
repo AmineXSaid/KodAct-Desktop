@@ -7,7 +7,7 @@ pub mod agent_jumper;
 pub mod agent_roster;
 pub mod agent_row;
 pub mod agents_card;
-pub mod agent_strip;
+pub mod agents_overview;
 pub mod agents_editor;
 pub mod agents_view;
 pub mod approvals;

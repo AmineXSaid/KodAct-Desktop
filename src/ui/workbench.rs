@@ -504,9 +504,11 @@ pub struct View<'a> {
     /// The plan version shown (None: the latest), and Preview or Source.
     pub plan_version: Option<usize>,
     pub source: bool,
-    /// The Agents tab's pill strip: its scroll, and the pill last shown.
-    pub agent_strip: &'a gpui::ScrollHandle,
-    pub agent_strip_at: &'a std::cell::Cell<Option<usize>>,
+    /// The Agents tab shows one agent's page, not the overview; the chat,
+    /// and the questions its agents wait on.
+    pub agent_page: bool,
+    pub chat: Option<usize>,
+    pub agent_asks: &'a [(String, crate::state::AgentAsk)],
     pub agent_jumper_focus: &'a std::cell::Cell<Option<usize>>,
     /// The Session tab's cards, built while it shows, and its Lens readout
     /// (the context's share, once counted).
@@ -909,8 +911,10 @@ pub fn render(v: View, state: Entity<AppState>, t: &Theme) -> AnyElement {
                 full: v.full,
                 copied: v.copied.clone(),
                 scale: v.scale,
-                strip: v.agent_strip,
-                strip_at: v.agent_strip_at,
+                page: v.agent_page,
+                chat: v.chat,
+                asks: v.agent_asks,
+                clock_width: gpui::px((v.width - 32.).max(120.)),
                 jumper_focus: v.agent_jumper_focus,
             },
             state.clone(),

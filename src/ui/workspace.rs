@@ -1568,6 +1568,16 @@ impl Render for Workspace {
                         .is_some_and(|f| k.split_once('#').map(|(n, _)| n) == Some(f.name.as_ref()))
                 })
                 .map(|(_, r)| r);
+            // The questions the chat's agents wait on, for the Agents tab.
+            let agent_asks: Vec<(String, crate::state::AgentAsk)> = s
+                .current
+                .and_then(|c| s.agents.get(&c).map(|runs| (c, runs)))
+                .map(|(c, runs)| {
+                    runs.iter()
+                        .filter_map(|r| s.agent_ask(c, r).map(|a| (r.id.clone(), a)))
+                        .collect()
+                })
+                .unwrap_or_default();
             let panel = side_panel.map(|tab| {
                 super::workbench::render(
                     super::workbench::View {
@@ -1590,8 +1600,9 @@ impl Render for Workspace {
                         scale: fit.scale,
                         plan_version: s.plan_version,
                         source: s.source_view,
-                        agent_strip: &s.agent_strip,
-                        agent_strip_at: &s.agent_strip_at,
+                        agent_page: s.agent_page_open(),
+                        chat: s.current,
+                        agent_asks: &agent_asks,
                         agent_jumper_focus: &s.agent_jumper_focus,
                         session: (tab == crate::state::PanelTab::Session)
                             .then(|| {
