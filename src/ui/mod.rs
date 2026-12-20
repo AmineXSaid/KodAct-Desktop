@@ -76,6 +76,7 @@ pub mod mcp_editor;
 pub mod memory_view;
 pub mod lottie;
 pub mod anim_icon;
+pub mod bar_toggle;
 pub mod measure_card;
 pub mod message;
 pub mod mode_menu;
