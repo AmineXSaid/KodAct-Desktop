@@ -882,7 +882,7 @@ impl Settings {
             });
         // One of a few: the segmented control, as Appearance above it.
         let mut modes = super::button::Segmented::new("default-mode", "New chats start in");
-        for m in crate::modes::ModeId::ALL {
+        for m in crate::modes::ModeId::offered(Some(default_mode)) {
             if m == crate::modes::ModeId::Bypass && (!bypass || crate::modes::bypass_blocked()) {
                 continue;
             }

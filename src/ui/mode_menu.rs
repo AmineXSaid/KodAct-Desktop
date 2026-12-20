@@ -1,4 +1,4 @@
-//! The permission modes, KodAct CLI's six, as a section of the composer's
+//! The permission modes KodAct CLI offers, as a section of the composer's
 //! setup menu (`setup_chip.rs`): a "Mode" header with the Shift+Tab hint,
 //! then one row per mode: icon, KodAct CLI's name and its few-word rule, and
 //! a check on the current one. Picking Dangerous the first time shows its
@@ -76,7 +76,7 @@ pub fn section(t: &Theme, state: &Entity<AppState>, cx: &App) -> gpui::Div {
     let mut rows = div().flex().flex_col().gap(px(2.));
     // One by one as the menu opens (`motion::cascade`).
     let mut n = 0;
-    for mode in ModeId::ALL {
+    for mode in ModeId::offered(Some(current)) {
         let picked = mode == current;
         let st = state.clone();
         let row_fg = tint(t, mode).unwrap_or(t.colors.text);
