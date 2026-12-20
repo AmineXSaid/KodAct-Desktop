@@ -2143,6 +2143,10 @@ struct Live {
     _relays: Vec<std::sync::Arc<crate::relay::Relay>>,
 }
 
+/// The demo's questions from an agent's call begin so: they hold that agent,
+/// not the whole reply.
+const DEMO_AGENT_ASK: &str = "demo-agent-";
+
 /// A permission question KodAct is waiting on, and where its card is.
 struct Ask {
     request_id: String,
@@ -13682,6 +13686,11 @@ fix everything under 8, render it again to check, then tell me the scores before
             .then(|| self.take_ask(chat, msg, block))
             .flatten();
         if let Some(ask) = ask {
+            // The demo's agent goes on as it would with KodAct: its call
+            // runs (or doesn't), and it finishes.
+            if ask.request_id.starts_with(DEMO_AGENT_ASK) {
+                self.demo_agent_answered(chat, &ask.tool_use_id, verdict);
+            }
             if verdict == Verdict::AllowedAlways {
                 if let Some(rule) = rule_name(&ask.suggestions) {
                     self.set_decider(chat, msg, block, Decider::Rule(rule.into()));
@@ -18535,9 +18544,42 @@ impl AppState {
         }
     }
 
+    /// A demo agent's question answered: its call ends, and so does it.
+    fn demo_agent_answered(&mut self, chat: usize, call: &str, verdict: Verdict) {
+        let allowed = !matches!(verdict, Verdict::Denied | Verdict::Pending);
+        let now = std::time::Instant::now();
+        if let Some(run) = self
+            .agents
+            .get_mut(&chat)
+            .and_then(|runs| runs.iter_mut().find(|r| r.steps.iter().any(|s| s.id == call)))
+        {
+            if let Some(step) = run.steps.iter_mut().find(|s| s.id == call) {
+                step.status = if allowed { ToolStatus::Done } else { ToolStatus::Declined };
+                step.ended = Some(now);
+            }
+            run.ended = Some(now);
+            run.heard = now;
+            run.said = if allowed {
+                "Ran it after you allowed it, and finished.".into()
+            } else {
+                "You said no, so it finished without running it.".into()
+            };
+        }
+    }
+
     fn waiting_on_permission(&self, chat: usize) -> bool {
+        // An agent's question holds only that agent: the others go on.
+        let agent_asks: Vec<(usize, usize)> = self
+            .asks
+            .get(&chat)
+            .into_iter()
+            .flatten()
+            .filter(|a| a.request_id.starts_with(DEMO_AGENT_ASK))
+            .map(|a| (a.msg, a.block))
+            .collect();
         self.chats.iter().find(|c| c.id == chat).is_some_and(|c| {
-            matches!(c.messages.last(), Some(Message::Assistant { blocks }) if blocks.iter().any(|b| matches!(b, Block::Permission { verdict: Verdict::Pending, .. })))
+            let msg = c.messages.len().saturating_sub(1);
+            matches!(c.messages.last(), Some(Message::Assistant { blocks }) if blocks.iter().enumerate().any(|(b, block)| matches!(block, Block::Permission { verdict: Verdict::Pending, .. }) && !agent_asks.contains(&(msg, b))))
         })
     }
 
@@ -18557,6 +18599,11 @@ impl AppState {
                 let Some(Message::Assistant { blocks }) = c.messages.get_mut(msg) else {
                     return None;
                 };
+                // The call it asks about is its row, as KodAct shows it.
+                let mut call_row = crate::backend::tool_call(tool, input);
+                call_row.status = ToolStatus::Running;
+                let row = blocks.len();
+                blocks.push(Block::Tool(call_row));
                 let block = blocks.len();
                 blocks.push(Block::Permission {
                     title: (*title).into(),
@@ -18564,6 +18611,7 @@ impl AppState {
                     verdict: Verdict::Pending,
                     info: PermInfo {
                         kind: Some(kind),
+                        row: Some(row),
                         at: Some(std::time::SystemTime::now()),
                         ..Default::default()
                     },
@@ -18573,7 +18621,7 @@ impl AppState {
             });
             if let Some((msg, block)) = at {
                 self.asks.entry(chat).or_default().push(Ask {
-                    request_id: format!("demo-{call}"),
+                    request_id: format!("{DEMO_AGENT_ASK}{call}"),
                     tool_use_id: (*call).to_string(),
                     tool_name: (*tool).to_string(),
                     input: input.clone(),

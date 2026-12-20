@@ -313,7 +313,7 @@ fn status_card(
             waiting
                 .iter()
                 .take(2)
-                .map(|(run, ask)| needs_you(run, ask, v.chat, state, t)),
+                .map(|(run, ask)| needs_you(run, ask, v.chat, false, state, t)),
         )
         .when(more > 0, |d| {
             d.child(
@@ -326,11 +326,13 @@ fn status_card(
         .into_any_element()
 }
 
-/// One agent's question, answered right here.
-fn needs_you(
+/// One agent's question, answered right here (on the overview, with a way
+/// to open the agent; on its own page, without).
+pub fn needs_you(
     run: &AgentRun,
     ask: &AgentAsk,
     chat: Option<usize>,
+    on_page: bool,
     state: &Entity<AppState>,
     t: &Theme,
 ) -> AnyElement {
@@ -418,17 +420,27 @@ fn needs_you(
                     .on_click(answer(Verdict::Denied)),
                 )
                 .child(div().flex_1())
-                .child(
-                    super::button::Button::ghost(
-                        SharedString::from(format!("agent-ask-open-{}", run.id)),
-                        format!("Open · {}", super::agents_view::elapsed(since)),
+                .when(!on_page, |d| {
+                    d.child(
+                        super::button::Button::ghost(
+                            SharedString::from(format!("agent-ask-open-{}", run.id)),
+                            format!("Open · {}", super::agents_view::elapsed(since)),
+                        )
+                        .compact()
+                        .describe(format!("Open {}", run.task))
+                        .on_click(move |_, _, cx| {
+                            opener.update(cx, |s, cx| s.select_agent(&open_id, cx))
+                        }),
                     )
-                    .compact()
-                    .describe(format!("Open {}", run.task))
-                    .on_click(move |_, _, cx| {
-                        opener.update(cx, |s, cx| s.select_agent(&open_id, cx))
-                    }),
-                ),
+                })
+                .when(on_page, |d| {
+                    d.child(
+                        div()
+                            .text_size(t.text.caption)
+                            .text_color(t.colors.text_subtle)
+                            .child(format!("waiting {}", super::agents_view::elapsed(since))),
+                    )
+                }),
         )
         .into_any_element()
 }

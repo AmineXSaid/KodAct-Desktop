@@ -1050,6 +1050,16 @@ pub fn render(
         .pt(t.space.md + px(2.))
         .pb(t.space.xxl)
         .child(header_block)
+        // What it waits on you for, answered here as on the overview.
+        .children(
+            v.asks
+                .iter()
+                .find(|(id, _)| *id == run.id)
+                .filter(|_| waits_on_you)
+                .map(|(_, ask)| {
+                    super::agents_overview::needs_you(run, ask, v.chat, true, &state, t)
+                }),
+        )
         // Answer first: show Final response / Failure summary prominently before scrolling through steps.
         .children(final_answer)
         .children(prompt_card)
