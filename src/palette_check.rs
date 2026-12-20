@@ -464,7 +464,7 @@ fn coloured_text_reads_on_its_tint() {
         }
         // A mode's colour marks the composer's edge and its icon (UI parts).
         for (name, c) in [
-            ("thought", x.thought),
+            ("art_garnet", x.art_garnet),
             ("nudge", x.nudge),
             ("edit", x.mode_edit),
             ("auto", x.mode_auto),
@@ -699,7 +699,6 @@ fn every_hue_means_one_thing() {
             ("sea", "projects[0]", x.projects[0]),
             ("sea", "projects[1]", x.projects[1]),
             ("indigo", "projects[2]", x.projects[2]),
-            ("blue", "thought", x.thought),
             ("blue", "working", x.working),
             ("green", "ready", x.ready),
             ("blue", "mode_plan", x.mode_plan),

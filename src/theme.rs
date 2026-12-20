@@ -730,6 +730,12 @@ pub struct ExtraColors {
     pub accent_fill: Hsla, // the burgundy as a fill (Send, Save): deeper at night
     // KodAct's mark (`ui/kodact_mark.rs`): its dot and angle, in the accent's hue.
     pub mark_top: Hsla,
+    // The 3D look: one garnet for the working dot's ball (`ui/moons.rs`),
+    // the welcome sphere and every picture from `scripts/render-art`, with
+    // the pictures' greys for the dot's bead and its rings.
+    pub art_garnet: Hsla,
+    pub art_grey: Hsla,
+    pub art_ring: Hsla,
     // Marks drawn on a design page (`ui/design_marks.rs`): the page is
     // usually light whatever the app's mode, so the ink is the look's
     // light-mode link in both modes, over a thin halo for dark pages.
@@ -795,9 +801,8 @@ pub struct ExtraColors {
     pub reply_link: Hsla,
     // Your message's bubble: the raised graphite ground (white by day), no tint.
     pub user_bubble: Hsla,
-    // The icon of a folded row, by kind: reasoning (sky), a nudge
-    // (marigold). A failure uses `danger`. UI parts: 3:1 on the session.
-    pub thought: Hsla,
+    // The icon of a folded nudge row (marigold); a finished thought takes
+    // `art_garnet`, a failure `danger`. UI parts: 3:1 on the session.
     pub nudge: Hsla,
     // What waits on you (the hand: a question, a permission): plum, the
     // burgundy's quiet cousin, a hue nothing else uses, so "your turn" sits
@@ -909,6 +914,9 @@ impl ExtraColors {
                 accent_fg: rgb(0xf5f5f5).into(),
                 accent_fill: rgb(0x861f43).into(),
                 mark_top: rgb(0xc44673).into(),
+                art_garnet: rgb(0xab3262).into(),
+                art_grey: rgb(0x9a9aa0).into(),
+                art_ring: rgb(0xc8c8cc).into(),
                 page_ink: rgb(0x7a1f3d).into(),
                 page_halo: rgb(0xffffff).into(),
                 mark_heat_white: rgb(0xfff6f8).into(),
@@ -940,7 +948,6 @@ impl ExtraColors {
                 composer_edge_focus: hsla(0., 0., 1., 0.26),
                 reply_link: rgb(0xf5f5f5).into(),
                 user_bubble: rgb(0x1d1d1d).into(),
-                thought: rgb(0x7cc0f5).into(),
                 nudge: rgb(0xffc85a).into(),
                 waits: rgb(0xcf9bd0).into(),
                 waits_tint: Hsla::from(rgb(0xcf9bd0)).opacity(0.14),
@@ -1031,6 +1038,9 @@ impl ExtraColors {
                 accent_fg: rgb(0xffffff).into(),
                 accent_fill: rgb(0x7a1f3d).into(),
                 mark_top: rgb(0x7a1f3d).into(),
+                art_garnet: rgb(0x822042).into(),
+                art_grey: rgb(0x8f8a8c).into(),
+                art_ring: rgb(0x18181b).into(),
                 page_ink: rgb(0x7a1f3d).into(),
                 page_halo: rgb(0xffffff).into(),
                 mark_heat_white: rgb(0xfff6f8).into(),
@@ -1063,7 +1073,6 @@ impl ExtraColors {
                 composer_edge_focus: ink(0.30),
                 reply_link: rgb(0x18181b).into(),
                 user_bubble: rgb(0xececee).into(),
-                thought: rgb(0x2f7cc0).into(),
                 nudge: rgb(0x9a6400).into(),
                 waits: rgb(0x7a3d78).into(),
                 waits_tint: Hsla::from(rgb(0x7a3d78)).opacity(0.10),
