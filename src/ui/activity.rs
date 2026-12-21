@@ -2,10 +2,12 @@
 //! it: the working mark, then the step in words ("Reading src/main.rs",
 //! "Running cargo test"), how long, and how much it has written.
 //!
-//! The mark is KodAct's own `./<`, in depth (`activity3d.rs`): the dot
-//! orbits the slash in ember, heating as it passes in front, and the angle
-//! pushes ahead at the end of each orbit. One mark for every kind of work;
-//! the words say which. Reduced motion: the mark at rest, in ember.
+//! The mark is the garnet gyro (`moons.rs`), and it moves its own way for
+//! each kind of work ([`mark`]): rocking while it waits, a slow precession
+//! while it thinks, a globe sweep while it reads or searches, racing beads
+//! with trails while it writes, a fast gyro while it runs something, four
+//! beads for agents, a double beat when it waits on you, and rings drawn in
+//! while it compacts. Reduced motion: a still pose.
 
 use gpui::{AnyElement, ElementId, Hsla};
 
@@ -55,6 +57,26 @@ fn mix(a: Hsla, b: Hsla, k: f32) -> Hsla {
 /// each (`moons.rs`).
 pub fn heat(t: &crate::theme::Theme, size: f32, id: impl Into<ElementId>) -> AnyElement {
     super::moons::moons(t, super::moons::Orbit::Working, size, id)
+}
+
+/// The mark for `activity`: the gyro moving the way that kind of work does.
+pub fn mark(t: &crate::theme::Theme, activity: Activity, size: f32, id: impl Into<ElementId>) -> AnyElement {
+    super::moons::moons(t, orbit_for(activity), size, id)
+}
+
+/// Which motion each kind of work gets.
+pub fn orbit_for(activity: Activity) -> super::moons::Orbit {
+    use super::moons::Orbit;
+    match activity {
+        Activity::Waiting => Orbit::Waiting,
+        Activity::Thinking => Orbit::Thinking,
+        Activity::Reading | Activity::Searching | Activity::SearchingWeb | Activity::Fetching => Orbit::Reading,
+        Activity::Editing | Activity::WritingCode | Activity::WritingDoc | Activity::Replying => Orbit::Writing,
+        Activity::Running | Activity::Tool => Orbit::Working,
+        Activity::Agent | Activity::Agents => Orbit::Agents,
+        Activity::AwaitingYou => Orbit::AwaitingYou,
+        Activity::Compacting => Orbit::Compacting,
+    }
 }
 
 /// Thinking: the same gyro, slower, with one bead.
