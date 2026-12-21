@@ -355,7 +355,6 @@ pub fn normalize_action(cmd: &str) -> Option<&'static str> {
         "find" => "find",
         "attach" => "attach",
         "manual" => "manual",
-        "edit-automatically" | "accept-edits" => "edit-automatically",
         "auto" => "auto",
         "dont-ask" | "dontask" => "dont-ask",
         "bypass-permissions" | "bypass" | "dangerous" => "bypass-permissions",

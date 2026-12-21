@@ -14476,11 +14476,10 @@ fix everything under 8, render it again to check, then tell me the scores before
                     self.show_toast("Reloaded plugins, skills and commands.", cx);
                 }
             }
-            "plan" | "manual" | "edit-automatically" | "auto" | "dont-ask" => {
+            "plan" | "manual" | "auto" | "dont-ask" => {
                 let mode = match key.as_str() {
                     "plan" => ModeId::Plan,
                     "manual" => ModeId::Manual,
-                    "edit-automatically" => ModeId::AcceptEdits,
                     "auto" => ModeId::Auto,
                     _ => ModeId::DontAsk,
                 };

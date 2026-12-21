@@ -162,8 +162,6 @@ mode.
 
 - **Manual** reads and searches freely; asks before editing files or running
   shell commands.
-- **Accept edits** reads and edits files in the project automatically; asks
-  before running shell commands.
 - **Auto** does the job without asking; stops only before damage (deletes,
   sudo, history rewrites, writes outside the project and /tmp, secrets) or
   something leaving your machine (push, publish, uploads, ssh).
@@ -174,6 +172,10 @@ mode.
   would ask is denied.
 - **Dangerous** (`bypassPermissions`) asks for nothing, once allowed in
   Settings, and never when managed settings turn it off.
+
+Accept edits isn't offered, as in KodAct CLI, where Auto replaced it. A chat
+that a settings file starts in `acceptEdits` still shows it, and Shift+Tab
+goes on to Auto from there.
 
 Shift+Tab cycles Manual, Auto and Plan (and Dangerous once allowed), as in
 KodAct CLI. A new chat starts in its project's mode, else in the

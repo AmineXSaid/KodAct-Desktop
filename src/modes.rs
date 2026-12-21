@@ -1,7 +1,10 @@
 //! KodAct's modes are KodAct CLI's permission modes (`--permission-mode`),
 //! with the CLI's own names, meanings and Shift+Tab round
-//! (`kodact-permissions/src/mode.rs`): Manual, Accept edits, Auto, Plan,
-//! Don't ask and Dangerous.
+//! (`kodact-permissions/src/mode.rs`). The ones KodAct CLI offers are the
+//! ones offered here: Manual, Auto, Plan, Don't ask and Dangerous (its
+//! `--permission-mode` list and `/config`). Accept edits is not offered
+//! (Auto replaced it in KodAct CLI), but a chat a settings file starts in it
+//! shows it, and Shift+Tab goes on to Auto from there, as in KodAct CLI.
 //!
 //! The desktop decides nothing about a tool call itself: KodAct CLI applies
 //! the mode, the allow / ask / deny rules and the working directories, and
@@ -54,9 +57,19 @@ pub enum ModeId {
 }
 
 impl ModeId {
-    /// Every mode KodAct CLI has, in menu order: the four of the Shift+Tab
-    /// round around Accept edits, then Don't ask, then Dangerous.
-    pub const ALL: [ModeId; 6] = [
+    /// The modes KodAct CLI offers, in its order (`--permission-mode`:
+    /// manual, auto, plan, dontAsk, bypassPermissions).
+    pub const ALL: [ModeId; 5] = [
+        ModeId::Manual,
+        ModeId::Auto,
+        ModeId::Plan,
+        ModeId::DontAsk,
+        ModeId::Bypass,
+    ];
+
+    /// Every mode KodAct CLI knows: the offered ones and Accept edits, which
+    /// a settings file can still start a session in.
+    pub const KNOWN: [ModeId; 6] = [
         ModeId::Manual,
         ModeId::AcceptEdits,
         ModeId::Auto,
@@ -64,6 +77,16 @@ impl ModeId {
         ModeId::DontAsk,
         ModeId::Bypass,
     ];
+
+    /// The modes a list offers while `current` is chosen: KodAct CLI's, and
+    /// Accept edits only while it is the one in use, in its place before Auto.
+    pub fn offered(current: Option<ModeId>) -> Vec<ModeId> {
+        let mut modes = ModeId::ALL.to_vec();
+        if current == Some(ModeId::AcceptEdits) {
+            modes.insert(1, ModeId::AcceptEdits);
+        }
+        modes
+    }
 
     /// The mode KodAct CLI names `name` (`system/status`'s `permissionMode`,
     /// a settings file's `permissions.defaultMode`).
@@ -97,7 +120,7 @@ impl ModeId {
         if key == "expert" {
             return Some(ModeId::Manual);
         }
-        ModeId::ALL.into_iter().find(|m| m.key() == key)
+        ModeId::KNOWN.into_iter().find(|m| m.key() == key)
     }
 
     /// KodAct CLI's name for the mode (`PermissionMode::label`).
@@ -293,10 +316,22 @@ mod tests {
 
     #[test]
     fn names_and_meanings_are_kodact_clis() {
+        // What KodAct CLI offers, in its order; Accept edits isn't offered.
         let names: Vec<_> = ModeId::ALL.iter().map(|m| m.label()).collect();
+        assert_eq!(names, ["Manual", "Auto", "Plan", "Don't ask", "Dangerous"]);
+        assert_eq!(ModeId::AcceptEdits.label(), "Accept edits");
+        // A chat in Accept edits (a settings file started it there) still shows it.
+        assert_eq!(ModeId::offered(Some(ModeId::Manual)), ModeId::ALL.to_vec());
         assert_eq!(
-            names,
-            ["Manual", "Accept edits", "Auto", "Plan", "Don't ask", "Dangerous"]
+            ModeId::offered(Some(ModeId::AcceptEdits)),
+            [
+                ModeId::Manual,
+                ModeId::AcceptEdits,
+                ModeId::Auto,
+                ModeId::Plan,
+                ModeId::DontAsk,
+                ModeId::Bypass
+            ]
         );
         assert_eq!(ModeId::DontAsk.rule(), "denies unallowed");
         assert_eq!(ModeId::Bypass.rule(), "no prompts");
@@ -308,7 +343,7 @@ mod tests {
     #[test]
     fn a_saved_expert_mode_is_manual_now() {
         assert_eq!(ModeId::from_key("expert"), Some(ModeId::Manual));
-        for m in ModeId::ALL {
+        for m in ModeId::KNOWN {
             assert_eq!(ModeId::from_key(m.key()), Some(m));
         }
         assert_eq!(ModeId::from_key("nonsense"), None);
@@ -316,7 +351,7 @@ mod tests {
 
     #[test]
     fn every_mode_the_cli_reports_is_known() {
-        for m in ModeId::ALL {
+        for m in ModeId::KNOWN {
             assert_eq!(ModeId::from_cli(m.permission().cli_name()), Some(m));
         }
         assert_eq!(ModeId::from_cli("manual"), Some(ModeId::Manual));
@@ -395,12 +430,12 @@ mod tests {
     fn a_mode_never_borrows_the_hand_that_means_waiting_on_you() {
         // The hand marks a chat that waits on you (the sidebar, the top
         // bar's badge); a permission mode is a setting, so it has its own.
-        for m in ModeId::ALL {
+        for m in ModeId::KNOWN {
             assert_ne!(m.icon(), "icons/hand.svg", "{m:?}");
         }
-        let mut icons: Vec<_> = ModeId::ALL.iter().map(|m| m.icon()).collect();
+        let mut icons: Vec<_> = ModeId::KNOWN.iter().map(|m| m.icon()).collect();
         icons.sort();
         icons.dedup();
-        assert_eq!(icons.len(), ModeId::ALL.len(), "each mode its own icon");
+        assert_eq!(icons.len(), ModeId::KNOWN.len(), "each mode its own icon");
     }
 }

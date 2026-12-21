@@ -51,7 +51,7 @@ pub fn card(t: &Theme, s: &AppState, id: usize, state: gpui::Entity<AppState>) -
 
     let mut modes = div().flex().flex_wrap().gap(t.space.xs);
     let mode_choices = std::iter::once((None, "Yours")).chain(
-        ModeId::ALL
+        ModeId::offered(mode)
             .into_iter()
             .filter(|m| *m != ModeId::Bypass || s.bypass_available())
             .map(|m| (Some(m), m.label())),
