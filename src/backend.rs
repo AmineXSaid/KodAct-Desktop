@@ -569,7 +569,28 @@ pub fn launch(
     if let Some(nudges) = nudges_for_settings(raw_nudges.as_deref(), &layers, allow_adaptive) {
         env.push(("KODACT_NUDGES".into(), nudges));
     }
+    let raw_carry = ["KODACT_CARRY_REASONING", "FORGE_CARRY_REASONING"]
+        .iter()
+        .find_map(|k| std::env::var(k).ok().filter(|v| !v.trim().is_empty()));
+    let carry_set = raw_carry.is_some()
+        || read_settings_layers(project, settings_profile)
+            .iter()
+            .any(|l| l.get("carryReasoning").is_some());
+    if let Some(carry) = carry_reasoning_env(carry_set) {
+        env.push(("KODACT_CARRY_REASONING".into(), carry));
+    }
     Ok(Launch { args, env })
+}
+
+/// `KODACT_CARRY_REASONING` for a chat's process: on, so a reasoning model on
+/// a chat-completions endpoint gets its earlier reasoning back with each step
+/// instead of working it out again. A current KodAct CLI has it on in `-p`
+/// already; an older one, or one on a remote machine, has it on only in its
+/// terminal UI, so the desktop says so itself. `None` when the person chose:
+/// the variable in the app's environment (inherited by the process) or
+/// `carryReasoning` in a settings file, which the CLI then reads as written.
+pub fn carry_reasoning_env(already_set: bool) -> Option<String> {
+    (!already_set).then(|| "1".to_string())
 }
 
 // ---------------------------------------------------------------- the process
@@ -2421,6 +2442,43 @@ mod tests {
         assert_eq!(e["response"]["response"]["updatedInput"]["command"], "npm test -- --quiet");
     }
 
+    /// Carried reasoning goes to the chat's process on, unless a settings file
+    /// the CLI reads (here the project's) says `carryReasoning` itself.
+    #[test]
+    fn a_chat_carries_reasoning_unless_the_settings_say_otherwise() {
+        let p: Profile = serde_json::from_value(
+            json!({"name":"x","baseUrl":"https://gw.example/v1","wire":"openai","model":"m1"}),
+        )
+        .unwrap();
+        let carry = |project: &Path| {
+            let l = super::launch(
+                &p,
+                None,
+                ModeId::Manual,
+                false,
+                Conversation::New("c"),
+                Some(project),
+                None,
+            );
+            l.unwrap()
+                .env
+                .into_iter()
+                .find(|(k, _)| k == "KODACT_CARRY_REASONING")
+                .map(|(_, v)| v)
+        };
+        let dir = std::env::temp_dir().join(format!("kodact-carry-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".kodact")).unwrap();
+        assert_eq!(carry(&dir).as_deref(), Some("1"));
+        std::fs::write(
+            dir.join(".kodact/settings.json"),
+            r#"{"carryReasoning": false}"#,
+        )
+        .unwrap();
+        assert_eq!(carry(&dir), None, "the setting is left to the CLI");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(carry_reasoning_env(true), None);
+    }
+
     #[test]
     fn the_endpoint_goes_in_variables_never_arguments() {
         let p: Profile = serde_json::from_value(json!({"name":"x","baseUrl":"https://gw.example/v1","wire":"anthropic","model":"m1","auth":{"type":"bearer","token":"${env:KODACT_GPUI_TEST_KEY}"}})).unwrap();
@@ -2441,6 +2499,10 @@ mod tests {
             .contains(&("KODACT_BASE_URL".into(), "https://gw.example".into())));
         assert!(l.env.contains(&("KODACT_API_KEY".into(), "sk-test".into())));
         assert!(l.args.windows(2).any(|w| w == ["--model", "m1"]));
+        // Carried reasoning is on, as in the CLI's terminal UI.
+        assert!(l
+            .env
+            .contains(&("KODACT_CARRY_REASONING".into(), "1".into())));
         assert!(l
             .args
             .windows(2)
